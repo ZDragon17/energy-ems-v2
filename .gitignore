@@ -10,3 +10,5 @@ mobile/unpackage/
 .DS_Store
 # embedded pg binaries
 backend/.embedded-postgres/
+# local dev postgres (G1)
+.local-pg/
