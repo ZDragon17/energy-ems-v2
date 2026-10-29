@@ -45,7 +45,6 @@ java -jar target/energy-admin.jar
 默认连 `localhost:5432/energy_ems`，可用环境变量覆盖：
 - `DB_URL` / `DB_USER` / `DB_PASSWORD`
 - `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`
-- `ROCKETMQ_NAME_SERVER`
 
 首次启动 Flyway 自动建表并写入：
 - 超管账号 `admin / admin123`（BCrypt，登录后请改）

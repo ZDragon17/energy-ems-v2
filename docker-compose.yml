@@ -39,27 +39,6 @@ services:
     environment:
       EMQX_DASHBOARD__DEFAULT_PASSWORD: public
 
-  # RocketMQ NameServer
-  rocketmq-namesrv:
-    image: apache/rocketmq:5.3.0
-    container_name: energy-rmq-namesrv
-    ports:
-      - "9876:9876"
-    command: sh mqnamesrv
-
-  # RocketMQ Broker
-  rocketmq-broker:
-    image: apache/rocketmq:5.3.0
-    container_name: energy-rmq-broker
-    depends_on:
-      - rocketmq-namesrv
-    ports:
-      - "10911:10911"
-      - "10909:10909"
-    environment:
-      NAMESRV_ADDR: rocketmq-namesrv:9876
-    command: sh mqbroker -n rocketmq-namesrv:9876 -c /home/rocketmq/rocketmq-5.3.0/conf/broker.conf
-
   # 后端主程序（先 mvn package 打 jar 后构建）
   energy-admin:
     build:
@@ -71,15 +50,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-      rocketmq-namesrv:
-        condition: service_started
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/energy_ems
       DB_USER: energy
       DB_PASSWORD: ***REMOVED-DB-PASSWORD***
       REDIS_HOST: redis
       REDIS_PASSWORD: ***REMOVED-REDIS-PASSWORD***
-      ROCKETMQ_NAME_SERVER: rocketmq-namesrv:9876
       SPRING_PROFILES_ACTIVE: prod
     ports:
       - "8080:8080"
