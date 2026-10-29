@@ -8,7 +8,6 @@ import com.energy.billing.mapper.BillDailyMapper;
 import com.energy.billing.mapper.BillItemMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
-import com.energy.billing.service.impl.MockTariffComputeServiceImpl;
 import com.energy.tariff.engine.DemandCalculator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -55,8 +54,9 @@ public class BillDailyService {
         TouComputeResult r = tariffComputeService.compute(siteId, date);
 
         BigDecimal kwh = bd(r.peakKwh()).add(bd(r.flatKwh())).add(bd(r.valleyKwh()));
-        BigDecimal demandFee = demandCalculator.calculate(r.maxDemandKw(),
-                MockTariffComputeServiceImpl.DEMAND_PRICE_PER_KW.doubleValue());
+        BigDecimal demandPrice = r.demandPricePerKw() == null
+                ? TouComputeResult.DEFAULT_DEMAND_PRICE : r.demandPricePerKw();
+        BigDecimal demandFee = demandCalculator.calculate(r.maxDemandKw(), demandPrice.doubleValue());
         BigDecimal energyFee = r.energyFee() == null ? BigDecimal.ZERO : r.energyFee().setScale(2, RoundingMode.HALF_UP);
         BigDecimal total = energyFee.add(demandFee).setScale(2, RoundingMode.HALF_UP);
 
@@ -77,7 +77,7 @@ public class BillDailyService {
         saveItem(d.getId(), "daily", "energy", "电度电费", energyFee, null);
         saveItem(d.getId(), "daily", "demand", "需量电费", demandFee,
                 String.format("{\"maxDemandKw\":%s,\"pricePerKw\":%s}", r.maxDemandKw(),
-                        MockTariffComputeServiceImpl.DEMAND_PRICE_PER_KW));
+                        demandPrice));
         return d;
     }
 

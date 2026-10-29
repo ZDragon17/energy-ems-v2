@@ -48,12 +48,23 @@ public class TariffQueryService implements ITariffComputeService {
      * @return 方案或 null
      */
     public TariffScheme findEffectiveScheme(Long siteId) {
+        TariffScheme own = schemeMapper.selectList(
+                new LambdaQueryWrapper<TariffScheme>()
+                        .eq(TariffScheme::getSiteId, siteId)
+                        .le(TariffScheme::getEffectiveDate, LocalDate.now())
+                        .orderByDesc(TariffScheme::getEffectiveDate)
+                        .last("LIMIT 1"))
+                .stream().findFirst().orElse(null);
+        if (own != null) {
+            return own;
+        }
+        // 站点未配置时回退 siteId=0 的默认方案（V2 种子：深圳工业分时电价）
         return schemeMapper.selectList(
-                        new LambdaQueryWrapper<TariffScheme>()
-                                .eq(TariffScheme::getSiteId, siteId)
-                                .le(TariffScheme::getEffectiveDate, LocalDate.now())
-                                .orderByDesc(TariffScheme::getEffectiveDate)
-                                .last("LIMIT 1"))
+                new LambdaQueryWrapper<TariffScheme>()
+                        .eq(TariffScheme::getSiteId, 0L)
+                        .le(TariffScheme::getEffectiveDate, LocalDate.now())
+                        .orderByDesc(TariffScheme::getEffectiveDate)
+                        .last("LIMIT 1"))
                 .stream().findFirst().orElse(null);
     }
 }

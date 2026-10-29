@@ -53,7 +53,7 @@ class BillDailyServiceTest {
         when(billDailyMapper.selectOne(any())).thenReturn(null);
         // 分时计算结果：peak=10 flat=20 valley=30 energyFee=55.5 maxDemandKw 任意
         when(tariffComputeService.compute(any(), any()))
-                .thenReturn(new TouComputeResult(10.0, 20.0, 30.0, new BigDecimal("55.5"), 80.0));
+                .thenReturn(new TouComputeResult(10.0, 20.0, 30.0, new BigDecimal("55.5"), 80.0, TouComputeResult.DEFAULT_DEMAND_PRICE));
         // 需量计算 mock 返回 3040（不关心入参）
         when(demandCalculator.calculate(anyDouble(), anyDouble()))
                 .thenReturn(new BigDecimal("3040"));

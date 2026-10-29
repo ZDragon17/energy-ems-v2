@@ -19,11 +19,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 默认 mock 实现：基于 {@link TouTariffEngine} 与硬编码分时方案聚合出日结果。
+ * mock 计费实现（对账参照物）：硬编码分时方案 + 假设负荷曲线。
  *
- * <p>device 模块接入真实 telemetry 后，应提供同接口的 {@code @Primary} Bean 覆盖本实现。</p>
+ * <p>真实实现为 device 模块 {@code TelemetryTariffComputeServiceImpl}（@Primary）。
+ * 本类保留用于对账差异比对，不再注册为 Spring Bean。</p>
  */
-@Service
 public class MockTariffComputeServiceImpl implements ITariffComputeService {
 
     private static final Logger log = LoggerFactory.getLogger(MockTariffComputeServiceImpl.class);
@@ -56,7 +56,8 @@ public class MockTariffComputeServiceImpl implements ITariffComputeService {
                 round2(r.flatKwh()),
                 round2(r.valleyKwh()),
                 r.energyFee(),
-                round2(maxDemand)
+                round2(maxDemand),
+                DEMAND_PRICE_PER_KW
         );
     }
 
@@ -88,7 +89,7 @@ public class MockTariffComputeServiceImpl implements ITariffComputeService {
                 4, 4, 3, 3, 3, 4,           // 0-6
                 8, 12,                       // 6-8
                 18, 20, 20,                  // 8-11 峰
-                15, 14, 14, 14, 14, 14,     // 11-17 平
+                15, 14, 14, 14, 14, 14, 14, // 11-18 平
                 18, 20, 20,                  // 18-21 峰
                 12, 8,                       // 21-23
                 5                            // 23
