@@ -51,52 +51,49 @@ interface Row {
   total: number
 }
 
-const dayLabels = ref(Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`))
-const dayValues = ref([120, 90, 60, 50, 70, 150, 320, 520, 680, 720, 640, 580, 600, 540, 500, 560, 620, 780, 860, 720, 480, 360, 240, 160])
+const dayLabels = ref<string[]>([])
+const dayValues = ref<number[]>([])
 
 const monthLabels = ref(['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'])
-const monthValues = ref([32000, 35000, 31000, 38000, 42000, 46000, 52000, 55000, 48000, 46000, 0, 0])
+const monthValues = ref<number[]>(new Array(12).fill(0))
 
-const details = ref<Row[]>([
-  { date: '2026-10-28', kwh: 1280.5, elecFee: 896.35, serviceFee: 384.15, total: 1280.5 },
-  { date: '2026-10-27', kwh: 1320.2, elecFee: 924.14, serviceFee: 396.06, total: 1320.2 },
-  { date: '2026-10-26', kwh: 1198.8, elecFee: 839.16, serviceFee: 359.64, total: 1198.8 }
-])
+const details = ref<Row[]>([])
 
-onMounted(async () => {
+async function loadRevenue() {
   try {
-    const r = await request.get<unknown, { list: Row[] }>('/evcs/revenue', {
+    const r = await request.get<unknown, {
+      list: Row[]
+      dayLabels: string[]
+      dayValues: number[]
+      monthLabels: string[]
+      monthValues: number[]
+    }>('/dashboard/evcs-revenue', {
       params: { mode: mode.value }
     })
     if (r?.list?.length) details.value = r.list
+    if (r?.dayLabels?.length) dayLabels.value = r.dayLabels
+    if (r?.dayValues?.length) dayValues.value = r.dayValues
+    if (r?.monthLabels?.length) monthLabels.value = r.monthLabels
+    if (r?.monthValues?.length) monthValues.value = r.monthValues
   } catch {
-    /* use mock */
+    /* 接口异常时图表与明细保持空态 */
   }
-})
-
-function onModeChange() {
-  onMountedLoad()
 }
 
-async function onMountedLoad() {
-  try {
-    const r = await request.get<unknown, { list: Row[] }>('/evcs/revenue', {
-      params: { mode: mode.value }
-    })
-    if (r?.list?.length) details.value = r.list
-  } catch {
-    /* use mock */
-  }
+onMounted(loadRevenue)
+
+function onModeChange() {
+  loadRevenue()
 }
 
 const barOption = computed(() => ({
-  tooltip: { trigger: 'axis', formatter: '{b}: ¥{c}' },
+  tooltip: { trigger: 'axis' as const, formatter: '{b}: ¥{c}' },
   grid: { left: 60, right: 30, top: 30, bottom: 30 },
-  xAxis: { type: 'category', data: mode.value === 'day' ? dayLabels.value : monthLabels.value },
-  yAxis: { type: 'value', name: '元' },
+  xAxis: { type: 'category' as const, data: mode.value === 'day' ? dayLabels.value : monthLabels.value },
+  yAxis: { type: 'value' as const, name: '元' },
   series: [
     {
-      type: 'bar',
+      type: 'bar' as const,
       data: mode.value === 'day' ? dayValues.value : monthValues.value,
       itemStyle: { color: '#409eff' },
       barWidth: mode.value === 'day' ? 14 : 24

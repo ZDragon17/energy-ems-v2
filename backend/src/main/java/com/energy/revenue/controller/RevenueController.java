@@ -2,6 +2,7 @@ package com.energy.revenue.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.energy.common.result.Result;
+import com.energy.dashboard.service.DashboardQueryService;
 import com.energy.revenue.dto.InvestmentResponse;
 import com.energy.revenue.dto.RevenueCalculateRequest;
 import com.energy.revenue.entity.RevenueDaily;
@@ -15,7 +16,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -28,6 +28,7 @@ import java.util.Map;
 public class RevenueController {
 
     private final RevenueService revenueService;
+    private final DashboardQueryService dashboardQueryService;
 
     /**
      * 计算并写入日收益。
@@ -73,68 +74,32 @@ public class RevenueController {
     /**
      * 首页概览数据（今日收益、变压器负荷、SOC、充电量）。
      *
+     * <p>真实聚合：最近有数据日的 revenue_daily 合计 + 遥测最新读数（见 DashboardQueryService）。</p>
+     *
      * @return 概览数据
      */
     @GetMapping("/overview")
     public Result<Map<String, Object>> overview() {
-        return Result.success(Map.of(
-                "todayRevenue", 0.0,
-                "transformerLoadPct", 0.0,
-                "soc", 0.0,
-                "todayChargeKwh", 0.0
-        ));
+        return Result.success(dashboardQueryService.overview());
     }
 
     /**
-     * 近24小时功率曲线（负荷、光伏、电网）。
+     * 近24小时功率曲线（负荷、光伏、电网），取最近完整数据日的遥测逐时聚合。
      *
      * @return 功率曲线数据
      */
     @GetMapping("/power-curve")
     public Result<Map<String, Object>> powerCurve() {
-        List<String> hours = Arrays.asList(
-                "00:00", "01:00", "02:00", "03:00", "04:00", "05:00",
-                "06:00", "07:00", "08:00", "09:00", "10:00", "11:00",
-                "12:00", "13:00", "14:00", "15:00", "16:00", "17:00",
-                "18:00", "19:00", "20:00", "21:00", "22:00", "23:00"
-        );
-        List<Double> load = Arrays.asList(
-                120.0, 110.0, 100.0, 95.0, 98.0, 110.0,
-                150.0, 220.0, 280.0, 320.0, 340.0, 360.0,
-                350.0, 330.0, 310.0, 300.0, 320.0, 360.0,
-                380.0, 340.0, 280.0, 220.0, 180.0, 150.0
-        );
-        List<Double> pv = Arrays.asList(
-                0.0, 0.0, 0.0, 0.0, 0.0, 10.0,
-                40.0, 90.0, 150.0, 200.0, 240.0, 260.0,
-                270.0, 250.0, 220.0, 180.0, 120.0, 60.0,
-                10.0, 0.0, 0.0, 0.0, 0.0, 0.0
-        );
-        List<Double> grid = Arrays.asList(
-                120.0, 110.0, 100.0, 95.0, 98.0, 100.0,
-                110.0, 130.0, 130.0, 120.0, 100.0, 100.0,
-                80.0, 80.0, 90.0, 120.0, 180.0, 300.0,
-                370.0, 340.0, 280.0, 220.0, 180.0, 150.0
-        );
-        return Result.success(Map.of(
-                "hours", hours,
-                "load", load,
-                "pv", pv,
-                "grid", grid
-        ));
+        return Result.success(dashboardQueryService.powerCurve());
     }
 
     /**
-     * 峰平谷电量构成。
+     * 峰平谷电量构成，取最近账单日 bill_daily 电量合计。
      *
      * @return 构成数据
      */
     @GetMapping("/energy-composition")
     public Result<List<Map<String, Object>>> energyComposition() {
-        return Result.success(Arrays.asList(
-                Map.of("name", "峰段", "value", 1200),
-                Map.of("name", "平段", "value", 1800),
-                Map.of("name", "谷段", "value", 900)
-        ));
+        return Result.success(dashboardQueryService.energyComposition());
     }
 }

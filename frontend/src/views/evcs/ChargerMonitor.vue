@@ -1,7 +1,8 @@
 <template>
   <div>
     <el-alert
-      title="演示数据：当前接口未返回真实充电桩列表，展示为本地模拟数据。"
+      v-if="!loading && !chargers.length"
+      title="暂无充电桩数据"
       type="info"
       :closable="false"
       style="margin-bottom: 16px"
@@ -41,38 +42,30 @@ interface Charger {
   soc: number
 }
 
-const mock: Charger[] = Array.from({ length: 8 }, (_, i) => {
-  const r = Math.random()
-  const status: ChargerStatus = r < 0.4 ? 'idle' : r < 0.9 ? 'charging' : 'fault'
-  return {
-    id: i + 1,
-    code: `CD-${String(i + 1).padStart(2, '0')}`,
-    status,
-    powerKw: status === 'charging' ? Math.round((20 + Math.random() * 60) * 100) / 100 : 0,
-    soc: status === 'charging' ? Math.round((20 + Math.random() * 60) * 100) / 100 : 0
-  }
-})
+const chargers = ref<Charger[]>([])
+const loading = ref(false)
 
-const chargers = ref<Charger[]>(mock)
-
-onMounted(async () => {
+async function loadChargers() {
+  loading.value = true
   try {
-    const list = await request.get<unknown, Charger[]>('/devices', {
-      params: { category: 'charger' }
-    })
-    if (Array.isArray(list) && list.length) {
+    const list = await request.get<unknown, Charger[]>('/dashboard/chargers')
+    if (Array.isArray(list)) {
       chargers.value = list.map((d, i) => ({
         id: d.id ?? i + 1,
-        code: d.name ?? `CD-${String(i + 1).padStart(2, '0')}`,
+        code: d.code ?? `CD-${String(i + 1).padStart(2, '0')}`,
         status: (d.status as ChargerStatus) ?? 'idle',
         powerKw: d.powerKw ?? 0,
         soc: d.soc ?? 0
       }))
     }
   } catch {
-    /* use mock */
+    /* 接口异常时保持空态 */
+  } finally {
+    loading.value = false
   }
-})
+}
+
+onMounted(loadChargers)
 
 function statusText(s: ChargerStatus) {
   return s === 'idle' ? '空闲' : s === 'charging' ? '充电' : '故障'

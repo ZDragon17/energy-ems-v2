@@ -45,15 +45,8 @@ import TrendChart from '@/components/TrendChart.vue'
 import request from '@/api/request'
 import { updateStrategy, type StrategyMode } from '@/api/device'
 
-const soc = ref(45)
-const plan = ref([
-  { period: '00:00-06:00', chargeKw: 100, dischargeKw: 0 },
-  { period: '06:00-10:00', chargeKw: 0, dischargeKw: 80 },
-  { period: '10:00-14:00', chargeKw: 60, dischargeKw: 0 },
-  { period: '14:00-18:00', chargeKw: 0, dischargeKw: 100 },
-  { period: '18:00-22:00', chargeKw: 0, dischargeKw: 60 },
-  { period: '22:00-24:00', chargeKw: 80, dischargeKw: 0 }
-])
+const soc = ref(0)
+const plan = ref<{ period: string; chargeKw: number; dischargeKw: number }[]>([])
 
 const modes = [
   { mode: 'STANDARD_ARBITRAGE' as StrategyMode, name: '标准套利', desc: '峰谷价差自动充放电' },
@@ -70,7 +63,7 @@ onMounted(async () => {
     const r = await request.get<unknown, {
       soc: number
       plan: { period: string; chargeKw: number; dischargeKw: number }[]
-    }>('/evcs/storage')
+    }>('/dashboard/evcs-storage')
     if (r) {
       if (typeof r.soc === 'number') soc.value = r.soc
       if (r.plan?.length) plan.value = r.plan
@@ -83,7 +76,7 @@ onMounted(async () => {
 const gaugeOption = computed(() => ({
   series: [
     {
-      type: 'gauge',
+      type: 'gauge' as const,
       progress: { show: true },
       detail: { formatter: '{value}%', fontSize: 22 },
       data: [{ value: Number(soc.value.toFixed(2)), name: 'SOC' }]

@@ -84,30 +84,30 @@ const metrics = computed(() => [
 ])
 
 const lineOption = computed(() => ({
-  tooltip: { trigger: 'axis' },
+  tooltip: { trigger: 'axis' as const },
   legend: { data: ['负荷', '光伏', '电网'] },
   grid: { left: 40, right: 20, top: 30, bottom: 30 },
-  xAxis: { type: 'category', data: powerCurve.value.hours },
-  yAxis: { type: 'value', name: 'kW' },
+  xAxis: { type: 'category' as const, data: powerCurve.value.hours },
+  yAxis: { type: 'value' as const, name: 'kW' },
   series: [
     {
       name: '负荷',
-      type: 'line',
+      type: 'line' as const,
       smooth: true,
       data: powerCurve.value.load,
       areaStyle: { opacity: 0.15 }
     },
-    { name: '光伏', type: 'line', smooth: true, data: powerCurve.value.pv },
-    { name: '电网', type: 'line', smooth: true, data: powerCurve.value.grid }
+    { name: '光伏', type: 'line' as const, smooth: true, data: powerCurve.value.pv },
+    { name: '电网', type: 'line' as const, smooth: true, data: powerCurve.value.grid }
   ]
 }))
 
 const pieOption = computed(() => ({
-  tooltip: { trigger: 'item', formatter: '{b}: {c} kWh ({d}%)' },
+  tooltip: { trigger: 'item' as const, formatter: '{b}: {c} kWh ({d}%)' },
   legend: { bottom: 0 },
   series: [
     {
-      type: 'pie',
+      type: 'pie' as const,
       radius: ['40%', '65%'],
       label: { formatter: '{b}\n{d}%' },
       data: composition.value

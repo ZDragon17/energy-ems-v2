@@ -41,14 +41,9 @@ const hours = ref(
     return `${hh}:00`
   })
 )
-const chargePower = ref<number[]>([
-  20, 25, 18, 15, 22, 40, 80, 120, 150, 130, 90, 60
-])
+const chargePower = ref<number[]>(new Array(12).fill(0))
 
-const revenuePie = ref([
-  { name: '电费', value: 1850.5 },
-  { name: '服务费', value: 620.3 }
-])
+const revenuePie = ref<{ name: string; value: number }[]>([])
 
 onMounted(async () => {
   try {
@@ -60,7 +55,7 @@ onMounted(async () => {
       hours: string[]
       chargePower: number[]
       items: { name: string; value: number }[]
-    }>('/evcs/overview')
+    }>('/dashboard/evcs-overview')
     if (r) {
       todayRevenue.value = r.todayRevenue ?? 0
       todayChargeKwh.value = r.todayChargeKwh ?? 0
@@ -71,7 +66,7 @@ onMounted(async () => {
       if (r.items?.length) revenuePie.value = r.items
     }
   } catch {
-    /* use mock */
+    /* 接口异常时指标保持 0、图表空态 */
   }
 })
 
@@ -83,15 +78,15 @@ const metrics = computed(() => [
 ])
 
 const lineOption = computed(() => ({
-  tooltip: { trigger: 'axis' },
+  tooltip: { trigger: 'axis' as const },
   legend: { data: ['充电功率'] },
   grid: { left: 40, right: 20, top: 30, bottom: 30 },
-  xAxis: { type: 'category', data: hours.value },
-  yAxis: { type: 'value', name: 'kW' },
+  xAxis: { type: 'category' as const, data: hours.value },
+  yAxis: { type: 'value' as const, name: 'kW' },
   series: [
     {
       name: '充电功率',
-      type: 'line',
+      type: 'line' as const,
       smooth: true,
       data: chargePower.value,
       areaStyle: { opacity: 0.15 },
@@ -101,11 +96,11 @@ const lineOption = computed(() => ({
 }))
 
 const pieOption = computed(() => ({
-  tooltip: { trigger: 'item', formatter: '{b}: ¥{c} ({d}%)' },
+  tooltip: { trigger: 'item' as const, formatter: '{b}: ¥{c} ({d}%)' },
   legend: { bottom: 0 },
   series: [
     {
-      type: 'pie',
+      type: 'pie' as const,
       radius: ['40%', '65%'],
       label: { formatter: '{b}\n{d}%' },
       data: revenuePie.value

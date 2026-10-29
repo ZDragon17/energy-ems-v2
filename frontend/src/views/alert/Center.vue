@@ -79,7 +79,9 @@ async function loadData() {
       pageSize: pageSize.value,
       level: filterLevel.value || undefined
     })
-    list.value = r.list
+    // 后端 MyBatis-Plus Page 序列化为 records，兼容 list 两种形状
+    const rows = (r as unknown as { records?: AlertItem[] })?.records || r.list || []
+    list.value = rows
     total.value = r.total
   } catch {
     list.value = []
