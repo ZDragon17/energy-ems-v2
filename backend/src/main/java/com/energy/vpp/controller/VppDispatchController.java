@@ -1,0 +1,48 @@
+package com.energy.vpp.controller;
+
+import com.energy.common.result.Result;
+import com.energy.vpp.dto.DispatchRequest;
+import com.energy.vpp.entity.VppDispatch;
+import com.energy.vpp.service.VppDispatchService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * VPP 调度接口。
+ */
+@RestController
+@RequestMapping("/api/vpp/dispatches")
+@RequiredArgsConstructor
+public class VppDispatchController {
+
+    private final VppDispatchService vppDispatchService;
+
+    /**
+     * 录入调度。
+     *
+     * @param req 请求
+     * @return 记录
+     */
+    @PostMapping
+    public Result<VppDispatch> create(@RequestBody DispatchRequest req) {
+        return Result.success(vppDispatchService.create(req));
+    }
+
+    /**
+     * 列表。
+     *
+     * @param signingId 签约ID
+     * @return 记录列表
+     */
+    @GetMapping
+    public Result<List<VppDispatch>> list(@RequestParam(required = false) Long signingId) {
+        return Result.success(vppDispatchService.list(signingId));
+    }
+}

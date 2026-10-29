@@ -1,0 +1,194 @@
+package com.energy.system.aop;
+
+import cn.dev33.satoken.stp.StpUtil;
+import com.energy.common.context.TenantContext;
+import com.energy.system.entity.SysOperationLog;
+import com.energy.system.entity.SysUser;
+import com.energy.system.mapper.SysUserMapper;
+import com.energy.system.service.ISysOperationLogService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.annotation.Around;
+import org.aspectj.lang.annotation.Aspect;
+import org.aspectj.lang.reflect.MethodSignature;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 操作日志切面：拦截 @OpLog 标注的方法，落库 sys_operation_log。
+ *
+ * <p>入参中的 password/oldPassword/newPassword 字段会脱敏为 ******；
+ * 无论目标方法成功或抛异常，都会记录（异常重新抛出）。</p>
+ */
+@Slf4j
+@Aspect
+@Component
+public class OpLogAspect {
+
+    /** 入参快照最大长度 */
+    private static final int MAX_PARAMS_LENGTH = 2000;
+
+    /** 需要脱敏的字段名 */
+    private static final Set<String> SENSITIVE_KEYS = new HashSet<>(Set.of("password", "oldPassword", "newPassword"));
+
+    private final ISysOperationLogService operationLogService;
+    private final SysUserMapper userMapper;
+    private final ObjectMapper objectMapper;
+
+    /**
+     * 构造注入日志服务、用户 Mapper 与 Jackson。
+     *
+     * @param operationLogService 操作日志服务
+     * @param userMapper          用户 Mapper
+     * @param objectMapper        Jackson
+     */
+    public OpLogAspect(ISysOperationLogService operationLogService,
+                      SysUserMapper userMapper,
+                      ObjectMapper objectMapper) {
+        this.operationLogService = operationLogService;
+        this.userMapper = userMapper;
+        this.objectMapper = objectMapper;
+    }
+
+    /**
+     * 环绕拦截 @OpLog 方法。
+     *
+     * @param joinPoint 连接点
+     * @param opLog     注解
+     * @return 目标方法返回值
+     * @throws Throwable 目标方法异常
+     */
+    @Around("@annotation(opLog)")
+    public Object around(ProceedingJoinPoint joinPoint, OpLog opLog) throws Throwable {
+        long start = System.currentTimeMillis();
+        Object result = null;
+        Throwable error = null;
+        try {
+            result = joinPoint.proceed();
+            return result;
+        } catch (Throwable t) {
+            error = t;
+            throw t;
+        } finally {
+            try {
+                saveLog(joinPoint, opLog, System.currentTimeMillis() - start, error);
+            } catch (Exception e) {
+                // 日志失败不能影响主流程
+                log.warn("save op log failed: {}", e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * 组装并落库一条操作日志。
+     *
+     * @param joinPoint 连接点
+     * @param opLog     注解
+     * @param costMs    耗时
+     * @param error     目标方法抛出的异常（可能为 null）
+     */
+    private void saveLog(ProceedingJoinPoint joinPoint, OpLog opLog, long costMs, Throwable error) {
+        MethodSignature signature = (MethodSignature) joinPoint.getSignature();
+        SysOperationLog entity = new SysOperationLog();
+        entity.setTenantId(TenantContext.getTenantId() == null ? 1L : TenantContext.getTenantId());
+        entity.setModule(opLog.module());
+        String action = opLog.action() + (error == null ? "" : "（失败）");
+        entity.setAction(action);
+        entity.setMethod(signature.getDeclaringType().getName() + "." + signature.getName());
+        entity.setParams(safeParams(joinPoint.getArgs()));
+        entity.setIp(resolveIp());
+        entity.setCostMs(costMs);
+
+        Object loginId = StpUtil.getLoginIdDefaultNull();
+        if (loginId != null) {
+            try {
+                Long uid = Long.valueOf(String.valueOf(loginId));
+                entity.setUserId(uid);
+                SysUser user = userMapper.selectById(uid);
+                if (user != null) {
+                    entity.setUsername(user.getUsername());
+                }
+            } catch (NumberFormatException ignore) {
+                // loginId 非数字时仅记录动作，不落用户
+            }
+        }
+        operationLogService.save(entity);
+    }
+
+    /**
+     * 序列化入参并做敏感字段脱敏。
+     *
+     * @param args 入参数组
+     * @return JSON 字符串（超长截断）
+     */
+    private String safeParams(Object[] args) {
+        try {
+            Object masked = maskArgs(args);
+            String json = objectMapper.writeValueAsString(masked);
+            if (json.length() > MAX_PARAMS_LENGTH) {
+                json = json.substring(0, MAX_PARAMS_LENGTH);
+            }
+            return json;
+        } catch (Exception e) {
+            return "[unserializable params]";
+        }
+    }
+
+    /**
+     * 递归脱敏：Map 中敏感键的值替换为 ******。
+     *
+     * @param value 入参对象
+     * @return 脱敏后的对象（原样或拷贝）
+     */
+    @SuppressWarnings("unchecked")
+    private Object maskArgs(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            java.util.Map<String, Object> copy = new java.util.HashMap<>();
+            map.forEach((k, v) -> {
+                String key = String.valueOf(k);
+                if (SENSITIVE_KEYS.contains(key)) {
+                    copy.put(key, "******");
+                } else {
+                    copy.put(key, maskArgs(v));
+                }
+            });
+            return copy;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream().map(this::maskArgs).toList();
+        }
+        if (value instanceof String || value instanceof Number || value instanceof Boolean || value == null) {
+            return value;
+        }
+        // POJO：先转成 Map 再脱敏，避免直接序列化 HttpServletRequest 等
+        return maskArgs(objectMapper.convertValue(value, Map.class));
+    }
+
+    /**
+     * 解析客户端真实 IP（优先 X-Forwarded-For）。
+     *
+     * @return IP 字符串
+     */
+    private String resolveIp() {
+        ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attrs == null) {
+            return null;
+        }
+        HttpServletRequest request = attrs.getRequest();
+        String xff = request.getHeader("X-Forwarded-For");
+        if (StringUtils.hasText(xff)) {
+            int comma = xff.indexOf(',');
+            return comma > 0 ? xff.substring(0, comma).trim() : xff.trim();
+        }
+        return request.getRemoteAddr();
+    }
+}

@@ -1,0 +1,110 @@
+package com.energy.vpp.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.context.TenantContext;
+import com.energy.common.exception.BusinessException;
+import com.energy.vpp.dto.SigningRequest;
+import com.energy.vpp.entity.VppSigning;
+import com.energy.vpp.mapper.VppSigningMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+
+/**
+ * VPP 签约服务。
+ */
+@Service
+@RequiredArgsConstructor
+public class VppSigningService {
+
+    private final VppSigningMapper vppSigningMapper;
+
+    /**
+     * 创建签约。
+     *
+     * @param req 请求
+     * @return 签约
+     */
+    public VppSigning create(SigningRequest req) {
+        if (req.getSiteId() == null || req.getAdjustableKw() == null) {
+            throw new BusinessException("siteId / adjustableKw 不能为空");
+        }
+        VppSigning s = new VppSigning();
+        s.setTenantId(currentTenantId());
+        s.setSiteId(req.getSiteId());
+        s.setAdjustableKw(req.getAdjustableKw());
+        s.setStartDate(req.getStartDate());
+        s.setEndDate(req.getEndDate());
+        s.setStatus(req.getStatus() == null ? "signed" : req.getStatus());
+        vppSigningMapper.insert(s);
+        return s;
+    }
+
+    /**
+     * 更新签约。
+     *
+     * @param id  签约ID
+     * @param req 请求
+     * @return 签约
+     */
+    public VppSigning update(Long id, SigningRequest req) {
+        VppSigning s = mustGet(id);
+        s.setSiteId(req.getSiteId());
+        s.setAdjustableKw(req.getAdjustableKw());
+        s.setStartDate(req.getStartDate());
+        s.setEndDate(req.getEndDate());
+        if (req.getStatus() != null) {
+            s.setStatus(req.getStatus());
+        }
+        vppSigningMapper.updateById(s);
+        return s;
+    }
+
+    /**
+     * 删除签约。
+     *
+     * @param id 签约ID
+     */
+    public void delete(Long id) {
+        vppSigningMapper.deleteById(id);
+    }
+
+    /**
+     * 列表查询。
+     *
+     * @param siteId 站点ID
+     * @return 签约列表
+     */
+    public List<VppSigning> list(Long siteId) {
+        LambdaQueryWrapper<VppSigning> q = new LambdaQueryWrapper<>();
+        if (siteId != null) {
+            q.eq(VppSigning::getSiteId, siteId);
+        }
+        q.orderByDesc(VppSigning::getId);
+        return vppSigningMapper.selectList(q);
+    }
+
+    /**
+     * 按ID查询。
+     *
+     * @param id 签约ID
+     * @return 签约
+     */
+    public VppSigning get(Long id) {
+        return mustGet(id);
+    }
+
+    private VppSigning mustGet(Long id) {
+        VppSigning s = vppSigningMapper.selectById(id);
+        if (s == null) {
+            throw new BusinessException(404, "VPP 签约不存在");
+        }
+        return s;
+    }
+
+    private static Long currentTenantId() {
+        Long t = TenantContext.getTenantId();
+        return t == null ? 1L : t;
+    }
+}

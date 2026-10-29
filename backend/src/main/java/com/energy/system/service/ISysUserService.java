@@ -1,0 +1,64 @@
+package com.energy.system.service;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.service.IService;
+import com.energy.system.dto.UserSaveReq;
+import com.energy.system.dto.UserVO;
+import com.energy.system.entity.SysUser;
+
+import java.util.Set;
+
+/**
+ * 系统用户服务。
+ */
+public interface ISysUserService extends IService<SysUser> {
+
+    /**
+     * 分页查询用户（手机号返回脱敏）。
+     *
+     * @param pageNum  页码，从1开始
+     * @param pageSize 每页条数
+     * @param username 登录名模糊匹配，可空
+     * @param nickname 昵称模糊匹配，可空
+     * @param phone    手机号模糊匹配，可空
+     * @return 分页结果（VO，不含密码）
+     */
+    Page<UserVO> pageUsers(int pageNum, int pageSize, String username, String nickname, String phone);
+
+    /**
+     * 新增用户（BCrypt 加密密码）。
+     *
+     * @param req 用户信息
+     */
+    void saveUser(UserSaveReq req);
+
+    /**
+     * 修改用户（不传 password 则不修改密码）。
+     *
+     * @param req 用户信息
+     */
+    void updateUser(UserSaveReq req);
+
+    /**
+     * 逻辑删除用户，并解除其角色绑定。
+     *
+     * @param id 用户ID
+     */
+    void deleteUser(Long id);
+
+    /**
+     * 查询用户的权限码集合（admin 返回全部菜单权限码）。
+     *
+     * @param userId 用户ID
+     * @return 权限码集合
+     */
+    Set<String> getPerms(Long userId);
+
+    /**
+     * 实体转 VO（不含密码，手机号脱敏）。
+     *
+     * @param user 用户实体
+     * @return VO
+     */
+    UserVO toVO(SysUser user);
+}

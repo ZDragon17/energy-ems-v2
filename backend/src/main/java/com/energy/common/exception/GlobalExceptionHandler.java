@@ -1,0 +1,114 @@
+package com.energy.common.exception;
+
+import cn.dev33.satoken.exception.NotLoginException;
+import cn.dev33.satoken.exception.NotPermissionException;
+import cn.dev33.satoken.exception.NotRoleException;
+import com.energy.common.result.Result;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.validation.BindException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/**
+ * 全局异常处理器：把异常统一转成 Result。
+ */
+@Slf4j
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    /**
+     * 业务异常。
+     *
+     * @param e 业务异常
+     * @return 失败结果
+     */
+    @ExceptionHandler(BusinessException.class)
+    public Result<Void> handleBusiness(BusinessException e) {
+        log.warn("business error: {}", e.getMessage());
+        return Result.fail(e.getCode(), e.getMessage());
+    }
+
+    /**
+     * 未登录。
+     *
+     * @param e 未登录异常
+     * @return 401
+     */
+    @ExceptionHandler(NotLoginException.class)
+    public Result<Void> handleNotLogin(NotLoginException e) {
+        return Result.fail(401, "未登录或登录已过期");
+    }
+
+    /**
+     * 无权限。
+     *
+     * @param e 无权限异常
+     * @return 403
+     */
+    @ExceptionHandler(NotPermissionException.class)
+    public Result<Void> handleNoPerm(NotPermissionException e) {
+        return Result.fail(403, "无权限：" + e.getPermission());
+    }
+
+    /**
+     * 站点越权（TenantContext.assertSiteVisible 抛出）。
+     *
+     * @param e 安全异常
+     * @return 403
+     */
+    @ExceptionHandler(SecurityException.class)
+    public Result<Void> handleSiteForbidden(SecurityException e) {
+        log.warn("site access denied: {}", e.getMessage());
+        return Result.fail(403, e.getMessage());
+    }
+
+    /**
+     * 角色不足（@SaCheckRole 校验失败）。
+     *
+     * @param e 角色异常
+     * @return 403
+     */
+    @ExceptionHandler(NotRoleException.class)
+    public Result<Void> handleNoRole(NotRoleException e) {
+        return Result.fail(403, "无所需角色");
+    }
+
+    /**
+     * 参数校验失败。
+     *
+     * @param e 校验异常
+     * @return 400
+     */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public Result<Void> handleValid(MethodArgumentNotValidException e) {
+        FieldError fe = e.getBindingResult().getFieldError();
+        String msg = fe == null ? "参数校验失败" : fe.getDefaultMessage();
+        return Result.fail(400, msg);
+    }
+
+    /**
+     * 表单绑定失败。
+     *
+     * @param e 绑定异常
+     * @return 400
+     */
+    @ExceptionHandler(BindException.class)
+    public Result<Void> handleBind(BindException e) {
+        FieldError fe = e.getBindingResult().getFieldError();
+        return Result.fail(400, fe == null ? "参数绑定失败" : fe.getDefaultMessage());
+    }
+
+    /**
+     * 兜底未知异常。
+     *
+     * @param e 未知异常
+     * @return 500
+     */
+    @ExceptionHandler(Exception.class)
+    public Result<Void> handleOther(Exception e) {
+        log.error("unhandled error", e);
+        return Result.fail(500, "系统内部错误");
+    }
+}

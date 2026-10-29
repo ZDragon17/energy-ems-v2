@@ -1,0 +1,12 @@
+# build artifacts
+backend/target/
+frontend/dist/
+frontend/node_modules/
+mobile/node_modules/
+mobile/unpackage/
+*.log
+.idea/
+*.iml
+.DS_Store
+# embedded pg binaries
+backend/.embedded-postgres/

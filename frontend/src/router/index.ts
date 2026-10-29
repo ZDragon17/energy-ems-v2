@@ -1,0 +1,146 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { useUserStore } from '@/stores/user'
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'Login',
+    component: () => import('@/views/login/Login.vue'),
+    meta: { public: true, title: '登录' }
+  },
+  {
+    path: '/bigscreen',
+    name: 'BigScreen',
+    component: () => import('@/views/bigscreen/BigScreen.vue'),
+    meta: { public: true, title: '数据大屏' }
+  },
+  {
+    path: '/',
+    component: () => import('@/layouts/BasicLayout.vue'),
+    redirect: '/dashboard',
+    children: [
+      {
+        path: 'dashboard',
+        name: 'Dashboard',
+        component: () => import('@/views/dashboard/Index.vue'),
+        meta: { title: '首页概览', icon: 'Odometer' }
+      },
+      {
+        path: 'strategy/energy-storage',
+        name: 'EnergyStorageStrategy',
+        component: () => import('@/views/strategy/EnergyStorageStrategy.vue'),
+        meta: { title: '储能策略', icon: 'Battery' }
+      },
+      {
+        path: 'energy/analysis',
+        name: 'EnergyAnalysis',
+        component: () => import('@/views/energy/Analysis.vue'),
+        meta: { title: '能耗分析', icon: 'TrendCharts' }
+      },
+      {
+        path: 'revenue/report',
+        name: 'RevenueReport',
+        component: () => import('@/views/revenue/Report.vue'),
+        meta: { title: '收益报表', icon: 'Money' }
+      },
+      {
+        path: 'alert/center',
+        name: 'AlertCenter',
+        component: () => import('@/views/alert/Center.vue'),
+        meta: { title: '告警中心', icon: 'Bell' }
+      },
+      {
+        path: 'admin/sites',
+        name: 'AdminSites',
+        component: () => import('@/views/admin/Sites.vue'),
+        meta: { title: '站点管理', icon: 'OfficeBuilding', roles: ['admin'] }
+      },
+      {
+        path: 'admin/devices',
+        name: 'AdminDevices',
+        component: () => import('@/views/admin/Devices.vue'),
+        meta: { title: '设备管理', icon: 'Monitor', roles: ['admin'] }
+      },
+      {
+        path: 'admin/users',
+        name: 'AdminUsers',
+        component: () => import('@/views/admin/Users.vue'),
+        meta: { title: '用户管理', icon: 'User', roles: ['admin'] }
+      },
+      {
+        path: 'admin/operation-logs',
+        name: 'AdminOperationLogs',
+        component: () => import('@/views/admin/OperationLogs.vue'),
+        meta: { title: '操作日志', icon: 'Document', roles: ['admin'] }
+      },
+      {
+        path: 'evcs/dashboard',
+        name: 'EvcsDashboard',
+        component: () => import('@/views/evcs/EvcsDashboard.vue'),
+        meta: { title: '光储充概览', icon: 'Odometer' }
+      },
+      {
+        path: 'evcs/chargers',
+        name: 'ChargerMonitor',
+        component: () => import('@/views/evcs/ChargerMonitor.vue'),
+        meta: { title: '充电桩监控', icon: 'Odometer' }
+      },
+      {
+        path: 'evcs/storage',
+        name: 'StorageMgmt',
+        component: () => import('@/views/evcs/StorageMgmt.vue'),
+        meta: { title: '储能管理', icon: 'Battery' }
+      },
+      {
+        path: 'evcs/revenue',
+        name: 'EvcsRevenue',
+        component: () => import('@/views/evcs/EvcsRevenue.vue'),
+        meta: { title: '光储充营收', icon: 'Money' }
+      },
+      {
+        path: 'wizard/device',
+        name: 'DeviceWizard',
+        component: () => import('@/views/wizard/DeviceWizard.vue'),
+        meta: { title: '设备接入向导', icon: 'Aim', roles: ['admin'] }
+      },
+      {
+        path: 'vpp/signing',
+        name: 'VppSigning',
+        component: () => import('@/views/vpp/Signing.vue'),
+        meta: { title: '签约管理', icon: 'Document' }
+      },
+      {
+        path: 'vpp/dispatch',
+        name: 'VppDispatch',
+        component: () => import('@/views/vpp/Dispatch.vue'),
+        meta: { title: '调度记录', icon: 'VideoPlay' }
+      },
+      {
+        path: 'vpp/settlement',
+        name: 'VppSettlement',
+        component: () => import('@/views/vpp/Settlement.vue'),
+        meta: { title: '收益结算', icon: 'Money' }
+      }
+    ]
+  }
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes
+})
+
+router.beforeEach((to) => {
+  const userStore = useUserStore()
+  if (to.meta.public) return true
+  if (!userStore.token) {
+    return { name: 'Login', query: { redirect: to.fullPath } }
+  }
+  const roles = (to.meta.roles as string[] | undefined) || []
+  if (roles.length && !roles.includes(userStore.role)) {
+    return { name: 'Dashboard' }
+  }
+  return true
+})
+
+export default router

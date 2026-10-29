@@ -1,0 +1,49 @@
+package com.energy.common.config;
+
+import cn.dev33.satoken.interceptor.SaInterceptor;
+import com.energy.common.context.TenantContextHolder;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+/**
+ * Sa-Token 配置：除登录/文档/白标公开接口外，其余接口必须登录。
+ */
+@Configuration
+public class SaTokenConfigure implements WebMvcConfigurer {
+
+    /** 匿名放行路径 */
+    private static final String[] ANON = {
+            "/api/auth/login",
+            "/api/white-label/public",
+            "/doc.html",
+            "/webjars/**",
+            "/v3/api-docs/**",
+            "/swagger-resources/**",
+            "/favicon.ico"
+    };
+
+    /**
+     * 注册拦截器：先登录校验（SaInterceptor），再恢复租户上下文（TenantContextInterceptor）。
+     *
+     * @param registry 拦截器注册器
+     */
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(new SaInterceptor())
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(ANON);
+        // 顺序在 SaInterceptor 之后：能进到这里的一定已登录，恢复上下文不会遇到未登录态
+        registry.addInterceptor(new TenantContextInterceptor())
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(ANON);
+    }
+
+    /**
+     * 供 AuthServiceImpl 登录成功后调用：写入会话（保持在本类聚合拦截器配置的语义）。
+     */
+    public static void storeSession(Long tenantId, java.util.Set<Long> visibleSiteIds) {
+        TenantContextHolder.store(tenantId, visibleSiteIds);
+    }
+}
+
