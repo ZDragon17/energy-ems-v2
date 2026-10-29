@@ -1,0 +1,113 @@
+package com.energy.billing.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.context.TenantContext;
+import com.energy.site.entity.Site;
+import com.energy.site.mapper.SiteMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 账单定时任务：每日生成前一日日账单，每月 1 日汇总上月月账单。
+ *
+ * <p>调度线程无登录上下文，{@link TenantContext} 的可见站点集合为 null（等价超管），
+ * 因此这里逐站点显式设置租户 ID 再调 generate，保证账单行落对 tenant_id。</p>
+ *
+ * <p>可靠性：单站点失败只记 error 不中断，保证其余站点账单照常生成；
+ * generate 内部先删后建幂等，任务重跑安全。</p>
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class BillScheduleService {
+
+    /** 每日 00:30 生成前一日日账单（避开日报表等 0 点密集任务） */
+    public static final String CRON_DAILY = "0 30 0 * * ?";
+
+    /** 每月 1 日 01:00 汇总上月月账单（日账单 00:30 已全部生成完） */
+    public static final String CRON_MONTHLY = "0 0 1 1 * ?";
+
+    private final SiteMapper siteMapper;
+    private final BillDailyService billDailyService;
+    private final BillMonthlyService billMonthlyService;
+
+    /** 定时开关：测试/压测环境置 false 防误触发 */
+    @Value("${energy.billing.schedule-enabled:true}")
+    private boolean scheduleEnabled;
+
+    /**
+     * 每日 00:30：遍历全部启用站点生成前一日日账单。
+     */
+    @Scheduled(cron = CRON_DAILY)
+    public void generateDailyBills() {
+        if (!scheduleEnabled) {
+            return;
+        }
+        // 口径：00:30 跑的是"昨天"一整天的账单（日账单按自然日结算）
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        runForAllSites("日账单", yesterday.toString(), site -> billDailyService.generate(site.getId(), yesterday));
+    }
+
+    /**
+     * 每月 1 日 01:00：遍历全部启用站点汇总上月月账单。
+     *
+     * <p>口径：汇总的是刚结束的完整自然月（now().minusMonths(1)）——
+     * 若汇总"当月"，1 日凌晨只会聚合到 1 天数据且月内不再重跑。</p>
+     */
+    @Scheduled(cron = CRON_MONTHLY)
+    public void generateMonthlyBills() {
+        if (!scheduleEnabled) {
+            return;
+        }
+        String lastMonth = YearMonth.now().minusMonths(1).toString();
+        runForAllSites("月账单", lastMonth, site -> billMonthlyService.generate(site.getId(), lastMonth));
+    }
+
+    /** 逐站点执行账单生成的公共骨架：筛选站点、隔离异常、汇总结果。 */
+    private void runForAllSites(String billType, String period, SiteBillGenerator generator) {
+        List<Site> sites = siteMapper.selectList(new LambdaQueryWrapper<Site>()
+                .eq(Site::getDeleted, 0)
+                .eq(Site::getStatus, 1));
+        if (sites.isEmpty()) {
+            log.info("BillSchedule[{} {}]: 无启用站点，跳过", billType, period);
+            return;
+        }
+        // 调度线程无请求链路，本次任务自造 traceId 便于日志串联（与 TraceIdFilter 同一 MDC key）
+        MDC.put("traceId", UUID.randomUUID().toString().replace("-", "").substring(0, 8));
+        int success = 0;
+        int failed = 0;
+        try {
+            for (Site site : sites) {
+                try {
+                    TenantContext.setTenantId(site.getTenantId());
+                    generator.generate(site);
+                    success++;
+                } catch (Exception e) {
+                    // 单站点失败不阻断其他站点，失败站点靠次日重跑（幂等）补齐
+                    failed++;
+                    log.error("BillSchedule[{} {}]: 站点账单生成失败 siteId={}", billType, period, site.getId(), e);
+                }
+            }
+        } finally {
+            // 调度线程池复用，必须清理防止串租户
+            TenantContext.clear();
+            MDC.remove("traceId");
+        }
+        log.info("BillSchedule[{} {}]: 完成 success={} failed={} total={}", billType, period, success, failed, sites.size());
+    }
+
+    /** 单站点账单生成动作的函数式抽象 */
+    @FunctionalInterface
+    private interface SiteBillGenerator {
+        void generate(Site site);
+    }
+}
