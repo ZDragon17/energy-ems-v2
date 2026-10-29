@@ -6,9 +6,16 @@
 
 | 时间 | WP | 状态 | 证据 |
 |---|---|---|---|
-| 10-30 夜 | 卡点授权 | 已记录 | 用户明示：中间过程遇卡点按 AI 推荐执行，不等人；卡点产物（对账表等）仍会生成供事后审查 |
+| 10-30 夜 | 卡点授权 | 已记录 | 用户明示：中间过程遇卡点按 AI 推荐执行，不等人；卡点产物（对账表等）仍会生成供事后审查。后再次强调：能自主的全自主，不能自主的按推荐继续，直到次日 09:00 任务才算完成 |
 | 10-30 夜 | 波次A派出 | 进行中 | G3种子/G4收益/G6日志/G7安全/G1环境 5 agent 并行（各自只写码，主线程统一验证） |
 | 10-30 夜 | G2审计 | 已完成 | 19 页面：3 页全静态（energy/Analysis、bigscreen/BigScreen、login 走 store），5 页含写死图表数据（revenue/Report、evcs/EvcsRevenue、evcs/StorageMgmt、evcs/EvcsDashboard、bigscreen），明细见下「G2 审计结果」 |
+| 10-30 01:40 | 波次A合流 | **已验证** | mvn verify：51 单测 + 9 IT 全绿 BUILD SUCCESS；V4 修复 1 处（sin() 产物 double precision 无 round(double,int) 重载，加 ::numeric 转换）；commits 0ce03c2/6958e0a/33ae44f/3da190b/415cae2 |
+| 10-30 01:40 | G1 后端真启动 | **已验证** | 本地 PG 14.10（5432 trust）+ Flyway V1-V4 + 8081 启动 8.3s；admin 登录→token→站点列表返回 V4 三站点全链实测；TraceId 日志格式生效 |
+| 10-30 01:45 | 波次B派出 | 进行中 | G2 前端 DB 化（含 revenue overview/curve/composition 三 mock 接口真实化）+ G5 账单定时任务 |
+| 10-30 01:50 | G5 代码完成 | 待合流验证 | BillScheduleService + 7 单测（预期 58 单测）；月账单口径=汇总上月（已按授权采纳）；等 G2 后端改动一起统一 mvn verify（避免与 G2 编译竞态） |
+| 10-30 01:50 | G9 性能实测 | **已验证（真实运行）** | 报告 performance/PERF-RESULTS.md：遥测上报 c=50 P95=92.71ms（目标<200ms，余量2倍）；查询 P95=8.13ms（目标<1s）；50并发登录 P95≈185-200ms 零失败。压测零错误、缓冲零丢弃 |
+| 10-30 03:26 | G2 代码完成 + 合流验证 | **已验证** | G2 后端（DashboardController 7 接口 + RevenueController 3 mock 接口真实化）+ G5 调度一起 mvn verify：**58 单测 + 9 IT 全绿**；后端已带新代码重启（7.9s 启动）；G2 正在补 200/202 站点全接口 curl 实测 |
+| 10-30 03:30 | G8 派出 | 进行中 | vue-tsc 存量清零（vpp 两页/DeviceWizard/BasicLayout）+ ESLint/Prettier 最小配置 |
 | 10-30 夜 | G5定时任务 | 待波次B | 等 G4 合流后派（同触 billing 模块，避免同文件双写） |
 | 10-30 夜 | G8/G9/G10 | 排队 | 依次前端质量→E2E/性能→对齐矩阵与总结 |
 
@@ -37,4 +44,9 @@
 
 ## 待人工确认清单
 
-（待填：收益口径签字、其他卡点产物）
+1. **收益口径签字（卡点1）**：backend/docs/revenue-reconciliation.md——真实 vs 旧 mock 差异 +776%（旧 mock 需量节省虚增 5700 元/日，现恒 0 直到基线口径建立）；chargeKwh/dischargeKwh/chargingPower 指标名不在 V2 物模型，全链口径待业务确认。用户已授权按 AI 推荐执行，事后请补签。
+2. **遥测上报入口匿名可达**（G9 压测发现）：POST /api/devices/telemetry 无 token 返回成功。设计定位是设备上报通道（SN 白名单为设备层鉴权，生产走 MQTT+EMQX 认证），但已知 SN 可伪造数据污染计费。建议后续加设备级 API-Key（已列入遗留建议，未在本轮实现以免破坏现有 IT）。
+3. **登录贴线（P95≈200ms）**：瓶颈 BCrypt cost-10 + @OpLog 同步写。原始需求对登录无显式毫秒目标（仅要求 50 并发可用，实测零失败达标），优化建议已记录 performance/PERF-RESULTS.md，未实施（最小风险原则）。
+4. **月账单口径**：每月 1 日汇总「刚结束的完整自然月」（G5 提案，已按授权采纳）。
+
+## 验收证据（逐项补充）

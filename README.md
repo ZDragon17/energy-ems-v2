@@ -6,7 +6,7 @@ Java 21 + Spring Boot 3.3 + MyBatis-Plus + Sa-Token + PostgreSQL/TimescaleDB + R
 > - **消息中间件**：未引入外部 MQ。遥测批量落库走进程内有界队列（`TelemetryBuffer`，可配容量/批量），告警评估在落库后触发。单机部署够用，跨进程削峰需求出现时再评估引入 MQ。
 > - **告警规则链**：手写责任链（ThresholdNode → DedupNode → NotifyNode），非 LiteFlow。
 > - **安全模型**：登录后可见站点集合存入 Sa-Token 会话，`TenantContextInterceptor` 每请求恢复，服务层 `TenantContext.assertSiteVisible()` 强制拦截越权站点访问；管理接口 `@SaCheckRole` 注解鉴权（角色码 SUPER_ADMIN，`StpInterfaceImpl` 提供数据源）。
-> - **计费引擎**：`tariff/engine/` 纯 POJO 可独立单测；当前 billing 侧接线为 Mock 实现（`MockTariffComputeServiceImpl`），接真实 DB 驱动费率的方案待业务确认。
+> - **计费引擎**：`tariff/engine/` 纯 POJO 可独立单测；billing 侧接线为真实计费（`TelemetryTariffComputeServiceImpl`：遥测逐时增量 + DB 费率方案 + 需量电价），`MockTariffComputeServiceImpl` 仅作对账参照。收益计算同为遥测驱动（`revenue/service/TelemetryRevenueInputAssembler`），口径清单见 `backend/docs/revenue-reconciliation.md`（待业务签字）。
 
 ## 目录结构
 
@@ -21,7 +21,7 @@ energy-ems-v2/
 │   │   ├── device/         # 产品物模型/设备实例/协议解码/遥测/离线判断
 │   │   │                   #   TelemetryBuffer：有界队列批量落库（SN 缓存 + 心跳合并 + 告警链触发）
 │   │   ├── tariff/         # 费率方案 + 纯POJO引擎（engine/）
-│   │   ├── billing/        # 日/月账单/手工抄表/Excel 导出（计费服务当前为 Mock 接线）
+│   │   ├── billing/        # 日/月账单/手工抄表/Excel 导出/定时生成（计费走真实遥测聚合）
 │   │   ├── revenue/        # 峰谷套利/需量节省/光储充/投资回收
 │   │   ├── alert/          # 三级告警规则/责任链评估（阈值/去重/通知）/确认恢复
 │   │   └── vpp/            # 虚拟电厂签约/调度/结算

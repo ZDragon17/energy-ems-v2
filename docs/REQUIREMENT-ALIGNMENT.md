@@ -1,0 +1,77 @@
+# 原始需求对齐矩阵（G10）
+
+> 对照《能源EMS系统全量开发提示词》逐条核对。状态：已实现 / 部分 / 偏差 / 未做。
+> 生成于 2026-10-30 过夜执行，证据为文件路径:行号 或 实测输出。
+
+## 4. 功能模块（8 模块）
+
+| 模块 | 状态 | 证据 / 说明 |
+|---|---|---|
+| 4.1 系统管理（用户/角色/菜单/操作日志/白标） | 已实现 | system/ 模块；@SaCheckRole 类级注解（SystemUserController 等）；StpInterfaceImpl 角色数据源；登录响应含 roles（AuthIntegrationIT） |
+| 4.2 站点管理 + 数据隔离 | 已实现 | site/ 模块；TenantContextHolder 会话存储 + TenantContextInterceptor 每请求恢复 + TenantContext.assertSiteVisible 服务层守卫（SiteAccessControlIT 跨站 403×3） |
+| 4.3 设备管理（产品物模型/实例/协议/遥测/离线） | 已实现 | device/ 模块；Mqtt/Modbus 解码器（MqttProtocolDecoderTest）；TelemetryBuffer 批量落库（buffer-capacity 20000 / flush-batch 500）；Redis 实时态 TTL 5s |
+| 4.4 费率与计费 | 已实现 | tariff/ 引擎（TouTariffEngine/SteppedTariffEngine/DemandCalculator 纯 POJO 单测）+ 真实接线（TelemetryTariffComputeServiceImpl，TariffReconciliationIT 对账=手算） |
+| 4.5 账单管理 | 已实现 | billing/：日/月账单 + 明细 + Excel 导出 + 手工抄表；定时生成 BillScheduleService（每日 00:30 前一日 / 每月 1 日汇总上月，幂等，单站点容错） |
+| 4.6 收益管理 | 已实现（口径待签字） | revenue/：峰谷套利/充电营收/投资回收，输入改为遥测聚合（TelemetryRevenueInputAssembler）；需量节省恒 0（无基线口径防虚报）；对账表 backend/docs/revenue-reconciliation.md（旧 mock 虚增 +776%） |
+| 4.7 告警中心 | 已实现 | alert/：三级规则 + 手写责任链（Threshold→Dedup→Notify）+ 确认/恢复；遥测上报自动触发（TelemetryAlertFlowIT） |
+| 4.8 VPP / 光储充 / 储能策略 | 已实现（页面级） | vpp/ 签约/调度/结算 + VppSettlementServiceTest；evcs/ 三页面；strategy/ 页面。深度按 P0 工商储优先，光储充/VPP 为 P1 页面可用级 |
+
+## 5. 前端页面
+
+| 页面 | 状态 | 说明 |
+|---|---|---|
+| 工商储 Web（登录/首页/策略/能耗/收益/告警） | 部分→G2 中 | dashboard 已接 API；energy/Analysis 全静态改造中（G2）；revenue/Report 图表假数改造中（G2） |
+| 后台管理（站点/设备/用户/日志） | 已实现 | admin/ 4 页均接真实 API |
+| 光储充（evcs 4 页） | 部分→G2 中 | 已接 API 但 3 处图表数据写死，G2 改造中 |
+| VPP（签约/调度/结算）+ 向导 | 已实现 | 存量 vue-tsc 错误由 G8 清零 |
+| 大屏 | 部分→G2 中 | 全静态（写死 alerts/series/bar），G2 接告警+遥测 API |
+| 数据源审计 | 见 EXECUTION-REPORT.md | 页面→API→表映射表，目标：零写死数据页面 |
+
+## 6. 数据与安全
+
+| 项 | 状态 | 证据 / 说明 |
+|---|---|---|
+| 时序数据存储 | 偏差 | PostgreSQL 表已建；TimescaleDB hypertable 未启用（V1 注释保留 create_hypertable 语句，现网未启用，保持一致） |
+| 密码 BCrypt | 已实现 | sys_user 密文 $2b$10$（V2 种子）；Sa-Token BCrypt 校验 |
+| 站点隔离/越权防护 | 已实现 | assertSiteVisible + 403（GlobalExceptionHandler SecurityException handler） |
+| XSS 过滤 | 已实现 | XssFilter（参数三入口转义，跳过 multipart，JSON body 由 Jackson 处理） |
+| 登录限流 | 已实现 | LoginRateLimiter：同用户名 60s 窗口 5 次失败封锁，fail-open（Redis 故障放行），7 单测 |
+| 敏感信息环境变量化 | 已实现 | DB_PASSWORD/REDIS_PASSWORD 均 ${ENV:默认}（dev 带本地默认、prod 强制注入）；无明文 secret（G7 全仓核查） |
+| 遥测上报鉴权 | 偏差（已记录） | 设备通道按 SN 白名单设计（生产走 MQTT+EMQX 认证）；HTTP 入口无设备级 API-Key，列为遗留建议 |
+| 备份策略 | 未做 | 原始需求 30 天备份：属部署运维项，docker-compose 层面未配 pg_dump cron，列入遗留 |
+
+## 7. 工程规范
+
+| 项 | 状态 | 证据 / 说明 |
+|---|---|---|
+| dev/test/prod 配置分离 | 已实现 | application-{dev,prod}.yml；test 由 Zonky @DynamicPropertySource 提供 |
+| 日志格式（时间\|级别\|TraceId\|模块\|消息） | 已实现 | TraceIdFilter（MDC，X-Trace-Id 透传）+ logback pattern 实测生效；MyBatis SQL 日志已切 Slf4jImpl 纳入规范；按天滚动保留 30 天 |
+| RocketMQ 异步削峰 | 偏差（用户已认可） | 以进程内 TelemetryBuffer（有界队列+定时批量冲刷）替代；compose 中 RocketMQ 服务已移除（41dd4d1） |
+| 缓存策略 | 已实现 | Redis 实时态 TTL 5s；SN 缓存 5min；负缓存 30s |
+| 阿里巴巴手册规约 | 部分 | 命名/分层符合；未引入 P3C 插件扫描 |
+
+## 8. 测试要求
+
+| 项 | 状态 | 证据 / 说明 |
+|---|---|---|
+| P0 核心单测 | 已实现 | 58 单测（含 G4/G5/G7 新增；基线 40 → 波次A/B 增量） |
+| P0 集成测试 | 已实现（替代方案） | 9 个 IT 经 Zonky 进程内 PG 真实跑绿（Testcontainers 需 Docker，本机无 Docker，用户已认可替代）；mvn verify 全绿 |
+| 计费/收益对账 | 已实现 | TariffReconciliationIT（计费=手算）+ RevenueReconciliationIT（收益=手算）+ 差异表 |
+| Playwright E2E（P1） | 待 G9 | golden path：登录→首页→策略→收益→告警→用户管理 |
+| 性能（P1） | 已实测 | 见 performance/PERF-RESULTS.md：上报 P95 92.71ms（<200ms 达标）、查询 P95 8.13ms（<1s 达标）、50 并发登录零失败；口径：12 SN 轮转非 100 站点、同机 loopback |
+
+## 9. 部署
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| docker-compose | 已实现（精简） | PG/Redis/EMQX/后端/前端 5 服务（RocketMQ 已移除并获认可） |
+| 本机真实运行 | 已验证 | 本地 PG 14.10 常驻 + 后端 8081 真启动 + admin 登录全链（无 Docker 环境的真实替代） |
+| Nginx | 已实现 | deploy/nginx.conf |
+
+## 遗留建议（超出今夜范围，按优先级）
+
+1. 遥测 HTTP 入口加设备 API-Key（P1 安全）
+2. TimescaleDB hypertable + 压缩策略（数据量上来前完成）
+3. @OpLog 异步化（登录 P95 从贴线降到 BCrypt 下限 ~60ms）
+4. 备份 cron（pg_dump 30 天轮转）
+5. 户用 APP（P2，未动）
