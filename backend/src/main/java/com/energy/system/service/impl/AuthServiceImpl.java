@@ -15,6 +15,7 @@ import com.energy.system.mapper.SysUserMapper;
 import com.energy.system.mapper.TenantModuleMapper;
 import com.energy.system.service.IAuthService;
 import com.energy.system.service.ISysUserService;
+import com.energy.system.service.LoginRateLimiter;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -38,6 +39,7 @@ public class AuthServiceImpl implements IAuthService {
     private final TenantModuleMapper tenantModuleMapper;
     private final com.energy.system.mapper.SysRoleMapper sysRoleMapper;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final LoginRateLimiter loginRateLimiter;
 
     /**
      * 构造注入依赖。
@@ -47,19 +49,22 @@ public class AuthServiceImpl implements IAuthService {
      * @param siteService     站点服务（取可见站点集合）
      * @param tenantModuleMapper 租户模块 Mapper
      * @param passwordEncoder BCrypt 编码器
+     * @param loginRateLimiter 登录限流器（防撞库）
      */
     public AuthServiceImpl(SysUserMapper userMapper,
                           ISysUserService userService,
                           ISiteService siteService,
                           TenantModuleMapper tenantModuleMapper,
                           com.energy.system.mapper.SysRoleMapper sysRoleMapper,
-                          BCryptPasswordEncoder passwordEncoder) {
+                          BCryptPasswordEncoder passwordEncoder,
+                          LoginRateLimiter loginRateLimiter) {
         this.userMapper = userMapper;
         this.userService = userService;
         this.siteService = siteService;
         this.tenantModuleMapper = tenantModuleMapper;
         this.sysRoleMapper = sysRoleMapper;
         this.passwordEncoder = passwordEncoder;
+        this.loginRateLimiter = loginRateLimiter;
     }
 
     /**
@@ -67,10 +72,13 @@ public class AuthServiceImpl implements IAuthService {
      */
     @Override
     public LoginVO login(LoginReq req) {
+        // 撞库防护：窗口内失败达阈值的账号直接拒绝，不再查库
+        loginRateLimiter.checkBlocked(req.getUsername());
         LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
         qw.eq(SysUser::getUsername, req.getUsername());
         SysUser user = userMapper.selectOne(qw);
         if (user == null || !passwordEncoder.matches(req.getPassword(), user.getPassword())) {
+            loginRateLimiter.recordFailure(req.getUsername());
             throw new BusinessException("用户名或密码错误");
         }
         if (user.getStatus() != null && user.getStatus() == 0) {
@@ -78,6 +86,8 @@ public class AuthServiceImpl implements IAuthService {
         }
 
         StpUtil.login(user.getId());
+        // 登录成功，清除该账号的失败计数
+        loginRateLimiter.reset(req.getUsername());
 
         // 可见站点集合：null=超管全部；非空集合=仅绑定站点。
         // 存入 Sa-Token 会话，供 TenantContextInterceptor 每请求恢复（跨请求可用）

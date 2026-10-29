@@ -32,6 +32,20 @@ service.interceptors.response.use(
       if (data.code === 0 || data.code === 200) {
         return data.data
       }
+      // 业务码 401：登录态失效（后端全局异常处理器返回 HTTP 200 + 业务码），清 token 跳登录页
+      if (data.code === 401) {
+        localStorage.removeItem(TOKEN_KEY)
+        ElMessage.error('登录已过期，请重新登录')
+        if (window.location.pathname !== '/login') {
+          window.location.href = '/login'
+        }
+        return Promise.reject(new Error(data.message || 'Error'))
+      }
+      // 业务码 403：越权访问，统一提示
+      if (data.code === 403) {
+        ElMessage.error(data.message || '无权限')
+        return Promise.reject(new Error(data.message || '无权限'))
+      }
       // 开发阶段先静默错误，不弹提示，避免一堆内部错误
       console.error('API Error:', data.message)
       return Promise.reject(new Error(data.message || 'Error'))
@@ -46,6 +60,11 @@ service.interceptors.response.use(
       if (window.location.pathname !== '/login') {
         window.location.href = '/login'
       }
+      return Promise.reject(error)
+    }
+    // HTTP 403：越权访问，统一提示（防御分支，正常走上面的业务码路径）
+    if (status === 403) {
+      ElMessage.error('无权限')
       return Promise.reject(error)
     }
     // 开发阶段静默404和500错误，不弹提示
