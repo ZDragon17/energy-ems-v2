@@ -4,11 +4,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
-import com.energy.revenue.calc.ArbitrageCalculator;
-import com.energy.revenue.calc.ChargeRevenueCalculator;
-import com.energy.revenue.calc.ChargeRevenueResult;
-import com.energy.revenue.calc.DemandSavingCalculator;
 import com.energy.revenue.calc.InvestmentCalculator;
+import com.energy.revenue.calc.TelemetryRevenueCalculator;
+import com.energy.revenue.calc.TelemetryRevenueCalculator.RevenueBreakdown;
+import com.energy.revenue.calc.TelemetryRevenueInput;
 import com.energy.revenue.dto.InvestmentResponse;
 import com.energy.revenue.entity.RevenueDaily;
 import com.energy.revenue.mapper.RevenueDailyMapper;
@@ -26,20 +25,23 @@ import java.util.List;
  *
  * <p>纯计算委托给 {@code com.energy.revenue.calc} 下的无 Spring 依赖计算器，
  * 本类只负责数据聚合与持久化。</p>
+ *
+ * <p>输入真实化（口径待业务签字确认）：套利电量取自 PCS 遥测（chargeKwh /
+ * dischargeKwh 逐时增量）、充电量取自充电桩遥测（chargingPower 小时功率求和）、
+ * 价差读 tariff 生效方案；遥测缺失项回退 0（宁可少计不可多计）。</p>
  */
 @Service
 @RequiredArgsConstructor
 public class RevenueService {
 
     private final RevenueDailyMapper revenueDailyMapper;
+    private final TelemetryRevenueInputAssembler telemetryAssembler;
 
     /** 初始投资示例（元），后续接资产台账 */
     private static final BigDecimal MOCK_INITIAL_INVESTMENT = new BigDecimal("1200000");
 
-    private final ArbitrageCalculator arbitrageCalc = new ArbitrageCalculator();
-    private final DemandSavingCalculator demandSavingCalc = new DemandSavingCalculator();
-    private final ChargeRevenueCalculator chargeCalc = new ChargeRevenueCalculator();
     private final InvestmentCalculator investmentCalc = new InvestmentCalculator();
+    private final TelemetryRevenueCalculator telemetryCalc = new TelemetryRevenueCalculator();
 
     /**
      * 计算并写入某站点某日的收益。
@@ -55,24 +57,13 @@ public class RevenueService {
         }
         TenantContext.assertSiteVisible(siteId);
 
-        // ---- mock 输入参数（后续从 telemetry / 充电订单取） ----
-        double valleyChargeKwh = 120;
-        BigDecimal valleyPrice = new BigDecimal("0.30");
-        double peakDischargeKwh = 100;
-        BigDecimal peakPrice = new BigDecimal("1.20");
-        double baselineDemandKw = 800;
-        double actualDemandKw = 650;
-        BigDecimal demandPrice = new BigDecimal("38");
-        double chargeKwh = 300;
-        BigDecimal chargeEnergyPrice = new BigDecimal("0.80");
-        BigDecimal serviceRate = new BigDecimal("0.60");
+        // ---- 真实输入：device_telemetry / tariff 聚合（缺失项回退 0，见装配器 log.warn） ----
+        TelemetryRevenueInput input = telemetryAssembler.assemble(siteId, date);
+        RevenueBreakdown breakdown = telemetryCalc.calculate(input);
 
-        BigDecimal arbitrage = arbitrageCalc.calculate(valleyChargeKwh, valleyPrice, peakDischargeKwh, peakPrice);
-        BigDecimal demandSave = demandSavingCalc.calculate(baselineDemandKw, actualDemandKw, demandPrice);
-        ChargeRevenueResult charge = chargeCalc.calculate(chargeKwh, chargeEnergyPrice, serviceRate);
-
-        BigDecimal total = arbitrage.add(demandSave).add(charge.energyFee()).add(charge.serviceFee())
-                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal arbitrage = breakdown.arbitrageFee();
+        BigDecimal demandSave = breakdown.demandSaveFee();
+        BigDecimal total = breakdown.total();
 
         RevenueDaily exist = revenueDailyMapper.selectOne(new LambdaQueryWrapper<RevenueDaily>()
                 .eq(RevenueDaily::getSiteId, siteId)
@@ -87,8 +78,8 @@ public class RevenueService {
         d.setRevenueDate(date);
         d.setArbitrageFee(arbitrage);
         d.setDemandSaveFee(demandSave);
-        d.setChargeFee(charge.energyFee());
-        d.setServiceFee(charge.serviceFee());
+        d.setChargeFee(breakdown.chargeFee());
+        d.setServiceFee(breakdown.serviceFee());
         d.setTotal(total);
         revenueDailyMapper.insert(d);
         return d;

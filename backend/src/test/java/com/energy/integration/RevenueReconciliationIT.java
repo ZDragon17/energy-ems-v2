@@ -1,0 +1,177 @@
+package com.energy.integration;
+
+import com.energy.revenue.entity.RevenueDaily;
+import com.energy.revenue.service.RevenueService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+/**
+ * 收益对账集成测试（G4 验收，卡点1——口径待业务签字，非已批准）。
+ *
+ * <p>同一份遥测种子下，真实收益（遥测聚合 + DB 费率）必须与手算基准一致，
+ * 并打印与旧 mock 的差异表供业务核对。</p>
+ *
+ * <p>种子口径（与 V4 演示种子同构）：</p>
+ * <ul>
+ *   <li>PCS chargeKwh：谷段 0-7 时每小时 55 kWh → 440 kWh；</li>
+ *   <li>PCS dischargeKwh：峰段 9-11、14-18 时每小时 50 kWh → 400 kWh；</li>
+ *   <li>充电桩 chargingPower：10/11/16/17/20/21 时每小时 50 kW → 300 kWh；</li>
+ *   <li>费率：站点自建方案（峰 1.05 / 谷 0.30），不走 site_id=0 默认方案。</li>
+ * </ul>
+ *
+ * <p>手算基准：套利 = 400×1.05 − 440×0.30 = 288.00；需量节省 = 0（无基线口径）；
+ * 充电电费 = 300×0.80 = 240.00；服务费 = 300×0.60 = 180.00；合计 708.00。</p>
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+class RevenueReconciliationIT extends AbstractIT {
+
+    private static final long SITE_ID = 9501L;
+    private static final long EMPTY_SITE_ID = 9502L;
+    private static final long PCS_DEVICE_ID = 9501L;
+    private static final long CHARGER_DEVICE_ID = 9502L;
+    private static final long SCHEME_ID = 9501L;
+    private static final long PRODUCT_PCS_ID = 1L;    // V2 种子：储能 PCS
+    private static final long PRODUCT_CHARGER_ID = 4L; // V2 种子：直流充电桩
+    private static final LocalDate DATE = LocalDate.of(2026, 10, 15);
+    private static final String PCS_SN = "REVCON-PCS-001";
+    private static final String CHARGER_SN = "REVCON-CHG-001";
+
+    @Autowired
+    private RevenueService revenueService;
+
+    @BeforeEach
+    void setUp() {
+        // 幂等清理（95xx 段，避开其他测试）
+        jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn IN (?, ?)", PCS_SN, CHARGER_SN);
+        jdbcTemplate.update("DELETE FROM device_instance WHERE id IN (?, ?)", PCS_DEVICE_ID, CHARGER_DEVICE_ID);
+        jdbcTemplate.update("DELETE FROM tariff_tou_period WHERE scheme_id = ?", SCHEME_ID);
+        jdbcTemplate.update("DELETE FROM tariff_scheme WHERE id = ?", SCHEME_ID);
+        jdbcTemplate.update("DELETE FROM revenue_daily WHERE site_id IN (?, ?)", SITE_ID, EMPTY_SITE_ID);
+        jdbcTemplate.update("DELETE FROM site WHERE id IN (?, ?)", SITE_ID, EMPTY_SITE_ID);
+
+        jdbcTemplate.update(
+                "INSERT INTO site (id, tenant_id, name, type, status, deleted) VALUES (?, 1, '收益对账站点', 'factory', 1, 0)",
+                SITE_ID);
+        jdbcTemplate.update(
+                "INSERT INTO site (id, tenant_id, name, type, status, deleted) VALUES (?, 1, '空站点(无设备)', 'factory', 1, 0)",
+                EMPTY_SITE_ID);
+        jdbcTemplate.update(
+                "INSERT INTO device_instance (id, tenant_id, site_id, product_id, sn, name, protocol, status, deleted) "
+                        + "VALUES (?, 1, ?, ?, ?, '对账PCS', 'modbus', 'online', 0)",
+                PCS_DEVICE_ID, SITE_ID, PRODUCT_PCS_ID, PCS_SN);
+        jdbcTemplate.update(
+                "INSERT INTO device_instance (id, tenant_id, site_id, product_id, sn, name, protocol, status, deleted) "
+                        + "VALUES (?, 1, ?, ?, ?, '对账充电桩', 'mqtt', 'online', 0)",
+                CHARGER_DEVICE_ID, SITE_ID, PRODUCT_CHARGER_ID, CHARGER_SN);
+
+        // 站点自建费率方案：峰 1.05（09-12,14-19）/ 谷 0.30（00-08）/ 平 0.65（其余）
+        jdbcTemplate.update(
+                "INSERT INTO tariff_scheme (id, tenant_id, site_id, name, mode, effective_date) "
+                        + "VALUES (?, 1, ?, '收益对账方案', 'tou', '2026-01-01')",
+                SCHEME_ID, SITE_ID);
+        jdbcTemplate.update(
+                "INSERT INTO tariff_tou_period (scheme_id, period_type, start_time, end_time, price) VALUES "
+                        + "(?, 'peak',   '09:00', '12:00', 1.0500), "
+                        + "(?, 'peak',   '14:00', '19:00', 1.0500), "
+                        + "(?, 'flat',   '08:00', '09:00', 0.6500), "
+                        + "(?, 'flat',   '12:00', '14:00', 0.6500), "
+                        + "(?, 'flat',   '19:00', '24:00', 0.6500), "
+                        + "(?, 'valley', '00:00', '08:00', 0.3000)",
+                SCHEME_ID, SCHEME_ID, SCHEME_ID, SCHEME_ID, SCHEME_ID, SCHEME_ID);
+
+        // PCS 遥测：谷充 0-7 时每小时 55 kWh；峰放 9-11/14-18 时每小时 50 kWh
+        for (int h = 0; h < 24; h++) {
+            Timestamp ts = Timestamp.valueOf(DATE.atStartOfDay().plusHours(h));
+            double charge = h < 8 ? 55.0 : 0.0;
+            double discharge = (h >= 9 && h <= 11) || (h >= 14 && h <= 18) ? 50.0 : 0.0;
+            jdbcTemplate.update(
+                    "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'chargeKwh', ?)",
+                    ts, PCS_SN, new BigDecimal(String.valueOf(charge)));
+            jdbcTemplate.update(
+                    "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'dischargeKwh', ?)",
+                    ts, PCS_SN, new BigDecimal(String.valueOf(discharge)));
+        }
+
+        // 充电桩遥测：10/11/16/17/20/21 时每小时 50 kW（×1h = 50 kWh，共 300）
+        for (int h = 0; h < 24; h++) {
+            double p = (h == 10 || h == 11 || h == 16 || h == 17 || h == 20 || h == 21) ? 50.0 : 0.0;
+            jdbcTemplate.update(
+                    "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'chargingPower', ?)",
+                    Timestamp.valueOf(DATE.atStartOfDay().plusHours(h)), CHARGER_SN, new BigDecimal(String.valueOf(p)));
+        }
+    }
+
+    /**
+     * 对账：真实结果 = 手算基准；旧 Mock 差异打印成表供业务核对（口径待业务签字）。
+     */
+    @Test
+    void realRevenueMatchesHandCalculation() {
+        RevenueDaily real = revenueService.calculateDaily(SITE_ID, DATE);
+
+        // 手算基准（待业务签字）
+        BigDecimal expectArbitrage = new BigDecimal("400").multiply(new BigDecimal("1.05"))
+                .subtract(new BigDecimal("440").multiply(new BigDecimal("0.30")))
+                .setScale(2, RoundingMode.HALF_UP); // 288.00
+        BigDecimal expectChargeFee = new BigDecimal("300").multiply(new BigDecimal("0.80"))
+                .setScale(2, RoundingMode.HALF_UP); // 240.00
+        BigDecimal expectServiceFee = new BigDecimal("300").multiply(new BigDecimal("0.60"))
+                .setScale(2, RoundingMode.HALF_UP); // 180.00
+        BigDecimal expectTotal = expectArbitrage.add(expectChargeFee).add(expectServiceFee); // 708.00
+
+        // 旧 mock 输入（RevenueService 旧版硬编码）：谷充120@0.30 峰放100@1.20
+        // 需量 (800-650)×38 充电 300@0.80/0.60
+        BigDecimal mockArbitrage = new BigDecimal("100").multiply(new BigDecimal("1.20"))
+                .subtract(new BigDecimal("120").multiply(new BigDecimal("0.30")))
+                .setScale(2, RoundingMode.HALF_UP); // 84.00
+        BigDecimal mockDemandSave = new BigDecimal("800").subtract(new BigDecimal("650"))
+                .multiply(new BigDecimal("38")); // 5700.00
+        BigDecimal mockChargeFee = new BigDecimal("240.00");
+        BigDecimal mockServiceFee = new BigDecimal("180.00");
+        BigDecimal mockTotal = mockArbitrage.add(mockDemandSave).add(mockChargeFee).add(mockServiceFee); // 6204.00
+
+        System.out.println("========== 收益对账差异表（G4，待业务签字） ==========");
+        System.out.printf("口径          | %-14s | %-14s | %-14s%n", "真实(遥测+DB费率)", "旧Mock(硬编码)", "手算基准");
+        System.out.printf("谷充电量kWh   | %-14s | %-14s | %-14s%n", 440, 120, 440);
+        System.out.printf("峰放电量kWh   | %-14s | %-14s | %-14s%n", 400, 100, 400);
+        System.out.printf("充电量kWh     | %-14s | %-14s | %-14s%n", 300, 300, 300);
+        System.out.printf("峰谷套利(元)  | %-14s | %-14s | %-14s%n", real.getArbitrageFee(), mockArbitrage, expectArbitrage);
+        System.out.printf("需量节省(元)  | %-14s | %-14s | %-14s%n", real.getDemandSaveFee(), mockDemandSave, 0);
+        System.out.printf("充电电费(元)  | %-14s | %-14s | %-14s%n", real.getChargeFee(), mockChargeFee, expectChargeFee);
+        System.out.printf("服务费(元)    | %-14s | %-14s | %-14s%n", real.getServiceFee(), mockServiceFee, expectServiceFee);
+        System.out.printf("合计(元)      | %-14s | %-14s | %-14s%n", real.getTotal(), mockTotal, expectTotal);
+        System.out.println("======================================================");
+
+        assertEquals(0, real.getArbitrageFee().compareTo(expectArbitrage), "套利应为 288.00（峰放收入-谷充成本）");
+        assertEquals(0, real.getDemandSaveFee().compareTo(BigDecimal.ZERO), "需量节省应为 0（无基线口径，防虚报）");
+        assertEquals(0, real.getChargeFee().compareTo(expectChargeFee), "充电电费应为 240.00");
+        assertEquals(0, real.getServiceFee().compareTo(expectServiceFee), "服务费应为 180.00");
+        assertEquals(0, real.getTotal().compareTo(expectTotal), "合计应为 708.00");
+    }
+
+    /**
+     * 边界：站点无任何设备/遥测 → 各分项回退 0（宁可少计不可多计），不抛异常。
+     */
+    @Test
+    void should_returnAllZero_when_siteHasNoTelemetry() {
+        RevenueDaily d = revenueService.calculateDaily(EMPTY_SITE_ID, DATE);
+
+        assertNotNull(d.getId(), "空站点也应落一条全零收益记录");
+        assertEquals(0, d.getArbitrageFee().compareTo(BigDecimal.ZERO));
+        assertEquals(0, d.getDemandSaveFee().compareTo(BigDecimal.ZERO));
+        assertEquals(0, d.getChargeFee().compareTo(BigDecimal.ZERO));
+        assertEquals(0, d.getServiceFee().compareTo(BigDecimal.ZERO));
+        assertEquals(0, d.getTotal().compareTo(BigDecimal.ZERO));
+    }
+}
