@@ -242,8 +242,9 @@ public class DashboardQueryService {
      * 逐小时聚合公共查询（bucket = 距 start 的小时偏移）。
      *
      * <p>M1.2 起路由到 hourly_telemetry_agg 聚合层（V5：TS 连续聚合 / PG 物化视图同名），
-     * 24h 曲线扫描量从原表整窗降到聚合视图数十行；窗口含"最近 1 小时"时聚合层可能尚未
-     * 刷新，回退原表直查兜底，保证实时性。</p>
+     * 24h 曲线扫描量从原表整窗降到聚合视图数十行；聚合层对「最近 1-2 小时」存在
+     * 刷新盲区（TS 连续聚合 end_offset 1 小时 / 兜底物化视图 5 分钟周期），该区间
+     * 原表直查覆盖，保证曲线尾部实时性。</p>
      */
     private List<Map<String, Object>> hourlyAgg(String metric, List<String> sns,
                                                 LocalDateTime start, LocalDateTime end, String fn) {
@@ -255,11 +256,52 @@ public class DashboardQueryService {
         params.add(metric);
         params.add(start);
         params.add(end);
-        return jdbcTemplate.queryForList(
+        List<Map<String, Object>> rows = new ArrayList<>(jdbcTemplate.queryForList(
                 "SELECT (extract(epoch from bucket - ?) / 3600)::int AS b, COALESCE("
                         + ("AVG".equals(fn) ? "avg_value" : "sum_value") + ", 0) AS v "
                         + "FROM hourly_telemetry_agg WHERE device_sn IN (" + placeholders + ") "
                         + "AND metric = ? AND bucket >= ? AND bucket < ?",
+                params.toArray()));
+
+        // 刷新盲区（最近两小时桶）以原表为准覆盖；窗口完全在过去时无需回查
+        LocalDateTime staleBoundary = LocalDateTime.now()
+                .truncatedTo(java.time.temporal.ChronoUnit.HOURS).minusHours(1);
+        if (end.isAfter(staleBoundary)) {
+            Map<Integer, Object> fresh = new java.util.LinkedHashMap<>();
+            for (Map<String, Object> row : rows) {
+                fresh.put(((Number) row.get("b")).intValue(), row.get("v"));
+            }
+            for (Map<String, Object> row : recentFromRaw(metric, sns, start, end, staleBoundary, fn)) {
+                fresh.put(((Number) row.get("b")).intValue(), row.get("v"));
+            }
+            return fresh.entrySet().stream()
+                    .map(e -> Map.<String, Object>of("b", e.getKey(), "v", e.getValue()))
+                    .collect(java.util.stream.Collectors.toList());
+        }
+        return rows;
+    }
+
+    /**
+     * 刷新盲区桶的原表直查（与 hourly_telemetry_agg 同口径：AVG→avg、SUM→sum）。
+     * 覆盖 [max(start, staleBoundary), end)，窗口起点在盲区之内时 start 已足够严。
+     */
+    private List<Map<String, Object>> recentFromRaw(String metric, List<String> sns,
+                                                    LocalDateTime start, LocalDateTime end,
+                                                    LocalDateTime staleBoundary, String fn) {
+        LocalDateTime from = start.isAfter(staleBoundary) ? start : staleBoundary;
+        String placeholders = placeholders(sns.size());
+        // 参数序：SELECT 里桶号锚 ?(start) -> IN(sns...) -> metric -> time>=?(from) -> time<?(end)
+        List<Object> params = new ArrayList<>();
+        params.add(start);
+        params.addAll(sns);
+        params.add(metric);
+        params.add(from);
+        params.add(end);
+        return jdbcTemplate.queryForList(
+                "SELECT (extract(epoch from date_trunc('hour', time) - ?) / 3600)::int AS b, COALESCE("
+                        + ("AVG".equals(fn) ? "avg(value)" : "sum(value)") + ", 0) AS v "
+                        + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
+                        + "AND metric = ? AND time >= ? AND time < ? GROUP BY 1",
                 params.toArray());
     }
 

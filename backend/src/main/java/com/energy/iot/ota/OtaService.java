@@ -39,6 +39,7 @@ public class OtaService {
     private final com.energy.iot.ota.mapper.OtaTaskMapper taskMapper;
     private final com.energy.iot.ota.mapper.OtaTaskDeviceMapper taskDeviceMapper;
     private final DeviceInstanceMapper deviceInstanceMapper;
+    private final com.energy.iot.protocol.ProtocolRegistry protocolRegistry;
 
     @Autowired(required = false)
     private MqttOutboundGateway mqttOutboundGateway;
@@ -207,28 +208,24 @@ public class OtaService {
         td.setUpdateTime(LocalDateTime.now());
         taskDeviceMapper.updateById(td);
         if (mqttOutboundGateway != null) {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("taskId", td.getTaskId());
-            payload.put("version", fw.getVersion());
-            payload.put("url", fw.getFileUrl());
-            payload.put("md5", fw.getFileMd5());
-            mqttOutboundGateway.sendCommand(resolveSn(td.getDeviceId()), "otaNotify", toJson(payload));
+            DeviceInstance device = deviceInstanceMapper.selectById(td.getDeviceId());
+            if (device == null) {
+                log.warn("ota notify skip: device missing, taskId={} deviceId={}", td.getTaskId(), td.getDeviceId());
+                return;
+            }
+            // 统一下行链路：报文经协议层编码（MQTT 设备即 JSON，含 requestId 关联上报）
+            Map<String, Object> params = new HashMap<>();
+            params.put("taskId", td.getTaskId());
+            params.put("version", fw.getVersion());
+            params.put("url", fw.getFileUrl());
+            params.put("md5", fw.getFileMd5());
+            byte[] payload = protocolRegistry.mustGet(device.getProtocol()).encode(
+                    new com.energy.iot.protocol.CommandFrame(device.getSn(), "otaNotify", params,
+                            "ota-" + td.getTaskId() + "-" + td.getDeviceId(), device.getProductId()));
+            mqttOutboundGateway.sendEncoded(device.getSn(), payload);
         } else {
             log.info("mqtt unavailable, ota notify logged only, taskId={} deviceId={}", td.getTaskId(), td.getDeviceId());
         }
-    }
-
-    private String toJson(Map<String, Object> payload) {
-        try {
-            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(payload);
-        } catch (Exception e) {
-            return "{}";
-        }
-    }
-
-    private String resolveSn(Long deviceId) {
-        DeviceInstance d = deviceInstanceMapper.selectById(deviceId);
-        return d == null ? "unknown" : d.getSn();
     }
 
     private void checkFailRatio(Long taskId) {

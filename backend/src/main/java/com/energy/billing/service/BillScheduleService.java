@@ -22,8 +22,10 @@ import java.util.UUID;
  * <p>调度线程无登录上下文，{@link TenantContext} 的可见站点集合为 null（等价超管），
  * 因此这里逐站点显式设置租户 ID 再调 generate，保证账单行落对 tenant_id。</p>
  *
- * <p>可靠性：单站点失败只记 error 不中断，保证其余站点账单照常生成；
- * generate 内部先删后建幂等，任务重跑安全。</p>
+ * <p>可靠性：单站点失败只记 error 不中断，保证其余站点账单照常生成。
+ * 执行入口统一走 {@link com.energy.billing.engine.BillingJobService} 幂等引擎：
+ * 同 site+period+version 重复触发复用不重跑、并发恰执行一次、失败可重试——
+ * 生成器内部「先删后建」保留为最后防线，幂等语义由 billing_job 唯一约束承担。</p>
  */
 @Slf4j
 @Component
@@ -37,8 +39,7 @@ public class BillScheduleService {
     public static final String CRON_MONTHLY = "0 0 1 1 * ?";
 
     private final SiteMapper siteMapper;
-    private final BillDailyService billDailyService;
-    private final BillMonthlyService billMonthlyService;
+    private final com.energy.billing.engine.BillingJobService billingJobService;
 
     /** 定时开关：测试/压测环境置 false 防误触发 */
     @Value("${energy.billing.schedule-enabled:true}")
@@ -52,9 +53,11 @@ public class BillScheduleService {
         if (!scheduleEnabled) {
             return;
         }
-        // 口径：00:30 跑的是"昨天"一整天的账单（日账单按自然日结算）
+        // 口径：00:30 跑的是"昨天"一整天的账单（日账单按自然日结算）；
+        // 固定 version=1 为例行生成，费率变更补算走 API 递增版本
         LocalDate yesterday = LocalDate.now().minusDays(1);
-        runForAllSites("日账单", yesterday.toString(), site -> billDailyService.generate(site.getId(), yesterday));
+        runForAllSites("日账单", yesterday.toString(),
+                site -> billingJobService.runDailyBill(site.getId(), yesterday, 1));
     }
 
     /**
@@ -69,7 +72,8 @@ public class BillScheduleService {
             return;
         }
         String lastMonth = YearMonth.now().minusMonths(1).toString();
-        runForAllSites("月账单", lastMonth, site -> billMonthlyService.generate(site.getId(), lastMonth));
+        runForAllSites("月账单", lastMonth,
+                site -> billingJobService.runMonthlyBill(site.getId(), lastMonth, 1));
     }
 
     /** 逐站点执行账单生成的公共骨架：筛选站点、隔离异常、汇总结果。 */

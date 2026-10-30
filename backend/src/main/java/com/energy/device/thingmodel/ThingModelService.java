@@ -1,0 +1,204 @@
+package com.energy.device.thingmodel;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.exception.BusinessException;
+import com.energy.device.thingmodel.mapper.ThingModelVersionMapper;
+import com.energy.device.thingmodel.mapper.ThingRegisterMapMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 物模型注册与版本化（M2.2）。
+ *
+ * <p>结构校验（properties/functions/events 最小契约）→ 兼容性检查
+ * （删除既有属性视为不兼容，需显式 force + 说明）→ 发布即快照：
+ * 设备侧历史口径由版本快照锁定，物模型改动不追溯影响已发布设备。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ThingModelService {
+
+    private final ThingModelVersionMapper versionMapper;
+    private final ThingRegisterMapMapper registerMapMapper;
+    private final ObjectMapper objectMapper;
+
+    /**
+     * 结构校验：至少一个区块；property 必带 metric/name/dataType；
+     * function 必带 code/name；event 必带 type/name。校验失败列全所有问题。
+     *
+     * @param modelJson 物模型 JSON
+     * @return 解析后的根节点
+     */
+    public JsonNode validate(String modelJson) {
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(modelJson == null || modelJson.isBlank() ? "{}" : modelJson);
+        } catch (Exception e) {
+            throw new BusinessException("物模型不是合法 JSON: " + e.getMessage());
+        }
+        List<String> errors = new ArrayList<>();
+        boolean anySection = false;
+        JsonNode props = root.get("properties");
+        if (props != null && props.isArray() && !props.isEmpty()) {
+            anySection = true;
+            props.forEach(p -> checkFields(p, List.of("metric", "name", "dataType"), errors));
+        }
+        JsonNode funcs = root.get("functions");
+        if (funcs != null && funcs.isArray() && !funcs.isEmpty()) {
+            anySection = true;
+            funcs.forEach(f -> checkFields(f, List.of("code", "name"), errors));
+        }
+        JsonNode events = root.get("events");
+        if (events != null && events.isArray() && !events.isEmpty()) {
+            anySection = true;
+            events.forEach(e -> checkFields(e, List.of("type", "name"), errors));
+        }
+        if (!anySection) {
+            errors.add("至少需要 properties/functions/events 之一且为非空数组");
+        }
+        if (!errors.isEmpty()) {
+            throw new BusinessException("物模型校验失败: " + String.join("; ", errors));
+        }
+        return root;
+    }
+
+    /**
+     * 发布物模型（校验 + 兼容检查 + 版本快照）。
+     *
+     * @param productId 产品模板ID
+     * @param modelJson 物模型 JSON
+     * @param force     存在不兼容变更时是否强制发布
+     * @return 新版本快照
+     */
+    @Transactional
+    public ThingModelVersion publish(Long productId, String modelJson, boolean force) {
+        JsonNode root = validate(modelJson);
+        ThingModelVersion prev = latest(productId);
+
+        List<String> removed = removedProperties(prev, root);
+        String compatNote = null;
+        if (!removed.isEmpty()) {
+            if (!force) {
+                throw new BusinessException("物模型删除既有属性属不兼容变更, 需 force+说明: " + removed);
+            }
+            compatNote = "不兼容发布, 删除属性: " + String.join(",", removed);
+        }
+
+        ThingModelVersion version = new ThingModelVersion();
+        version.setTenantId(1L);
+        version.setProductId(productId);
+        version.setVersionNo(prev == null ? 1 : prev.getVersionNo() + 1);
+        version.setModelJson(modelJson);
+        version.setCompatNote(compatNote);
+        version.setCreateTime(LocalDateTime.now());
+        versionMapper.insert(version);
+        log.info("thing model published: product={}, version={}, compat={}",
+                productId, version.getVersionNo(), compatNote == null ? "兼容" : compatNote);
+        return version;
+    }
+
+    /** 产品最新版本（未发布过返回 null） */
+    public ThingModelVersion latest(Long productId) {
+        return versionMapper.selectOne(new LambdaQueryWrapper<ThingModelVersion>()
+                .eq(ThingModelVersion::getProductId, productId)
+                .orderByDesc(ThingModelVersion::getVersionNo)
+                .last("LIMIT 1"));
+    }
+
+    /** 产品全部历史版本（新→旧） */
+    public List<ThingModelVersion> versions(Long productId) {
+        return versionMapper.selectList(new LambdaQueryWrapper<ThingModelVersion>()
+                .eq(ThingModelVersion::getProductId, productId)
+                .orderByDesc(ThingModelVersion::getVersionNo));
+    }
+
+    /**
+     * 保存产品寄存器映射（全量替换：先删后插，与指标集合保持一致）。
+     *
+     * @param productId 产品模板ID
+     * @param mappings  映射列表
+     */
+    @Transactional
+    public void saveRegisterMap(Long productId, List<ThingRegisterMap> mappings) {
+        for (ThingRegisterMap m : mappings) {
+            if (m.getMetric() == null || m.getMetric().isBlank()) {
+                throw new BusinessException("寄存器映射 metric 不能为空");
+            }
+            if (m.getRegisterAddr() == null || m.getRegisterAddr() <= 0) {
+                throw new BusinessException("寄存器地址必须为正整数: " + m.getMetric());
+            }
+            if (m.getScale() == null || m.getScale() < 0) {
+                throw new BusinessException("缩放系数必须 >= 0: " + m.getMetric());
+            }
+            if (m.getRegisterType() == null || m.getRegisterType().isBlank()) {
+                m.setRegisterType("holding");
+            }
+        }
+        registerMapMapper.delete(new LambdaQueryWrapper<ThingRegisterMap>()
+                .eq(ThingRegisterMap::getProductId, productId));
+        for (ThingRegisterMap m : mappings) {
+            m.setId(null);
+            m.setTenantId(1L);
+            m.setProductId(productId);
+            m.setCreateTime(LocalDateTime.now());
+            registerMapMapper.insert(m);
+        }
+    }
+
+    /** 产品寄存器映射（codec 经 RegisterMapCache 消费，管理端直查用） */
+    public List<ThingRegisterMap> registerMapOf(Long productId) {
+        return registerMapMapper.selectList(new LambdaQueryWrapper<ThingRegisterMap>()
+                .eq(ThingRegisterMap::getProductId, productId));
+    }
+
+    /** 上一版有而新模型没有的 property metric 列表（不兼容项） */
+    private List<String> removedProperties(ThingModelVersion prev, JsonNode next) {
+        if (prev == null) {
+            return List.of();
+        }
+        try {
+            JsonNode prevRoot = objectMapper.readTree(prev.getModelJson());
+            Set<String> prevMetrics = metricsOf(prevRoot);
+            Set<String> nextMetrics = metricsOf(next);
+            Set<String> removed = new LinkedHashSet<>(prevMetrics);
+            removed.removeAll(nextMetrics);
+            return new ArrayList<>(removed);
+        } catch (Exception e) {
+            // 上一版快照损坏按无历史处理（不阻塞新发布），留日志供排查
+            log.warn("prev thing model unparseable, skip compat check", e);
+            return List.of();
+        }
+    }
+
+    private Set<String> metricsOf(JsonNode root) {
+        Set<String> out = new LinkedHashSet<>();
+        JsonNode props = root.get("properties");
+        if (props != null) {
+            props.forEach(p -> {
+                if (p.hasNonNull("metric")) {
+                    out.add(p.get("metric").asText());
+                }
+            });
+        }
+        return out;
+    }
+
+    private void checkFields(JsonNode node, List<String> fields, List<String> errors) {
+        for (String f : fields) {
+            if (!node.hasNonNull(f)) {
+                errors.add(f + " 缺失");
+            }
+        }
+    }
+}

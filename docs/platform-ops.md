@@ -56,3 +56,4 @@
 - [ ] Prometheus 抓取 + Alertmanager 告警路由配置
 - [ ] 备份任务计划 + 首次恢复演练
 - [ ] M3.3 发票/税务实施前业务签字（卡点 1）
+- [x] CI：`.github/workflows/ci.yml`（后端 `mvn verify` UT+IT 全量 + 前端 build；Zonky 进程内 PG，runner 免 Docker）——远端仓库接入后即生效

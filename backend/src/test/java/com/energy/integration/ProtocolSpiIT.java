@@ -168,7 +168,7 @@ class ProtocolSpiIT extends AbstractIT {
     void commandEncodingPerProtocol() throws Exception {
         Map<String, Object> params = new HashMap<>();
         params.put("power", 2500);
-        CommandFrame cmd = new CommandFrame(SN, "setChargePower", params, "req-1");
+        CommandFrame cmd = new CommandFrame(SN, "setChargePower", params, "req-1", null);
 
         byte[] mqttBytes = mqttJsonCodec.encode(cmd);
         assertTrue(new String(mqttBytes, java.nio.charset.StandardCharsets.UTF_8).contains("setChargePower"));

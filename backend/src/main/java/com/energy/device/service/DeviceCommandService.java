@@ -11,10 +11,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
+
 /**
- * 远程下发命令服务：校验设备在线 → 写日志 → 通过 MQTT 真实下发。
+ * 远程下发命令服务：校验设备在线 → 经协议层编码 → 写日志 → 通过 MQTT 真实下发。
  *
- * <p>MQTT 发布失败只记 error 日志，不影响 device_command_log 落库主流程。</p>
+ * <p>下行报文由 {@link com.energy.iot.protocol.ProtocolRegistry} 按设备协议编码
+ * （M2.1：MQTT 设备发 JSON、Modbus 设备发带 CRC 的二进制帧），传输层只投递。
+ * MQTT 发布失败只记 error 日志，不影响 device_command_log 落库主流程。</p>
  */
 @Slf4j
 @Service
@@ -22,18 +26,27 @@ public class DeviceCommandService {
 
     private final DeviceCommandLogMapper commandLogMapper;
     private final DeviceInstanceService deviceInstanceService;
+    private final com.energy.iot.protocol.ProtocolRegistry protocolRegistry;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     @Autowired(required = false)
     private MqttOutboundGateway mqttOutboundGateway;
 
     public DeviceCommandService(DeviceCommandLogMapper commandLogMapper,
-                                DeviceInstanceService deviceInstanceService) {
+                                DeviceInstanceService deviceInstanceService,
+                                com.energy.iot.protocol.ProtocolRegistry protocolRegistry,
+                                com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
         this.commandLogMapper = commandLogMapper;
         this.deviceInstanceService = deviceInstanceService;
+        this.protocolRegistry = protocolRegistry;
+        this.objectMapper = objectMapper;
     }
 
     /**
-     * 下发命令：校验设备在线 → 写日志 → MQTT 发布。
+     * 下发命令：校验设备在线 → 协议编码 → 写日志 → MQTT 发布。
+     *
+     * <p>编码在日志落库前执行：设备协议未注册等编码失败直接抛业务异常，
+     * 不留悬挂的 pending 日志。requestId 用 UUID（日志ID此时还未生成）。</p>
      *
      * @param deviceId 设备ID
      * @param req      命令请求
@@ -44,6 +57,13 @@ public class DeviceCommandService {
         if (!"online".equals(device.getStatus())) {
             throw new BusinessException("设备当前不在线，禁止下发: " + device.getStatus());
         }
+
+        // 协议层编码（失败即抛，未落日志）；Modbus 设备在此获得合法 CRC 帧
+        byte[] payload = protocolRegistry.mustGet(device.getProtocol()).encode(
+                new com.energy.iot.protocol.CommandFrame(device.getSn(), req.getFunctionCode(),
+                        parseParams(req.getParams()),
+                        java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16),
+                        device.getProductId()));
 
         DeviceCommandLog cmdLog = new DeviceCommandLog();
         cmdLog.setDeviceId(deviceId);
@@ -57,7 +77,7 @@ public class DeviceCommandService {
         // 通过 MQTT 真实下发到设备；EMQX 未连时网关内部已 catch，不影响主流程
         if (mqttOutboundGateway != null) {
             try {
-                mqttOutboundGateway.sendCommand(device.getSn(), req.getFunctionCode(), req.getParams());
+                mqttOutboundGateway.sendEncoded(device.getSn(), payload);
             } catch (Exception e) {
                 log.error("mqtt publish command after log failed, deviceId={}, logId={}",
                         deviceId, cmdLog.getId(), e);
@@ -67,5 +87,19 @@ public class DeviceCommandService {
                     deviceId, cmdLog.getId());
         }
         return cmdLog.getId();
+    }
+
+    /** 参数 JSON 字符串 → Map；空串/null 视为无参，非法 JSON 直接拒绝（防下发半截参数） */
+    private Map<String, Object> parseParams(String params) {
+        if (params == null || params.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(params,
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {
+                    });
+        } catch (Exception e) {
+            throw new BusinessException("命令参数必须是 JSON 对象: " + e.getMessage());
+        }
     }
 }

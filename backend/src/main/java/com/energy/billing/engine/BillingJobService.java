@@ -157,6 +157,24 @@ public class BillingJobService {
     }
 
     /**
+     * 月账单任务（定时调度与手动补算共用入口）。
+     *
+     * <p>月账期锁按日粒度兜底：月汇总前该月各日账期若已锁定，
+     * 汇总数据本身不再变化，故月任务不再重复校验日锁。</p>
+     *
+     * @param siteId 站点
+     * @param month  账单月（yyyy-MM）
+     * @param billVersion 补算轮次
+     * @return 任务记录
+     */
+    public BillingJobRecord runMonthlyBill(Long siteId, String month, int billVersion) {
+        return executeIdempotent("monthly_bill", siteId, month, billVersion, () -> {
+            var bill = billMonthlyService.generate(siteId, month);
+            return "total=" + bill.getTotalFee();
+        });
+    }
+
+    /**
      * 当前最大轮次（费率变更补算从这之上递增）。
      *
      * @param jobType 任务类型

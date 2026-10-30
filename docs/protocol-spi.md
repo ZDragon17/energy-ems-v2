@@ -1,6 +1,6 @@
 # M2.1 协议 SPI 内核设计
 
-> 状态：M2.1 首批已实施（SPI + Registry + MQTT/Modbus 双 Codec + 入站路由）。
+> 状态：M2.1 + M2.2 已实施（SPI + Registry + 双 Codec + 入站路由 + 下行 encode 接线 + 物模型寄存器映射）。
 > DeviceSessionManager / DeviceShadow / OTA 属 M2 后续批次。
 
 ## 背景与问题
@@ -52,7 +52,9 @@ public interface ProtocolCodec {
   `MqttProtocolDecoder` 逐字段一致（IT 对比保障）。
 - **`ModbusRtuCodec`**：标准帧 `[地址][功能码][数据][CRC低在前]`；
   CRC-16(0xA001/0xFFFF) 校验前置；功能码 0x03 多寄存器响应拆多帧遥测；
-  encode 出 0x06 写单寄存器帧。寄存器映射占位同旧实现（后续接物模型）。
+  encode 出 0x06 写单寄存器帧。**M2.2 起寄存器映射接物模型**：
+  `DeviceContext.productId` → `thing_register_map`（`RegisterMapCache` TTL 5min）
+  取指标名/缩放/地址，无映射产品回落内置占位表（老设备零影响）。
 
 ### 入站链路路由（`TelemetryInboundHandler` 改造）
 
@@ -68,13 +70,28 @@ MQTT 消息 → topic 解析 SN → DeviceProtocolCache 查设备协议
 
 ### 兼容性策略（PLAN 风险表要求）
 
-旧 `ProtocolDecoder` + 两个实现 + `ProtocolDispatcher` **保留不删**，
-新旧并行由 `ProtocolSpiIT.mqttDecodeMatchesLegacyDecoder` 逐字段对比保障。
-旧链路无调用方，稳定后再清理（TECH-DEBT 记录）。
+旧 `ProtocolDecoder` + 两个实现保留（`ProtocolSpiIT.mqttDecodeMatchesLegacyDecoder`
+逐字段对比仍在引用）；`ProtocolDispatcher` 经零引用确认已删除（补强批次，
+对比用例完成历史使命后随旧实现一起退役）。
+
+### 下行链路（M2.2 接线完成）
+
+```
+DeviceCommandService.sendCommand / OtaService.notifyDevice
+  → CommandFrame(sn, functionCode, params, requestId, productId)
+  → ProtocolRegistry.mustGet(device.protocol).encode(cmd)   // 协议层编码
+  → MqttOutboundGateway.sendEncoded(sn, bytes)              // 传输层只投递
+```
+
+- MQTT 设备：JSON（含 requestId 关联设备回执）；Modbus 设备：0x06 写单寄存器
+  CRC 帧，地址取物模型映射（functionCode=指标名）。
+- 编码在 `device_command_log` 落库**前**执行——协议未注册等失败直接抛业务
+  异常，不留悬挂 pending 日志（`DeviceCommandFlowIT` 实证）。
 
 ## 验证证据
 
-`ProtocolSpiIT` 7/7 绿（Zonky 真实 PG + 真实 Spring 上下文）：
+`ProtocolSpiIT` 7/7 + `DeviceCommandFlowIT` 3/3 + `ThingModelIT` 3/3 绿
+（Zonky 真实 PG + 真实 Spring 上下文）：
 
 | 用例 | 覆盖 |
 |---|---|
@@ -85,6 +102,8 @@ MQTT 消息 → topic 解析 SN → DeviceProtocolCache 查设备协议
 | modbusValidateCrcAndDecode | CRC 好帧拆帧 + 坏帧拒绝（篡改 1 字节用例） |
 | inboundHandlerRoutesAndPersists | **端到端**：MQTT 消息 → 协议路由 → 落库（真实等待 500ms 批量冲刷） |
 | commandEncodingPerProtocol | 下行：CommandFrame → MQTT JSON / Modbus 0x06 帧 |
+| DeviceCommandFlowIT（3 例） | 下行真实链路：MQTT/Modbus 编码落日志、离线拒绝、非法参数不留悬挂日志、encode 输出过自身 CRC 校验 |
+| ThingModelIT（3 例） | 物模型校验/兼容 force/版本递增；寄存器映射驱动解码（指标名+缩放）与编码（映射地址） |
 
 端到端用例选种子协议为 `mqtt` 的充电桩 SN；协议为 `modbus` 的 PCS SN 收
 JSON 会被 CRC 拒绝——**这本身就是路由按设备协议生效的行为证据**。
@@ -94,9 +113,4 @@ JSON 会被 CRC 拒绝——**这本身就是路由按设备协议生效的行�
 1. **DeviceSessionManager**：设备会话生命周期（心跳/离线/重连/下发队列），
    现有 OfflineScanService 是其雏形。
 2. **DeviceShadow**：期望态/报告态/版本，MQTT `$shadow` 主题同步。
-3. **物模型驱动寄存器映射**：ModbusRtuCodec 的 REGISTER_METRIC 占位表
-   接 product_template.thing_model_json。
-4. **下行经 Codec encode**：DeviceCommandService 目前仍直连
-   MqttOutboundGateway（JSON 写死），切到 CommandFrame → encode → 传输层
-   需与 Modbus 网关下行通道一起做（单独切换会让 Modbus 设备命令无处可去）。
-5. **DL/T645 等新协议**：SPI 就绪后按需实现，验收标准即「新协议零配置接入」。
+3. **DL/T645 等新协议**：SPI 就绪后按需实现，验收标准即「新协议零配置接入」。

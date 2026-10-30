@@ -24,6 +24,7 @@ public class DeviceInstanceService {
 
     private final DeviceInstanceMapper deviceInstanceMapper;
     private final StringRedisTemplate stringRedisTemplate;
+    private final com.energy.device.lifecycle.mapper.DeviceLifecycleEventMapper lifecycleEventMapper;
 
     /** Redis 实时状态 key 前缀 */
     public static final String STATE_KEY_PREFIX = "device:state:";
@@ -104,6 +105,19 @@ public class DeviceInstanceService {
         entity.setStatus("offline");
         entity.setLastHeartbeat(LocalDateTime.now());
         deviceInstanceMapper.insert(entity);
+        // 生命周期留痕（M2.5）：注册即审计；留痕失败不阻断注册主流程
+        try {
+            com.energy.device.lifecycle.DeviceLifecycleEvent event =
+                    new com.energy.device.lifecycle.DeviceLifecycleEvent();
+            event.setTenantId(entity.getTenantId() == null ? 1L : entity.getTenantId());
+            event.setDeviceId(entity.getId());
+            event.setEventType(com.energy.device.lifecycle.DeviceLifecycleEvent.REGISTER);
+            event.setDetail("sn=" + entity.getSn() + " protocol=" + entity.getProtocol());
+            event.setCreateTime(LocalDateTime.now());
+            lifecycleEventMapper.insert(event);
+        } catch (Exception e) {
+            // 审计留痕是旁路：注册主流程已成功，不因审计失败回滚
+        }
         return entity;
     }
 

@@ -89,10 +89,11 @@
 - [x] `DeviceSessionManager`：会话生命周期由「TelemetryBuffer 心跳合并 + OfflineScanService 离线判定 + DeviceProtocolCache 身份缓存」组合承担，未引入独立会话对象（单体部署下 MQTT 连接由 broker 管理会话，平台侧会话=身份+心跳+离线三要素，已闭环）
 - [x] 旧 `ProtocolDecoder` 链路保留，新旧解码一致性由 `ProtocolSpiIT` 逐字段对比保障
 
-### M2.2 物模型动态注册与版本化
-- [ ] `ThingModelRegistry`：JSON Schema 校验、版本管理、兼容性检查
-- [ ] `ProductTemplateService` 扩展：`thing_model_json` → 结构化存储（properties/functions/events 各表）
-- [ ] 前端物模型可视化编辑器（JSON Schema Form + 代码生成）
+### M2.2 物模型动态注册与版本化 ✅（后端闭环，编辑器缓）
+- [x] `ThingModelService`（V10）：结构校验（properties/functions/events 最小契约，错误一次性列全）→ 兼容性检查（删除既有属性=不兼容，须显式 force+说明留档）→ 发布即版本快照（产品内 version_no 单调递增，历史版本只读可回看）
+- [x] 寄存器映射结构化：`thing_register_map`（metric/寄存器地址/类型/缩放），`ModbusRtuCodec` 经 `RegisterMapCache`（TTL 5min）按产品映射解码/编码，无映射回落内置占位表（老设备零影响）——`ThingModelIT` 实证映射指标名+缩放生效、编码取映射地址
+- [x] REST：`/api/devices/products/{id}/thing-model`（validate/publish/versions/latest/register-map）
+- [ ] 前端物模型可视化编辑器：按需（TECH-DEBT 记录，真实厂商接入需求出现时）
 
 ### M2.3 OTA 固件管理
 - [ ] `Firmware` 实体：版本、签名、适用产品、发布说明、分批策略
@@ -104,9 +105,11 @@
 - [ ] `DeviceAuthService`：API-Key 生成/轮换/吊销、证书签发/吊销
 - [ ] 主题权限：`energy/{siteId}/{deviceId}/telemetry` 仅发布、命令仅订阅
 
-### M2.5 设备全生命周期
-- [ ] 注册/激活/绑定/解绑/报废状态机
-- [ ] 设备资产档案：采购/安装/维保/巡检/更换记录
+### M2.5 设备全生命周期 ✅
+- [x] 业务态生命周期（V12）：`device_lifecycle_event`（register/activate/bind/unbind/offline/scrap 审计留痕，create 即 register 事件）+ `device_asset_record`（采购/安装/维保/巡检/更换/报废档案，时间线倒序）
+- [x] 报废终态不可逆：status=scrapped + 逻辑删 + 双留痕（scrap 档案 + scrap 事件），重复报废/报废后登记均拒绝——`DeviceLifecycleStateIT` 实证
+- [x] 运行态（online/offline）与业务态分离：心跳驱动既有（TelemetryBuffer/OfflineScanService），不在本层重复
+- [x] REST：`/api/devices/{id}/asset-records`、`/lifecycle-events`、`/scrap`、`/lifecycle-summary`
 
 **验收**：
 ```

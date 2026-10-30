@@ -58,13 +58,32 @@ public class MqttOutboundGateway {
             payload.put("params", params);
             payload.put("ts", System.currentTimeMillis());
             String json = objectMapper.writeValueAsString(payload);
-            String topic = "energy/" + sn + "/command";
-            mqttOutboundChannel.send(MessageBuilder.withPayload(json)
-                    .setHeader(MqttHeaders.TOPIC, topic)
-                    .build());
-            log.info("mqtt command published: topic={}, payload={}", topic, json);
+            sendEncoded(sn, json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (Exception e) {
             log.error("mqtt sendCommand failed, sn={}, functionCode={}", sn, functionCode, e);
+        }
+    }
+
+    /**
+     * 发布已由 {@code ProtocolCodec#encode} 编码的命令报文（M2.1 下行链路：
+     * 命令语义经协议层编码，传输层只负责投递，不再感知协议细节）。
+     *
+     * @param sn      设备序列号
+     * @param payload 协议报文（MQTT JSON 或 Modbus 二进制帧）
+     */
+    public void sendEncoded(String sn, byte[] payload) {
+        if (sn == null || sn.isBlank()) {
+            log.warn("mqtt sendEncoded skip: sn is blank");
+            return;
+        }
+        try {
+            String topic = "energy/" + sn + "/command";
+            mqttOutboundChannel.send(MessageBuilder.withPayload(payload)
+                    .setHeader(MqttHeaders.TOPIC, topic)
+                    .build());
+            log.info("mqtt command published: topic={}, bytes={}", topic, payload.length);
+        } catch (Exception e) {
+            log.error("mqtt sendEncoded failed, sn={}", sn, e);
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.energy.billing.service;
 
+import com.energy.billing.engine.BillingJobService;
 import com.energy.site.entity.Site;
 import com.energy.site.mapper.SiteMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,8 @@ import java.time.YearMonth;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,7 +29,8 @@ import static org.mockito.Mockito.when;
  * {@link BillScheduleService} 单元测试。
  *
  * <p>只验证调度行为本身（遍历、隔离、开关），不真实触发 cron 时钟；
- * 定时表达式由注解常量声明，真实触发由 G9 环境验证。</p>
+ * 调度统一走 {@link BillingJobService} 幂等引擎（version=1 例行生成），
+ * 引擎语义由 BillingEngineIT/BillingScheduleIT 真库验证。</p>
  */
 @ExtendWith(MockitoExtension.class)
 class BillScheduleServiceTest {
@@ -35,10 +39,7 @@ class BillScheduleServiceTest {
     private SiteMapper siteMapper;
 
     @Mock
-    private BillDailyService billDailyService;
-
-    @Mock
-    private BillMonthlyService billMonthlyService;
+    private BillingJobService billingJobService;
 
     @InjectMocks
     private BillScheduleService billScheduleService;
@@ -57,16 +58,15 @@ class BillScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("日账单：逐站点调用 generate 且日期为昨日")
+    @DisplayName("日账单：逐站点走幂等引擎且日期为昨日、version=1")
     void should_generateDailyBillForEachSite_withYesterdayDate() {
         when(siteMapper.selectList(any())).thenReturn(List.of(site(1L), site(2L)));
 
         billScheduleService.generateDailyBills();
 
         LocalDate yesterday = LocalDate.now().minusDays(1);
-        verify(billDailyService).generate(1L, yesterday);
-        verify(billDailyService).generate(2L, yesterday);
-        verifyNoInteractions(billMonthlyService);
+        verify(billingJobService).runDailyBill(1L, yesterday, 1);
+        verify(billingJobService).runDailyBill(2L, yesterday, 1);
     }
 
     @Test
@@ -74,12 +74,12 @@ class BillScheduleServiceTest {
     void should_continueOtherSites_when_oneSiteFails() {
         when(siteMapper.selectList(any())).thenReturn(List.of(site(1L), site(2L)));
         doThrow(new RuntimeException("模拟站点1计费失败"))
-                .when(billDailyService).generate(1L, LocalDate.now().minusDays(1));
+                .when(billingJobService).runDailyBill(eq(1L), any(), anyInt());
 
         billScheduleService.generateDailyBills();
 
         // 站点1失败后站点2仍被调用
-        verify(billDailyService).generate(2L, LocalDate.now().minusDays(1));
+        verify(billingJobService).runDailyBill(eq(2L), eq(LocalDate.now().minusDays(1)), eq(1));
     }
 
     @Test
@@ -89,20 +89,19 @@ class BillScheduleServiceTest {
 
         billScheduleService.generateDailyBills();
 
-        verifyNoInteractions(siteMapper, billDailyService, billMonthlyService);
+        verifyNoInteractions(siteMapper, billingJobService);
     }
 
     @Test
-    @DisplayName("月账单：逐站点汇总上月（yyyy-MM）")
+    @DisplayName("月账单：逐站点走幂等引擎汇总上月（yyyy-MM）")
     void should_generateMonthlyBillForEachSite_withLastMonth() {
         when(siteMapper.selectList(any())).thenReturn(List.of(site(1L), site(2L)));
 
         billScheduleService.generateMonthlyBills();
 
         String lastMonth = YearMonth.now().minusMonths(1).toString();
-        verify(billMonthlyService).generate(1L, lastMonth);
-        verify(billMonthlyService).generate(2L, lastMonth);
-        verifyNoInteractions(billDailyService);
+        verify(billingJobService).runMonthlyBill(1L, lastMonth, 1);
+        verify(billingJobService).runMonthlyBill(2L, lastMonth, 1);
     }
 
     @Test
@@ -110,11 +109,11 @@ class BillScheduleServiceTest {
     void should_continueOtherSites_when_monthlyOneSiteFails() {
         when(siteMapper.selectList(any())).thenReturn(List.of(site(1L), site(2L)));
         doThrow(new RuntimeException("模拟站点1汇总失败"))
-                .when(billMonthlyService).generate(1L, YearMonth.now().minusMonths(1).toString());
+                .when(billingJobService).runMonthlyBill(eq(1L), any(), anyInt());
 
         billScheduleService.generateMonthlyBills();
 
-        verify(billMonthlyService).generate(2L, YearMonth.now().minusMonths(1).toString());
+        verify(billingJobService).runMonthlyBill(eq(2L), eq(YearMonth.now().minusMonths(1).toString()), eq(1));
     }
 
     @Test
@@ -124,7 +123,7 @@ class BillScheduleServiceTest {
 
         billScheduleService.generateMonthlyBills();
 
-        verifyNoInteractions(siteMapper, billDailyService, billMonthlyService);
+        verifyNoInteractions(siteMapper, billingJobService);
     }
 
     @Test
@@ -134,7 +133,7 @@ class BillScheduleServiceTest {
 
         billScheduleService.generateDailyBills();
 
-        verifyNoInteractions(billDailyService);
-        verify(billDailyService, never()).generate(any(), any());
+        verifyNoInteractions(billingJobService);
+        verify(billingJobService, never()).runDailyBill(any(), any(), anyInt());
     }
 }

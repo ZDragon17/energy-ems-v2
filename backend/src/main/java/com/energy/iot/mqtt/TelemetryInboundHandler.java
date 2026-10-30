@@ -53,7 +53,10 @@ public class TelemetryInboundHandler implements MessageHandler {
         String topic = message.getHeaders().get(MqttHeaders.RECEIVED_TOPIC, String.class);
         try {
             String sn = snFromTopic(topic);
-            DeviceContext ctx = DeviceContext.of(sn, null);
+            DeviceProtocolCache.DeviceIdentity identity = deviceProtocolCache.identityOf(sn);
+            DeviceContext ctx = identity == null
+                    ? DeviceContext.of(sn, null)
+                    : DeviceContext.of(sn, identity.protocol(), null, null, identity.productId());
             for (TelemetryFrame frame : decodeFrames(bytes, ctx)) {
                 telemetryService.report(toRequest(frame));
             }
@@ -68,7 +71,7 @@ public class TelemetryInboundHandler implements MessageHandler {
      * （现网设备主力协议），失败再按报文形态探测 modbus。
      */
     private List<TelemetryFrame> decodeFrames(byte[] bytes, DeviceContext ctx) {
-        String protocol = deviceProtocolCache.protocolOf(ctx.sn());
+        String protocol = ctx.protocol();
         if (protocol != null && protocolRegistry.find(protocol).isPresent()) {
             return decodeWith(protocol, bytes, ctx);
         }
