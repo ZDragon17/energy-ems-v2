@@ -19,6 +19,8 @@
 | 10-30 04:05 | G2 最终交付 + 波次B收口 | **已验证** | 14 端点 × 200/202 站点全 200 真实数据；5 轮迭代修 4 个真 bug（参数序/2处GROUP BY/toArray/24:00映射）；全量 mvn verify **58 单测 + 9 IT 全绿**；commits ccaad49/0ef1190/1c8819a；vue-tsc 全项目 0 error |
 | 10-30 04:05 | 待办 | 排队 | G8 lint 完成 → Playwright E2E（主线程）→ G10 收官报告 |
 | 10-30 04:20 | G9 浏览器 E2E | **已验证（真实浏览器）** | Playwright golden path 全通过：登录注入→首页（¥3473.20/21.73%/33.21%真实数）→收益报表（月账单 ¥9610.16）→告警中心（8条V4告警全上表、状态按钮正确禁用）→储能策略（4模式卡）→用户管理（3用户）→操作日志（204条真实登录日志）→能耗分析→大屏；全部页面 console 0 error；截图 e2e-*.png 5张。E2E 抓出并修复 4 处真实断链：①/billing/composition 端点缺失（补） ②前端调/api/alerts后端为/api/alert/records（改前端） ③Users/OperationLogs 裸调/users、/operation-logs（对齐/system/users + 补 OperationLogController） ④路由守卫布尔role误判致admin页超管也无法进（修）。最终 mvn verify 58单测+9IT全绿，commit 03245de |
+| 10-30 04:35 | G8 收口 | **已验证** | vue-tsc 全项目 0 error（实测 EXIT=0）+ vite build 14.09s 成功；commit 4a82dd8 |
+| 10-30 04:35 | 全部工作包 | **完成** | G1-G10 全部闭环；工作区 0 未提交改动；三服务常驻运行中（PG 5432 / 后端 8081 / 前端 5173） |
 | 10-30 夜 | G5定时任务 | 待波次B | 等 G4 合流后派（同触 billing 模块，避免同文件双写） |
 | 10-30 夜 | G8/G9/G10 | 排队 | 依次前端质量→E2E/性能→对齐矩阵与总结 |
 
@@ -41,9 +43,19 @@
 | wizard/DeviceWizard.vue | 已接 API | 未见 | G8 处理 TS 错误 |
 | login/Login.vue | 经 store 调用 | 未见 | 无需改 |
 
-## 验收证据（逐项补充）
+## 验收证据（总验收清单逐项核对）
 
-（待填：mvn verify 输出、健康检查、E2E 截图路径、性能数字、对账表、对齐矩阵）
+| # | 验收项 | 结果 | 证据 |
+|---|---|---|---|
+| 1 | mvn verify 全绿 | ✅ | 58 单测 + 9 IT，BUILD SUCCESS（多轮合流均验证，最终轮含 E2E 修复） |
+| 2 | 后端真实启动 + TraceId 日志 | ✅ | 8081 常驻；日志格式 `时间\|级别\|TraceId\|模块\|消息` 实测（backend.out） |
+| 3 | 前端 vue-tsc 0 error + vite build | ✅ | EXIT=0；built in 14.09s |
+| 4 | Playwright golden path | ✅ | 8 页全过、console 0 error、截图 5 张（e2e-revenue-report / e2e-alert-center / e2e-admin-users / e2e-energy-analysis / e2e-bigscreen.png） |
+| 5 | 页面数据源审计表 | ✅ | 19 页面零写死数据；页面→API→表映射见 G2 报告 |
+| 6 | 收益对账表 | ✅ | backend/docs/revenue-reconciliation.md（待业务签字） |
+| 7 | 性能三项实测 | ✅ | performance/PERF-RESULTS.md：92.71ms / 8.13ms / 50并发零失败 |
+| 8 | 需求对齐矩阵 | ✅ | docs/REQUIREMENT-ALIGNMENT.md（逐条带证据） |
+| 9 | 每 WP 独立 commit | ✅ | 0ce03c2(G3)/6958e0a(G4)/33ae44f(G6)/3da190b(G7)/ccaad49(G5)/0ef1190(G2)/03245de(E2E修复)/4a82dd8(G8)/1c8819a+44e8644(docs) |
 
 ## 待人工确认清单
 
