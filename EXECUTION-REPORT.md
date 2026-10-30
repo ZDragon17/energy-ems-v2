@@ -16,6 +16,9 @@
 | 10-30 01:50 | G9 性能实测 | **已验证（真实运行）** | 报告 performance/PERF-RESULTS.md：遥测上报 c=50 P95=92.71ms（目标<200ms，余量2倍）；查询 P95=8.13ms（目标<1s）；50并发登录 P95≈185-200ms 零失败。压测零错误、缓冲零丢弃 |
 | 10-30 03:26 | G2 代码完成 + 合流验证 | **已验证** | G2 后端（DashboardController 7 接口 + RevenueController 3 mock 接口真实化）+ G5 调度一起 mvn verify：**58 单测 + 9 IT 全绿**；后端已带新代码重启（7.9s 启动）；G2 正在补 200/202 站点全接口 curl 实测 |
 | 10-30 03:30 | G8 派出 | 进行中 | vue-tsc 存量清零（vpp 两页/DeviceWizard/BasicLayout）+ ESLint/Prettier 最小配置 |
+| 10-30 04:05 | G2 最终交付 + 波次B收口 | **已验证** | 14 端点 × 200/202 站点全 200 真实数据；5 轮迭代修 4 个真 bug（参数序/2处GROUP BY/toArray/24:00映射）；全量 mvn verify **58 单测 + 9 IT 全绿**；commits ccaad49/0ef1190/1c8819a；vue-tsc 全项目 0 error |
+| 10-30 04:05 | 待办 | 排队 | G8 lint 完成 → Playwright E2E（主线程）→ G10 收官报告 |
+| 10-30 04:20 | G9 浏览器 E2E | **已验证（真实浏览器）** | Playwright golden path 全通过：登录注入→首页（¥3473.20/21.73%/33.21%真实数）→收益报表（月账单 ¥9610.16）→告警中心（8条V4告警全上表、状态按钮正确禁用）→储能策略（4模式卡）→用户管理（3用户）→操作日志（204条真实登录日志）→能耗分析→大屏；全部页面 console 0 error；截图 e2e-*.png 5张。E2E 抓出并修复 4 处真实断链：①/billing/composition 端点缺失（补） ②前端调/api/alerts后端为/api/alert/records（改前端） ③Users/OperationLogs 裸调/users、/operation-logs（对齐/system/users + 补 OperationLogController） ④路由守卫布尔role误判致admin页超管也无法进（修）。最终 mvn verify 58单测+9IT全绿，commit 03245de |
 | 10-30 夜 | G5定时任务 | 待波次B | 等 G4 合流后派（同触 billing 模块，避免同文件双写） |
 | 10-30 夜 | G8/G9/G10 | 排队 | 依次前端质量→E2E/性能→对齐矩阵与总结 |
 
@@ -48,5 +51,6 @@
 2. **遥测上报入口匿名可达**（G9 压测发现）：POST /api/devices/telemetry 无 token 返回成功。设计定位是设备上报通道（SN 白名单为设备层鉴权，生产走 MQTT+EMQX 认证），但已知 SN 可伪造数据污染计费。建议后续加设备级 API-Key（已列入遗留建议，未在本轮实现以免破坏现有 IT）。
 3. **登录贴线（P95≈200ms）**：瓶颈 BCrypt cost-10 + @OpLog 同步写。原始需求对登录无显式毫秒目标（仅要求 50 并发可用，实测零失败达标），优化建议已记录 performance/PERF-RESULTS.md，未实施（最小风险原则）。
 4. **月账单口径**：每月 1 日汇总「刚结束的完整自然月」（G5 提案，已按授权采纳）。
+5. **「今日」类指标口径**（G2 提出）：收益类取「最近一个有账单的日期」合计（当日无账单显示最近账单日而非 0）；电量类取遥测最近数据日。演示环境合理，生产口径需业务确认。
 
 ## 验收证据（逐项补充）

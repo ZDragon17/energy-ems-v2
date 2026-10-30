@@ -20,12 +20,12 @@
 
 | 页面 | 状态 | 说明 |
 |---|---|---|
-| 工商储 Web（登录/首页/策略/能耗/收益/告警） | 部分→G2 中 | dashboard 已接 API；energy/Analysis 全静态改造中（G2）；revenue/Report 图表假数改造中（G2） |
+| 工商储 Web（登录/首页/策略/能耗/收益/告警） | 已实现 | dashboard 接 getOverview/getPowerCurve/getEnergyComposition（后端已真实化）；Analysis 接 /dashboard/energy-ranking；Report 接 /dashboard/revenue-monthly；G2 实测 200 |
 | 后台管理（站点/设备/用户/日志） | 已实现 | admin/ 4 页均接真实 API |
-| 光储充（evcs 4 页） | 部分→G2 中 | 已接 API 但 3 处图表数据写死，G2 改造中 |
-| VPP（签约/调度/结算）+ 向导 | 已实现 | 存量 vue-tsc 错误由 G8 清零 |
-| 大屏 | 部分→G2 中 | 全静态（写死 alerts/series/bar），G2 接告警+遥测 API |
-| 数据源审计 | 见 EXECUTION-REPORT.md | 页面→API→表映射表，目标：零写死数据页面 |
+| 光储充（evcs 4 页） | 已实现 | EvcsDashboard→/dashboard/evcs-overview、EvcsRevenue→/dashboard/evcs-revenue（day/month 双模式）、StorageMgmt→/dashboard/evcs-storage、ChargerMonitor→/dashboard/chargers；实测含双站点 SOC/计划差异证据 |
+| VPP（签约/调度/结算）+ 向导 | 已实现 | vue-tsc 0 error（G8 清零） |
+| 大屏 | 已实现 | 写死 alerts/series/bar 全部消灭：告警接 /alert/records、曲线/SOC/收益接真实接口、排行接 /dashboard/site-revenue-ranking、系统名接白标接口 |
+| 数据源审计 | 已实现 | 19 页面逐页核查：登录走 store，其余全部接真实 API 读数据库；页面→API→表映射见 G2 报告（EXECUTION-REPORT.md） |
 
 ## 6. 数据与安全
 
@@ -57,7 +57,7 @@
 | P0 核心单测 | 已实现 | 58 单测（含 G4/G5/G7 新增；基线 40 → 波次A/B 增量） |
 | P0 集成测试 | 已实现（替代方案） | 9 个 IT 经 Zonky 进程内 PG 真实跑绿（Testcontainers 需 Docker，本机无 Docker，用户已认可替代）；mvn verify 全绿 |
 | 计费/收益对账 | 已实现 | TariffReconciliationIT（计费=手算）+ RevenueReconciliationIT（收益=手算）+ 差异表 |
-| Playwright E2E（P1） | 待 G9 | golden path：登录→首页→策略→收益→告警→用户管理 |
+| Playwright E2E（P1） | 已实测 | golden path 8 页全通过（登录→首页→策略→收益→告警→用户管理→操作日志→能耗分析→大屏），console 0 error，截图 e2e-*.png；过程中发现并修复 4 处前后端断链（含 admin 路由守卫布尔误判——此前超管也无法进管理页） |
 | 性能（P1） | 已实测 | 见 performance/PERF-RESULTS.md：上报 P95 92.71ms（<200ms 达标）、查询 P95 8.13ms（<1s 达标）、50 并发登录零失败；口径：12 SN 轮转非 100 站点、同机 loopback |
 
 ## 9. 部署
