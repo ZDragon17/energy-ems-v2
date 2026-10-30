@@ -27,7 +27,9 @@ import java.util.Set;
  * 操作日志切面：拦截 @OpLog 标注的方法，落库 sys_operation_log。
  *
  * <p>入参中的 password/oldPassword/newPassword 字段会脱敏为 ******；
- * 无论目标方法成功或抛异常，都会记录（异常重新抛出）。</p>
+ * 无论目标方法成功或抛异常，都会记录（异常重新抛出）。
+ * 实体组装（StpUtil/IP 等请求上下文）在请求线程内完成，仅落库一步异步——
+ * 同步 DB 写在响应路径上曾是登录接口的主要耗时（性能实测 P95 贴线根因）。</p>
  */
 @Slf4j
 @Aspect
@@ -43,6 +45,18 @@ public class OpLogAspect {
     private final ISysOperationLogService operationLogService;
     private final SysUserMapper userMapper;
     private final ObjectMapper objectMapper;
+
+    /** 日志落库专用单线程池：异步且保序，队列满时丢弃（日志可丢不可阻塞业务） */
+    private final java.util.concurrent.ExecutorService logExecutor =
+            new java.util.concurrent.ThreadPoolExecutor(1, 1,
+                    60L, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(1000),
+                    r -> {
+                        Thread t = new Thread(r, "op-log-writer");
+                        t.setDaemon(true);
+                        return t;
+                    },
+                    new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
 
     /**
      * 构造注入日志服务、用户 Mapper 与 Jackson。
@@ -80,23 +94,32 @@ public class OpLogAspect {
             throw t;
         } finally {
             try {
-                saveLog(joinPoint, opLog, System.currentTimeMillis() - start, error);
+                SysOperationLog entity = buildLog(joinPoint, opLog, System.currentTimeMillis() - start, error);
+                logExecutor.execute(() -> {
+                    try {
+                        operationLogService.save(entity);
+                    } catch (Exception e) {
+                        // 落库失败只记 warn，不影响业务与后续日志
+                        log.warn("async save op log failed: {}", e.getMessage());
+                    }
+                });
             } catch (Exception e) {
-                // 日志失败不能影响主流程
-                log.warn("save op log failed: {}", e.getMessage());
+                // 组装失败不能影响主流程
+                log.warn("build op log failed: {}", e.getMessage());
             }
         }
     }
 
     /**
-     * 组装并落库一条操作日志。
+     * 在请求线程内组装日志实体（依赖 Sa-Token 与 RequestContextHolder 上下文）。
      *
      * @param joinPoint 连接点
      * @param opLog     注解
      * @param costMs    耗时
      * @param error     目标方法抛出的异常（可能为 null）
+     * @return 已填好的日志实体（尚未落库）
      */
-    private void saveLog(ProceedingJoinPoint joinPoint, OpLog opLog, long costMs, Throwable error) {
+    private SysOperationLog buildLog(ProceedingJoinPoint joinPoint, OpLog opLog, long costMs, Throwable error) {
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         SysOperationLog entity = new SysOperationLog();
         entity.setTenantId(TenantContext.getTenantId() == null ? 1L : TenantContext.getTenantId());
@@ -121,7 +144,7 @@ public class OpLogAspect {
                 // loginId 非数字时仅记录动作，不落用户
             }
         }
-        operationLogService.save(entity);
+        return entity;
     }
 
     /**
