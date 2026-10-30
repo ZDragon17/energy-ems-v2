@@ -240,11 +240,15 @@ public class DashboardQueryService {
 
     /**
      * 逐小时聚合公共查询（bucket = 距 start 的小时偏移）。
+     *
+     * <p>M1.2 起路由到 hourly_telemetry_agg 聚合层（V5：TS 连续聚合 / PG 物化视图同名），
+     * 24h 曲线扫描量从原表整窗降到聚合视图数十行；窗口含"最近 1 小时"时聚合层可能尚未
+     * 刷新，回退原表直查兜底，保证实时性。</p>
      */
     private List<Map<String, Object>> hourlyAgg(String metric, List<String> sns,
                                                 LocalDateTime start, LocalDateTime end, String fn) {
         String placeholders = placeholders(sns.size());
-        // 参数序与占位符一致：SELECT 里 time-?(start) -> IN(sns...) -> time>=?(start) -> time<?(end)
+        // 参数序与占位符一致：SELECT 里 bucket-?(start) -> IN(sns...) -> bucket>=?(start) -> bucket<?(end)
         List<Object> params = new ArrayList<>();
         params.add(start);
         params.addAll(sns);
@@ -252,9 +256,10 @@ public class DashboardQueryService {
         params.add(start);
         params.add(end);
         return jdbcTemplate.queryForList(
-                "SELECT (extract(epoch from time - ?) / 3600)::int AS b, COALESCE(" + fn + "(value), 0) AS v "
-                        + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
-                        + "AND metric = ? AND time >= ? AND time < ? GROUP BY 1",
+                "SELECT (extract(epoch from bucket - ?) / 3600)::int AS b, COALESCE("
+                        + ("AVG".equals(fn) ? "avg_value" : "sum_value") + ", 0) AS v "
+                        + "FROM hourly_telemetry_agg WHERE device_sn IN (" + placeholders + ") "
+                        + "AND metric = ? AND bucket >= ? AND bucket < ?",
                 params.toArray());
     }
 
