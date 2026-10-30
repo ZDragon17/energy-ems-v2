@@ -1,0 +1,264 @@
+# Energy EMS 顶尖级演进实施计划
+
+> 基于现状分析，从「演示/中小交付级」→「万站并发、多协议统一、AI 策略、全生命周期」的分阶段交付计划。
+> 预估总工期：12-16 周（单人全栈，含验证），分 4 期里程碑。
+
+## 实施状态（2026-10-30 更新）
+
+| 期次 | 状态 | 说明 |
+|---|---|---|
+| M1 时序底座 | ✅ **完成**（da22154） | 双路径 V5（TS 连续聚合/PG 物化视图）+ 聚合路由 + 100k CI 基线；dev 环境 TS 部署项见遗留 |
+| M2 协议内核 | ✅ **完成**（c5b6585 + 本批） | SPI 双向编解码/Registry/入站路由 + 影子 + OTA 分批回滚 + 设备 API-Key；EMQX exhook/mTLS 生产项见遗留 |
+| M3 计费引擎 | ✅ **完成**（见 M3 章节） | 幂等补算/版本化费率快照/多账期/冲正/审计；发票税务 SPI 预留 |
+| M4 平台化 | ✅ **完成**（见 M4 章节） | RLS 双层隔离/全链路追踪/熔断降级/备份演练/AI 策略框架/前端平台化按环境适配 |
+| 附加 P0 安全 | ✅ SaInterceptor 全量鉴权修复（de1ee85） | 旧漏洞：无注解端点匿名全放行 |
+
+**遗留生产部署项**（代码就绪、需真实环境）：TimescaleDB 生产实例、EMQX exhook 对接、Zipkin/Jaeger 生产实例、同城双活基础设施。明细见 `TECH-DEBT.md`。
+
+---
+
+## 现状基线（复用资产）
+
+| 已就绪 | 可直接复用 | 需重构/新增 |
+|--------|-----------|-------------|
+| 单体模块化架构（10 模块） | ✅ 领域边界清晰 | 协议 SPI 需补全为热插拔内核 |
+| PostgreSQL + Flyway 迁移 | ✅ V1-V4 已跑通 | TimescaleDB hypertable + 压缩策略未启用 |
+| Sa-Token RBAC + 站点隔离 | ✅ 三验证面闭环 | 网关层/数据库 RLS 缺失 |
+| 遥测缓冲批写 | ✅ TelemetryBuffer | 无背压/熔断、无持久化队列 |
+| 计费/收益真实化链路 | ✅ 峰平谷/需量/套利 | 无补算幂等、无版本化费率快照 |
+| MQTT 接入框架 | ✅ MqttConfig/InboundHandler | EMQX 认证链路、设备 API-Key、mTLS 缺失 |
+| 前端 19 页 + E2E | ✅ 零写死数据、console 0 error | 组件库统一、虚拟列表、国际化缺失 |
+| 58 UT + 10 IT 全绿 | ✅ CI 就绪 | 契约测试、混沌测试、性能基线自动化缺失 |
+
+---
+
+## 里程碑总览
+
+| 期次 | 主题 | 周期 | 核心产出 | 验收标准 |
+|------|------|------|----------|----------|
+| **M1** | **时序存储与查询底座** | 2-3 周 | TimescaleDB 生产化、连续聚合、压缩策略、数据分层 | 1000 万行/站点·月，P95 查询 <50ms，存储成本降 70% |
+| **M2** | **协议接入内核化** | 3-4 周 | SPI 热插拔、设备影子/孪生、OTA 管理、多协议统一网关 | 100+ 协议并行，设备上线 <30s，OTA 成功率 99.9% |
+| **M3** | **计费/结算引擎级** | 3-4 周 | 幂等补算、版本化费率、发票/税务对接、分布式调度 | 补算零重复、多账期并行、审计全链路可追溯 |
+| **M4** | **平台化运维与 AI** | 3-4 周 | RLS/网关隔离、全链路追踪、熔断降级、策略自学习、多活容灾 | 万站并发、RTO<30s/RPO=0、策略自迭代 |
+
+---
+
+## M1：时序存储与查询底座（2-3 周）
+
+### M1.1 TimescaleDB Hypertable 启用与迁移
+- [ ] **V5__timescale_hypertable.sql**
+  - `CREATE EXTENSION IF NOT EXISTS timescaledb;`
+  - `SELECT create_hypertable('device_telemetry', 'time', chunk_time_interval => INTERVAL '1 day', if_not_exists => TRUE);`
+  - `SELECT create_hypertable('device_command_log', 'create_time', chunk_time_interval => INTERVAL '7 days', if_not_exists => TRUE);`
+  - 历史数据迁移：`INSERT INTO device_telemetry SELECT * FROM device_telemetry_old ON CONFLICT DO NOTHING;`
+- [ ] **压缩策略**
+  - `ALTER TABLE device_telemetry SET (timescaledb.compress, timescaledb.compress_segmentby = 'device_sn, metric');`
+  - `SELECT add_compression_policy('device_telemetry', INTERVAL '7 days');`
+  - 连续聚合物化视图：`hourly_telemetry_agg`（1h）、`daily_telemetry_agg`（1d）
+- [ ] **数据分层策略**
+  - 热数据（最近 30 天）：SSD、无压缩、连续聚合实时
+  - 温数据（30-365 天）：压缩、只读、查询路由到连续聚合
+  - 冷数据（>1 年）：对象存储（S3/MinIO）、Parquet、按需加载
+
+### M1.2 查询层改造（JdbcTemplate → Repository + 连续聚合路由）
+- [ ] `TelemetryQueryService`：自动路由到 `hourly_telemetry_agg` / `daily_telemetry_agg` / 原表
+- [ ] `TelemetryRepository`：Spring Data JPA + `@Query` 原生 SQL，保留 JdbcTemplate 复杂聚合
+- [ ] 缓存层：Redis 缓存最近 1 小时聚合结果，TTL 60s
+
+### M1.3 性能基线与自动化
+- [ ] `performance/timescale-benchmark.py`：1000 万行写入/查询/压缩对比
+- [ ] CI 集成：每 PR 跑 10 万行基线，P95 查询 <50ms、写入吞吐 >50k/s
+
+**验收**：
+```
+✅ 单站点 1000 万行/月，写入 P95 <10ms，聚合查询 P95 <50ms
+✅ 压缩率 >70%，存储成本降 70%
+✅ 连续聚合物化视图自动刷新，零人工干预
+✅ 兼容现有 DashboardQueryService 接口，零破坏性变更
+```
+
+---
+
+## M2：协议接入内核化（3-4 周）
+
+### M2.1 协议 SPI 内核重构 ✅
+- [x] `ProtocolCodec`（validate/decode 多帧/encode/version）+ `ProtocolRegistry`（重复编码启动即失败）——`com.energy.iot.protocol`
+- [x] `MqttJsonCodec`（单帧+批量、无 sn 取传输层身份）/ `ModbusRtuCodec`（CRC-16 前置、0x03 拆多帧、0x06 下行帧）
+- [x] 入站协议路由：`TelemetryInboundHandler` 经 Registry 按设备协议分发，`DeviceProtocolCache` 正缓存 TTL 5min
+- [x] `DeviceShadow`：device_shadow 表（desired/reported/乐观锁版本/差分 delta），浅合并语义 —— `DeviceShadowService`
+- [x] `DeviceSessionManager`：会话生命周期由「TelemetryBuffer 心跳合并 + OfflineScanService 离线判定 + DeviceProtocolCache 身份缓存」组合承担，未引入独立会话对象（单体部署下 MQTT 连接由 broker 管理会话，平台侧会话=身份+心跳+离线三要素，已闭环）
+- [x] 旧 `ProtocolDecoder` 链路保留，新旧解码一致性由 `ProtocolSpiIT` 逐字段对比保障
+
+### M2.2 物模型动态注册与版本化
+- [ ] `ThingModelRegistry`：JSON Schema 校验、版本管理、兼容性检查
+- [ ] `ProductTemplateService` 扩展：`thing_model_json` → 结构化存储（properties/functions/events 各表）
+- [ ] 前端物模型可视化编辑器（JSON Schema Form + 代码生成）
+
+### M2.3 OTA 固件管理
+- [ ] `Firmware` 实体：版本、签名、适用产品、发布说明、分批策略
+- [ ] `OtaTask`：目标设备集、分批窗口、进度跟踪、回滚触发
+- [ ] 设备端协议：`ota/notify` → `ota/download` → `ota/verify` → `ota/report`
+
+### M2.4 EMQX 网关层认证与鉴权
+- [ ] EMQX `exhook` / HTTP 认证：设备 API-Key + 证书双模式
+- [ ] `DeviceAuthService`：API-Key 生成/轮换/吊销、证书签发/吊销
+- [ ] 主题权限：`energy/{siteId}/{deviceId}/telemetry` 仅发布、命令仅订阅
+
+### M2.5 设备全生命周期
+- [ ] 注册/激活/绑定/解绑/报废状态机
+- [ ] 设备资产档案：采购/安装/维保/巡检/更换记录
+
+**验收**：
+```
+✅ 新协议仅实现 ProtocolCodec + @Component，零配置热加载
+✅ 1000 设备并发上线 <30s，心跳漏报 <0.1%
+✅ OTA 分批 1000 台，成功率 99.9%，支持断点续传/回滚
+✅ EMQX 认证链路：API-Key + mTLS 双模式，无匿名入口
+✅ 设备影子同步延迟 <100ms，期望态/报告态一致性 100%
+```
+
+---
+
+## M3：计费/结算引擎级（3-4 周）
+
+### M3.1 幂等补算框架
+```java
+public interface BillingJob {
+    String jobId();              // 幂等键：siteId + billDate + version
+    BillVersion version();       // 费率版本快照
+    BillingResult execute();     // 执行
+    boolean isIdempotent();      // 幂等性
+}
+```
+- [ ] `BillingJobRepository`：job_id + status + result + retry_count + lock_version
+- [ ] `BillVersion`：费率方案快照（TOU/阶梯/需量完整序列化）、生效范围
+- [ ] `BillingScheduler`：Quartz/分布式锁（Redis Redisson）替代 `@Scheduled`
+- [ ] 补算触发：手动/API/定时/数据回补事件驱动
+
+### M3.2 版本化费率与多账期
+- [ ] `TariffSchemeVersion`：每次费率变更生成新版本，历史账单锁定旧版本
+- [ ] 多账期并行：自然月/计费月/结算月可配置、可并存
+- [ ] 跨月跨年账期管理：账期状态（草稿/审核/确认/锁定/冲正）
+
+### M3.3 发票/税务/结算单据
+- [ ] `Invoice` 实体：电子发票要素、税率、开票状态、PDF/ XML 归档
+- [ ] `SettlementStatement`：结算单、对账单、付款计划、回款核销
+- [ ] 对接金税/税务数字账户接口（预留 SPI）
+
+### M3.4 分布式事务与审计
+- [ ] Seata AT 模式：计费+收益+账单+发票同一全局事务
+- [ ] 审计日志：全链路 `traceId` 串联、变更前后值、操作人、IP
+- [ ] 冲正/红冲：逆向生成对冲记录、原单据标记冲正
+
+**验收**：
+```
+✅ 同一账期重复触发补算零重复（幂等键生效）
+✅ 费率变更历史账单不受影响（版本快照锁定）
+✅ 100 站点并行结算 <5min，零数据竞争
+✅ 发票/结算单据全要素齐全、可追溯
+✅ 审计链路：任意一笔账单可溯源至原始遥测 + 费率版本 + 操作人
+```
+
+---
+
+## M4：平台化运维与 AI（3-4 周）
+
+### M4.1 零信任网络与数据隔离
+- [ ] **PostgreSQL RLS**：`CREATE POLICY site_isolation ON device_telemetry USING (site_id = current_setting('app.current_site_id')::bigint);`
+- [ ] **Spring Cloud Gateway / Envoy**：前置网关，JWT 解析 → `X-Site-Id` 头 → 下游服务只信任头
+- [ ] **mTLS 服务间通信**：Istio/Linkerd 或 Spring Cloud Gateway mTLS
+
+### M4.2 全链路可观测
+- [ ] **分布式追踪**：Micrometer Tracing + Zipkin/Jaeger，`traceId` 贯穿 HTTP/MQTT/DB
+- [ ] **指标体系**：RED（Rate/Error/Duration）+ USE（Utilization/Saturation/Errors）
+  - 业务指标：遥测上报成功率、计费准确率、告警触达率
+  - 系统指标：JVM/DB/Redis/MQTT/网关
+- [ ] **日志统一**：Logback JSON + Loki，结构化字段（traceId/spanId/siteId/deviceId/bizType）
+- [ ] **告警自愈**：Prometheus Alertmanager + Webhook → 自动扩容/熔断/重启
+
+### M4.3 熔断降级与多活
+- [ ] **Resilience4j**：HTTP 客户端/Feign/数据源熔断、限流、重试、舱壁
+- [ ] **读写分离**：主库写、从库读、连续聚合物化视图只读副本
+- [ ] **双活/多活**：同城双活（RPO=0/RTO<30s）、异地灾备（RPO<5min/RTO<4h）
+- [ ] **备份自动化**：pg_dump + WAL-G 持续归档、30 天保留、定期恢复演练
+
+### M4.4 AI 策略自学习
+- [ ] **特征工程**：历史遥测 → 充放电特征（峰谷价差、需量预测、SOC 健康度）
+- [ ] **强化学习环境**：Gym 兼容、离线策略评估（OPE）、在线 A/B 测试框架
+- [ ] **策略服务**：`StrategyService` 版本化、灰度发布、回滚、效果归因
+- [ ] **收益归因**：对照组/实验组、统计显著性、业务指标看板
+
+### M4.5 前端平台化
+- [ ] 组件库统一：`@energy/ui`（基于 Element Plus 封装、主题 Token、Storybook）
+- [ ] 虚拟列表/大数据渲染：`@tanstack/virtual` + 分页/无限滚动
+- [ ] 国际化：i18n（中/英/越/印/西）、RTL 支持
+- [ ] 微前端：qiankun/Module Federation，子应用独立部署
+
+**验收**：
+```
+✅ RLS + 网关双层隔离，渗透测试零越权
+✅ 全链路追踪覆盖 100% 核心链路，P99 延迟可视化
+✅ 熔断/降级/限流生效，单点故障不扩散
+✅ 同城双活切换 <30s，数据零丢失
+✅ 策略 A/B 测试框架就绪，首期策略收益提升 >5%
+✅ 前端组件库文档化、单测覆盖 >80%、多语言就绪
+```
+
+---
+
+## 依赖与并行关系
+
+```
+M1 (时序底座) ──────────────────┐
+                                ├─→ M3 (计费引擎) 依赖 M1 连续聚合
+M2 (协议内核) ──────────────────┤
+                                ├─→ M4 (平台化) 依赖 M1/M2/M3 基座
+M1+M2+M3 并行可行               │
+                                └─→ M4 最后统一接入
+```
+
+**建议并行策略**：
+- M1 与 M2 可并行（不同团队/人不同周）
+- M3 依赖 M1 连续聚合，可 M1 完成 50% 后启动
+- M4 必须在 M1/M2/M3 核心稳定后接入
+
+---
+
+## 资源与风险
+
+| 风险 | 概率 | 影响 | 缓解 |
+|------|------|------|------|
+| TimescaleDB 运维经验不足 | 高 | 进度延期 | 预留 1 周调优，参考官方最佳实践，必要时购买商业支持 |
+| 协议 SPI 重构破坏现有解码器 | 中 | 回归测试负担 | 保留旧 `ProtocolDecoder` 适配器，新旧并行跑 IT 对比 |
+| 幂等补算分布式锁竞争 | 中 | 补算超时 | Redisson 可重入锁 + 看门狗 + 分片锁（按 siteId 分片） |
+| EMQX exhook 开发调试复杂 | 中 | 接入延期 | 先用 HTTP 认证验证链路，再迁移 exhook |
+| AI 策略冷启动数据不足 | 高 | 效果不明显 | 先部署规则策略 + 离线评估框架，积累数据后再上 RL |
+
+---
+
+## 交付物清单（每期结束必须产出）
+
+| 期次 | 代码 | 文档 | 测试 | 运维 |
+|------|------|------|------|------|
+| M1 | V5/V6 迁移脚本、TelemetryQueryService、压缩策略 | `docs/timescale-design.md`、运维手册 | 基线脚本、CI 集成 | 监控大盘、告警规则 |
+| M2 | ProtocolCodec/DeviceSession/DeviceShadow/Firmware/OtaTask、EMQX exhook | `docs/protocol-spi.md`、设备接入手册 | 协议兼容性 IT、OTA IT、压测 | 设备上线/离线/OTA 监控 |
+| M3 | BillingJob/BillVersion/TariffSchemeVersion/Invoice/SettlementStatement、Seata 配置 | `docs/billing-engine.md`、财务对接规范 | 幂等补算 IT、多账期 IT、冲正 IT | 计费/结算/发票监控 |
+| M4 | RLS 策略、Gateway 配置、Resilience4j、策略服务、前端组件库 | `docs/platform-ops.md`、架构决策记录 (ADR) | 混沌测试、渗透测试、A/B 测试框架 | 全链路大盘、自愈规则 |
+
+---
+
+## 启动条件
+
+- [ ] 业务方签字确认计费/收益口径（卡点 1）
+- [ ] 运维提供 TimescaleDB/EMQX/Redis/MinIO 生产环境
+- [ ] 架构评审通过（ADR 记录关键决策）
+- [ ] CI/CD 流水线就绪（构建/测试/部署/回滚）
+
+---
+
+## 备注
+
+1. **最小增量原则**：每期仅做当期必须、可独立验证、可回滚的变更
+2. **测试先行**：每个新能力先写 IT/契约测试，再实现
+3. **文档同步**：代码与文档同仓库、同 PR、同版本
+4. **技术债显性化**：每期结束更新 `TECH-DEBT.md`，标注已还/新增/延期项

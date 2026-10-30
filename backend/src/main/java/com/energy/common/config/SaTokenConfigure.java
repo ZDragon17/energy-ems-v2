@@ -17,6 +17,8 @@ public class SaTokenConfigure implements WebMvcConfigurer {
     private static final String[] ANON = {
             "/api/auth/login",
             "/api/white-label/public",
+            // 设备侧认证入口（M2.4）：无登录态，仅凭 API-Key，匿名到达业务层校验
+            "/api/device-auth/verify",
             "/doc.html",
             "/webjars/**",
             "/v3/api-docs/**",

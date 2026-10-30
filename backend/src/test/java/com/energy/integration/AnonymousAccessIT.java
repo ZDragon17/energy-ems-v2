@@ -59,10 +59,10 @@ class AnonymousAccessIT extends AbstractIT {
     }
 
     /**
-     * 登录白名单不受影响。
+     * 登录白名单与设备认证白名单不受影响。
      */
     @Test
-    void loginEndpointStaysAnonymous() {
+    void whitelistedEndpointsStayAnonymous() {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         ResponseEntity<Map> resp = restTemplate.exchange(
@@ -72,5 +72,14 @@ class AnonymousAccessIT extends AbstractIT {
         // 未命中账号 → 非 401 的业务错误（说明请求穿过了白名单到达业务层）
         assertNotEquals(401, resp.getBody().get("code"),
                 "登录接口应在白名单内放行到业务层");
+
+        // 设备认证入口（M2.4）：匿名到达业务层，无效 Key 返回 ok=false 而非 401
+        ResponseEntity<Map> devResp = restTemplate.exchange(
+                "/api/device-auth/verify", HttpMethod.POST,
+                new HttpEntity<>("{\"key\":\"ak_invalid\"}", h),
+                Map.class);
+        assertEquals(0, devResp.getBody().get("code"), "设备认证入口应在白名单内");
+        assertEquals(false, ((Map<?, ?>) devResp.getBody().get("data")).get("ok"),
+                "无效 Key 应返回 ok=false");
     }
 }
