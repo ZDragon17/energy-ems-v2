@@ -21,6 +21,7 @@
 | 10-30 04:20 | G9 浏览器 E2E | **已验证（真实浏览器）** | Playwright golden path 全通过：登录注入→首页（¥3473.20/21.73%/33.21%真实数）→收益报表（月账单 ¥9610.16）→告警中心（8条V4告警全上表、状态按钮正确禁用）→储能策略（4模式卡）→用户管理（3用户）→操作日志（204条真实登录日志）→能耗分析→大屏；全部页面 console 0 error；截图 e2e-*.png 5张。E2E 抓出并修复 4 处真实断链：①/billing/composition 端点缺失（补） ②前端调/api/alerts后端为/api/alert/records（改前端） ③Users/OperationLogs 裸调/users、/operation-logs（对齐/system/users + 补 OperationLogController） ④路由守卫布尔role误判致admin页超管也无法进（修）。最终 mvn verify 58单测+9IT全绿，commit 03245de |
 | 10-30 04:35 | G8 收口 | **已验证** | vue-tsc 全项目 0 error（实测 EXIT=0）+ vite build 14.09s 成功；commit 4a82dd8 |
 | 10-30 04:35 | 全部工作包 | **完成** | G1-G10 全部闭环；工作区 0 未提交改动；三服务常驻运行中（PG 5432 / 后端 8081 / 前端 5173） |
+| 10-30 04:45 | E2E 二轮（全页面扩展） | **已验证** | 追加覆盖 evcs 4 页（Dashboard ¥3447.62 真实数 / Revenue 日月双模式 7 天明细 / Chargers / Storage）、vpp 3 页、admin/sites、wizard——全部 console 0 error；**真实 UI 表单登录成功**（表单提交→dashboard）；抓出并修复第 5 处分页形状断链：DeviceWizard 站点下拉读 r.list 恒空致「无数据」（72e0fba）；vpp 三页/evcs-revenue 已核为兼容或后端返回 list 键，无同类隐患 |
 | 10-30 夜 | G5定时任务 | 待波次B | 等 G4 合流后派（同触 billing 模块，避免同文件双写） |
 | 10-30 夜 | G8/G9/G10 | 排队 | 依次前端质量→E2E/性能→对齐矩阵与总结 |
 
