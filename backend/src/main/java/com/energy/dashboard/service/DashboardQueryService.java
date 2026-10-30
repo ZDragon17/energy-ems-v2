@@ -638,6 +638,12 @@ public class DashboardQueryService {
         if (siteId != null) {
             qw.eq(DeviceInstance::getSiteId, siteId);
         }
+        // 可见站点过滤（P0 越权修复）：siteId 为 null 的全局聚合此前会跨站点取设备，
+        // 普通用户经 chargers/evcs-revenue 等端点看到非本站数据；null（超管）不过滤
+        Set<Long> visible = TenantContext.getVisibleSiteIds();
+        if (visible != null && !visible.isEmpty()) {
+            qw.in(DeviceInstance::getSiteId, visible);
+        }
         return deviceInstanceMapper.selectList(qw);
     }
 

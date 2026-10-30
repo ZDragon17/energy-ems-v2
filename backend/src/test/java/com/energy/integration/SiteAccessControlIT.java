@@ -14,6 +14,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 站点越权防护集成测试（W1 验收）：
@@ -103,6 +104,40 @@ class SiteAccessControlIT extends AbstractIT {
         Map<String, Object> page = (Map<String, Object>) resp.getBody().get("data");
         assertEquals(1L, ((Number) page.get("total")).longValue(),
                 "只见自己站点的 1 条账单，不应看到他人站点的");
+    }
+
+    /**
+     * dashboard 无参聚合端点的设备级隔离（P0 回归）：victim 只绑 SITE_MINE，
+     * 两站点各放一台充电桩后，/dashboard/chargers 只能见到自己站点的桩。
+     * 修复前 devicesByCategory 不叠加可见集合过滤，普通用户能看到全部站点的设备。
+     */
+    @Test
+    void dashboardChargersFilterToVisibleSites() {
+        // 两站点各一台充电桩（product_id=4 为 V2 种子的充电桩物模型）
+        jdbcTemplate.update("DELETE FROM device_instance WHERE sn LIKE 'IT-P0-%'");
+        jdbcTemplate.update(
+                "INSERT INTO device_instance (id, tenant_id, site_id, product_id, sn, name, protocol, status, deleted) "
+                        + "VALUES (9211, 1, ?, 4, 'IT-P0-CHG-MINE', '我的桩', 'mqtt', 'online', 0)", SITE_MINE);
+        jdbcTemplate.update(
+                "INSERT INTO device_instance (id, tenant_id, site_id, product_id, sn, name, protocol, status, deleted) "
+                        + "VALUES (9212, 1, ?, 4, 'IT-P0-CHG-OTHER', '别人的桩', 'mqtt', 'online', 0)", SITE_OTHER);
+
+        String token = login("victim", "pass123");
+        HttpHeaders h = new HttpHeaders();
+        h.set("Authorization", "Bearer " + token);
+
+        ResponseEntity<Map> resp = restTemplate.exchange(
+                "/api/dashboard/chargers", HttpMethod.GET, new HttpEntity<>(h), Map.class);
+        assertEquals(0, resp.getBody().get("code"));
+        @SuppressWarnings("unchecked")
+        java.util.List<Map<String, Object>> chargers =
+                (java.util.List<Map<String, Object>>) resp.getBody().get("data");
+        assertTrue(chargers.stream().noneMatch(c -> String.valueOf(c.get("code")).contains("别人的桩")),
+                "不应看到他人站点的充电桩");
+        assertTrue(chargers.stream().anyMatch(c -> String.valueOf(c.get("code")).contains("我的桩")),
+                "应看到自己站点的充电桩");
+
+        jdbcTemplate.update("DELETE FROM device_instance WHERE sn LIKE 'IT-P0-%'");
     }
 
     /**
