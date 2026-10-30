@@ -93,18 +93,14 @@ public class TelemetryRevenueInputAssembler {
 
     /**
      * 站点下某类产品设备的 SN（product category 过滤，同计费 findMeterSns）。
+     * 单 SQL：JOIN product_template 避免 N+1 两步查询。
      */
     private List<String> findSnsByCategory(Long siteId, String category) {
-        List<ProductTemplate> products = productTemplateMapper.selectList(
-                new LambdaQueryWrapper<ProductTemplate>().eq(ProductTemplate::getCategory, category));
-        if (products.isEmpty()) {
-            return List.of();
-        }
-        List<Long> productIds = products.stream().map(ProductTemplate::getId).toList();
-        return deviceInstanceMapper.selectList(new LambdaQueryWrapper<DeviceInstance>()
-                        .eq(DeviceInstance::getSiteId, siteId)
-                        .in(DeviceInstance::getProductId, productIds))
-                .stream().map(DeviceInstance::getSn).toList();
+        return jdbcTemplate.queryForList(
+                "SELECT d.sn FROM device_instance d "
+                        + "JOIN product_template p ON p.id = d.product_id "
+                        + "WHERE p.category = ? AND d.site_id = ? AND d.deleted = 0",
+                String.class, category, siteId);
     }
 
     /**

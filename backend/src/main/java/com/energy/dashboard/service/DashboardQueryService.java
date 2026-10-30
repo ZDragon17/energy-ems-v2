@@ -469,7 +469,7 @@ public class DashboardQueryService {
             double power = powerBySn.getOrDefault(d.getSn(), 0.0);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", d.getId());
-            item.put("code", d.getName());
+            item.put("name", d.getName());
             item.put("status", power > 0 ? "charging" : "idle");
             item.put("powerKw", round2(power));
             item.put("soc", 0);

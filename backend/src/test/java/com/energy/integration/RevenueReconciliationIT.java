@@ -2,12 +2,15 @@ package com.energy.integration;
 
 import com.energy.revenue.entity.RevenueDaily;
 import com.energy.revenue.service.RevenueService;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.io.FileWriter;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
@@ -35,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Slf4j
 class RevenueReconciliationIT extends AbstractIT {
 
     private static final long SITE_ID = 9501L;
@@ -152,6 +156,24 @@ class RevenueReconciliationIT extends AbstractIT {
         System.out.printf("服务费(元)    | %-14s | %-14s | %-14s%n", real.getServiceFee(), mockServiceFee, expectServiceFee);
         System.out.printf("合计(元)      | %-14s | %-14s | %-14s%n", real.getTotal(), mockTotal, expectTotal);
         System.out.println("======================================================");
+
+        // 落盘差异表供 CI 产出（Phase 2）
+        String diffPath = "target/revenue-reconciliation-diff.txt";
+        try (FileWriter fw = new FileWriter(diffPath)) {
+            fw.write("========== 收益对账差异表（G4，待业务签字） ==========\n");
+            fw.write(String.format("口径          | %-14s | %-14s | %-14s%n", "真实(遥测+DB费率)", "旧Mock(硬编码)", "手算基准"));
+            fw.write(String.format("谷充电量kWh   | %-14s | %-14s | %-14s%n", 440, 120, 440));
+            fw.write(String.format("峰放电量kWh   | %-14s | %-14s | %-14s%n", 400, 100, 400));
+            fw.write(String.format("充电量kWh     | %-14s | %-14s | %-14s%n", 300, 300, 300));
+            fw.write(String.format("峰谷套利(元)  | %-14s | %-14s | %-14s%n", real.getArbitrageFee(), mockArbitrage, expectArbitrage));
+            fw.write(String.format("需量节省(元)  | %-14s | %-14s | %-14s%n", real.getDemandSaveFee(), mockDemandSave, 0));
+            fw.write(String.format("充电电费(元)  | %-14s | %-14s | %-14s%n", real.getChargeFee(), mockChargeFee, expectChargeFee));
+            fw.write(String.format("服务费(元)    | %-14s | %-14s | %-14s%n", real.getServiceFee(), mockServiceFee, expectServiceFee));
+            fw.write(String.format("合计(元)      | %-14s | %-14s | %-14s%n", real.getTotal(), mockTotal, expectTotal));
+            fw.write("======================================================\n");
+        } catch (IOException e) {
+            log.warn("差异表写入失败: {}", e.getMessage());
+        }
 
         assertEquals(0, real.getArbitrageFee().compareTo(expectArbitrage), "套利应为 288.00（峰放收入-谷充成本）");
         assertEquals(0, real.getDemandSaveFee().compareTo(BigDecimal.ZERO), "需量节省应为 0（无基线口径，防虚报）");

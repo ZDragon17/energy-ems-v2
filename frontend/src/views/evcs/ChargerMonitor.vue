@@ -11,7 +11,7 @@
       <el-col :span="6" v-for="c in chargers" :key="c.id" style="margin-bottom: 16px">
         <el-card shadow="hover" :class="['charger-card', c.status]">
           <div class="head">
-            <span class="id">{{ c.code }}</span>
+            <span class="id">{{ c.name }}</span>
             <el-tag :type="statusTag(c.status)" size="small">{{ statusText(c.status) }}</el-tag>
           </div>
           <div class="row">
@@ -36,7 +36,7 @@ type ChargerStatus = 'idle' | 'charging' | 'fault'
 
 interface Charger {
   id: number
-  code: string
+  name: string
   status: ChargerStatus
   powerKw: number
   soc: number
@@ -52,7 +52,7 @@ async function loadChargers() {
     if (Array.isArray(list)) {
       chargers.value = list.map((d, i) => ({
         id: d.id ?? i + 1,
-        code: d.code ?? `CD-${String(i + 1).padStart(2, '0')}`,
+        name: d.name ?? `CD-${String(i + 1).padStart(2, '0')}`,
         status: (d.status as ChargerStatus) ?? 'idle',
         powerKw: d.powerKw ?? 0,
         soc: d.soc ?? 0

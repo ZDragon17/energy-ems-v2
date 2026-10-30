@@ -132,9 +132,9 @@ class SiteAccessControlIT extends AbstractIT {
         @SuppressWarnings("unchecked")
         java.util.List<Map<String, Object>> chargers =
                 (java.util.List<Map<String, Object>>) resp.getBody().get("data");
-        assertTrue(chargers.stream().noneMatch(c -> String.valueOf(c.get("code")).contains("别人的桩")),
+        assertTrue(chargers.stream().noneMatch(c -> String.valueOf(c.get("name")).contains("别人的桩")),
                 "不应看到他人站点的充电桩");
-        assertTrue(chargers.stream().anyMatch(c -> String.valueOf(c.get("code")).contains("我的桩")),
+        assertTrue(chargers.stream().anyMatch(c -> String.valueOf(c.get("name")).contains("我的桩")),
                 "应看到自己站点的充电桩");
 
         jdbcTemplate.update("DELETE FROM device_instance WHERE sn LIKE 'IT-P0-%'");
