@@ -81,7 +81,10 @@ const step = ref(0)
 const submitting = ref(false)
 const sites = ref<Site[]>([])
 
-const products = [
+// 产品类型与后端设备分类字典对齐，value 必须是字面量联合而非 string
+type DeviceCategory = 'pcs' | 'inverter' | 'meter' | 'charger'
+
+const products: Array<{ value: DeviceCategory; label: string; desc: string }> = [
   { value: 'pcs', label: 'PCS', desc: '储能变流器' },
   { value: 'inverter', label: 'Inverter', desc: '光伏逆变器' },
   { value: 'meter', label: 'Meter', desc: '电表' },
@@ -90,7 +93,7 @@ const products = [
 
 const form = reactive({
   siteId: undefined as number | undefined,
-  category: '' as 'pcs' | 'inverter' | 'meter' | 'charger' | '',
+  category: '' as DeviceCategory | '',
   sn: '',
   name: '',
   protocol: 'modbus' as 'modbus' | 'mqtt'

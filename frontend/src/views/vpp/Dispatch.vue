@@ -40,7 +40,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import request from '@/api/request'
+import request, { type PageResult } from '@/api/request'
 
 interface DispatchItem {
   id: number
@@ -61,7 +61,7 @@ const loading = ref(false)
 async function loadData() {
   loading.value = true
   try {
-    const res = await request.get('/vpp/dispatches', { params: { page: page.value, size: pageSize.value } })
+    const res = await request.get<unknown, PageResult<DispatchItem>>('/vpp/dispatches', { params: { page: page.value, size: pageSize.value } })
     list.value = res?.records || res?.list || []
     total.value = res?.total || 0
   } catch {

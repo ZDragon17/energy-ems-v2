@@ -58,5 +58,5 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem(USER_KEY)
   }
 
-  return { token, userInfo, role, isAdmin, login, logout }
+  return { token, userInfo, role, isAdmin, modules, login, logout }
 })

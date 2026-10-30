@@ -7,6 +7,14 @@ import { ElMessage } from 'element-plus'
 
 const TOKEN_KEY = 'ems_token'
 
+// 响应拦截器已拆 { code, message, data } 信封，调用方拿到的是 payload 本身；
+// 分页接口后端返回 records/list 两种字段风格（兼容 MyBatis-Plus IPage 与自定义分页）
+export interface PageResult<T> {
+  records?: T[]
+  list?: T[]
+  total?: number
+}
+
 const service: AxiosInstance = axios.create({
   baseURL: '/api',
   timeout: 15000
