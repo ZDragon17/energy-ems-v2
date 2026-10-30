@@ -19,7 +19,7 @@ export function listDevices(params: {
   siteId?: number
   keyword?: string
 }) {
-  return request.get<unknown, PageResult<Device>>('/devices', { params })
+  return request.get<unknown, Device[] | PageResult<Device>>('/devices', { params })
 }
 
 export function createDevice(data: Partial<Device>) {

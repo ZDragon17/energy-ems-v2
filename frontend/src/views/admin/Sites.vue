@@ -78,12 +78,12 @@ async function loadData() {
   loading.value = true
   try {
     const r = await listSites({
-      page: page.value,
+      pageNum: page.value,
       pageSize: pageSize.value,
-      keyword: keyword.value || undefined
+      name: keyword.value || undefined
     })
-    list.value = r.list
-    total.value = r.total
+    list.value = r.records || r.list || []
+    total.value = r.total || 0
   } catch {
     list.value = []
     total.value = 0

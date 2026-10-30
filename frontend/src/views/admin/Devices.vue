@@ -88,8 +88,8 @@ async function loadData() {
       pageSize: pageSize.value,
       keyword: keyword.value || undefined
     })
-    list.value = r.list
-    total.value = r.total
+    list.value = Array.isArray(r) ? r : r.records || r.list || []
+    total.value = Array.isArray(r) ? r.length : r.total || 0
   } catch {
     list.value = []
     total.value = 0

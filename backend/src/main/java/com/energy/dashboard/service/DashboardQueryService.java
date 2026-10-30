@@ -183,7 +183,7 @@ public class DashboardQueryService {
     public Map<String, Object> powerCurve() {
         LocalDateTime[] window = trailingWindow();
         double[] load = hourlyAvg("activePower", snsByCategory("meter", null), window[0], window[1]);
-        double[] pv = hourlyAvg("pvPower", snsByCategory("pv", null), window[0], window[1]);
+        double[] pv = hourlyAvg("pvPower", snsByCategory("inverter", null), window[0], window[1]);
         double[] charge = hourlySum("chargeKwh", snsByCategory("pcs", null), window[0], window[1]);
         double[] discharge = hourlySum("dischargeKwh", snsByCategory("pcs", null), window[0], window[1]);
 
@@ -202,7 +202,7 @@ public class DashboardQueryService {
     }
 
     /**
-     * 滚动窗口：起点 = 当前整点 - 23 小时，终点 = 当前整点 + 1 小时（共 24 个整点桶）。
+     * 滚动窗口：起点 = 当前整点 - 24 小时，终点 = 当前整点 + 1 小时。
      */
     private LocalDateTime[] trailingWindow() {
         LocalDateTime end = LocalDate.now().atTime(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS))
@@ -248,12 +248,13 @@ public class DashboardQueryService {
         List<Object> params = new ArrayList<>();
         params.add(start);
         params.addAll(sns);
+        params.add(metric);
         params.add(start);
         params.add(end);
         return jdbcTemplate.queryForList(
                 "SELECT (extract(epoch from time - ?) / 3600)::int AS b, COALESCE(" + fn + "(value), 0) AS v "
                         + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
-                        + "AND metric = '" + metric + "' AND time >= ? AND time < ? GROUP BY 1",
+                        + "AND metric = ? AND time >= ? AND time < ? GROUP BY 1",
                 params.toArray());
     }
 
@@ -281,6 +282,9 @@ public class DashboardQueryService {
      * 近 N 天站点收益排行（revenue_daily 按站点合计）。
      */
     public List<Map<String, Object>> siteRevenueRanking(int days) {
+        if (days < 1) {
+            days = 7;
+        }
         // 占位符顺序：日期 -> 可见站点（子查询 WHERE 内）
         String sql = "SELECT s.name AS name, round(x.v, 2) AS value FROM "
                 + "(SELECT site_id, SUM(total) AS v FROM revenue_daily "
@@ -310,6 +314,9 @@ public class DashboardQueryService {
      * 近 N 天各站点用电量排名（关口电表累计读数差分）。
      */
     public List<Map<String, Object>> energyRanking(int days) {
+        if (days < 1) {
+            days = 7;
+        }
         List<String> meterSns = snsByCategory("meter", null);
         if (meterSns.isEmpty()) {
             return List.of();
@@ -558,8 +565,9 @@ public class DashboardQueryService {
      */
     private LocalDate latestTelemetryDay(String metric) {
         java.sql.Date d = jdbcTemplate.queryForObject(
-                "SELECT MAX(time)::date FROM device_telemetry WHERE metric = '" + metric + "'",
-                java.sql.Date.class);
+                "SELECT MAX(time)::date FROM device_telemetry WHERE metric = ?",
+                java.sql.Date.class,
+                metric);
         return d == null ? LocalDate.now() : d.toLocalDate();
     }
 
@@ -625,7 +633,7 @@ public class DashboardQueryService {
     }
 
     /**
-     * 按产品分类查设备（category: meter / pcs / pv / charger）。
+     * 按产品分类查设备（V2 物模型 category：meter / pcs / inverter / charger）。
      */
     private List<DeviceInstance> devicesByCategory(String category, Long siteId) {
         List<ProductTemplate> products = productTemplateMapper.selectList(

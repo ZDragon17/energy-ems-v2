@@ -15,15 +15,16 @@ export interface Site {
 }
 
 export interface PageResult<T> {
-  list: T[]
-  total: number
+  records?: T[]
+  list?: T[]
+  total?: number
 }
 
 export function getPublicWhiteLabel() {
   return request.get<unknown, WhiteLabel>('/white-label/public')
 }
 
-export function listSites(params: { page: number; pageSize: number; keyword?: string }) {
+export function listSites(params: { pageNum: number; pageSize: number; name?: string }) {
   return request.get<unknown, PageResult<Site>>('/sites', { params })
 }
 

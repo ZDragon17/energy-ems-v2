@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.energy.alert.dto.AlertRecordVO;
 import com.energy.alert.entity.AlertRecord;
 import com.energy.alert.mapper.AlertRecordMapper;
+import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,9 +32,15 @@ public class AlertRecordService {
      * @return 分页 VO
      */
     public Page<AlertRecordVO> page(Long siteId, String level, String status, long page, long size) {
+        TenantContext.assertSiteVisible(siteId);
         LambdaQueryWrapper<AlertRecord> q = new LambdaQueryWrapper<>();
         if (siteId != null) {
             q.eq(AlertRecord::getSiteId, siteId);
+        } else {
+            java.util.Set<Long> visible = TenantContext.getVisibleSiteIds();
+            if (visible != null && !visible.isEmpty()) {
+                q.in(AlertRecord::getSiteId, visible);
+            }
         }
         if (level != null && !level.isBlank()) {
             q.eq(AlertRecord::getLevel, level);
@@ -81,6 +88,7 @@ public class AlertRecordService {
         if (r == null) {
             throw new BusinessException(404, "告警记录不存在");
         }
+        TenantContext.assertSiteVisible(r.getSiteId());
         return r;
     }
 }
