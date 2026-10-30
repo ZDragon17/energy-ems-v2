@@ -1,0 +1,17 @@
+package com.energy.iot.protocol;
+
+import java.util.Map;
+
+/**
+ * 下行命令帧：与传输无关的统一命令抽象。
+ *
+ * <p>DeviceCommandService 组装此帧后交 {@link ProtocolCodec#encode}
+ * 生成协议报文，再由传输层（MQTT/串口网关）发出——命令语义与传输解耦。</p>
+ *
+ * @param sn           目标设备序列号
+ * @param functionCode 功能码（业务语义，如 setChargePower）
+ * @param params       参数（可为 null）
+ * @param requestId    请求ID（幂等/关联响应，可为 null）
+ */
+public record CommandFrame(String sn, String functionCode, Map<String, Object> params, String requestId) {
+}
