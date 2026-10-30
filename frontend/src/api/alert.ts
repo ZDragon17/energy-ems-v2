@@ -15,14 +15,17 @@ export interface AlertItem {
   createdAt: string
 }
 
+// 后端实际路由为 /api/alert/records（参数 size 非 pageSize），
+// 原路径 /api/alerts 不存在（E2E 发现 404→500 信封）
 export function listAlerts(params: { page: number; pageSize: number; level?: string }) {
-  return request.get<unknown, PageResult<AlertItem>>('/alerts', { params })
+  return request.get<unknown, PageResult<AlertItem>>('/alert/records',
+    { params: { page: params.page, size: params.pageSize, level: params.level } })
 }
 
 export function ackAlert(id: number) {
-  return request.post(`/alerts/${id}/ack`)
+  return request.post(`/alert/records/${id}/ack`)
 }
 
 export function recoverAlert(id: number) {
-  return request.post(`/alerts/${id}/recover`)
+  return request.post(`/alert/records/${id}/recover`)
 }

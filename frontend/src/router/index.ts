@@ -137,7 +137,9 @@ router.beforeEach((to) => {
     return { name: 'Login', query: { redirect: to.fullPath } }
   }
   const roles = (to.meta.roles as string[] | undefined) || []
-  if (roles.length && !roles.includes(userStore.role)) {
+  // store 的 role 是布尔（isAdmin 语义），非角色字符串；用 isAdmin 判管理路由，
+  // 原字符串 includes 永远不匹配导致 admin 页面连超管都进不去（E2E 发现）
+  if (roles.length && !userStore.isAdmin) {
     return { name: 'Dashboard' }
   }
   return true

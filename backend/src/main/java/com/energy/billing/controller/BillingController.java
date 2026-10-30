@@ -94,6 +94,37 @@ public class BillingController {
     }
 
     /**
+     * 收益构成（前端收益报表页「本月明细」卡片）：按最近月账单聚合电度/需量电费。
+     *
+     * <p>前端 api/billing.ts 的 getRevenueComposition 调用本端点；此前后端缺失该路由，
+     * 404 被全局处理器包装成 500 信封（E2E 发现）。口径：取最新一期月账单，
+     * 无账单时返回全 0 构成。</p>
+     *
+     * @param siteId 站点ID（可空=全部可见站点聚合）
+     * @return 构成列表 [{name, value}]
+     */
+    @GetMapping("/composition")
+    public Result<List<java.util.Map<String, Object>>> composition(
+            @RequestParam(required = false) Long siteId) {
+        com.energy.common.context.TenantContext.assertSiteVisible(siteId);
+        List<BillMonthly> months = billMonthlyService.list(siteId, null);
+        java.math.BigDecimal energy = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal demand = java.math.BigDecimal.ZERO;
+        if (!months.isEmpty()) {
+            BillMonthly latest = months.get(0);
+            energy = latest.getEnergyFee() == null ? energy : latest.getEnergyFee();
+            demand = latest.getDemandFee() == null ? demand : latest.getDemandFee();
+        }
+        List<java.util.Map<String, Object>> items = List.of(
+                // 项名对齐前端 Report.vue 的语义匹配（套利≈电度电费/需量/服务），
+                // 充电服务费暂无月账单来源，恒 0（有日收益后由 revenue 侧补充）
+                java.util.Map.of("name", "套利收益", "value", energy),
+                java.util.Map.of("name", "需量管理收益", "value", demand),
+                java.util.Map.of("name", "服务费收入", "value", java.math.BigDecimal.ZERO));
+        return Result.success(items);
+    }
+
+    /**
      * 录入手工抄表。
      *
      * @param req 请求

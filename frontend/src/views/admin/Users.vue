@@ -98,10 +98,11 @@ const form = reactive<Partial<UserRow>>({ username: '', nickname: '', role: 'use
 async function loadData() {
   loading.value = true
   try {
-    const r = await request.get<unknown, { list: UserRow[]; total: number }>('/users', {
-      params: { page: page.value, pageSize: pageSize.value, keyword: keyword.value || undefined }
+    // 后端实际路由 /api/system/users（pageNum/pageSize/username 参数），返回 MP Page（records）
+    const r = await request.get<unknown, { records?: UserRow[]; list?: UserRow[]; total: number }>('/system/users', {
+      params: { pageNum: page.value, pageSize: pageSize.value, username: keyword.value || undefined }
     })
-    list.value = r.list
+    list.value = r.records || r.list || []
     total.value = r.total
   } catch {
     list.value = []
@@ -126,8 +127,8 @@ function openDialog(row?: UserRow) {
 }
 
 async function onSave() {
-  if (form.id) await request.put(`/users/${form.id}`, form)
-  else await request.post('/users', form)
+  if (form.id) await request.put(`/system/users/${form.id}`, form)
+  else await request.post('/system/users', form)
   ElMessage.success('保存成功')
   dialogVisible.value = false
   loadData()
@@ -135,7 +136,7 @@ async function onSave() {
 
 async function onDelete(row: UserRow) {
   await ElMessageBox.confirm(`确认删除用户「${row.username}」？`, '提示', { type: 'warning' })
-  await request.delete(`/users/${row.id}`)
+  await request.delete(`/system/users/${row.id}`)
   ElMessage.success('已删除')
   loadData()
 }

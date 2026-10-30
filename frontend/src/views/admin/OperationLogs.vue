@@ -48,10 +48,11 @@ const loading = ref(false)
 async function loadData() {
   loading.value = true
   try {
-    const r = await request.get<unknown, { list: LogRow[]; total: number }>('/operation-logs', {
-      params: { page: page.value, pageSize: pageSize.value }
+    // 后端 /api/operation-logs（本夜补齐的 Controller），返回 MP Page（records）
+    const r = await request.get<unknown, { records?: LogRow[]; list?: LogRow[]; total: number }>('/operation-logs', {
+      params: { page: page.value, size: pageSize.value }
     })
-    list.value = r.list
+    list.value = r.records || r.list || []
     total.value = r.total
   } catch {
     list.value = []
