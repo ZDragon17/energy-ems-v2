@@ -92,6 +92,19 @@
             <version>${knife4j.version}</version>
         </dependency>
 
+        <!-- M4.2 可观测：actuator 指标端点 + Micrometer -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- M4.3 熔断降级：Redis 等外部依赖故障不阻断遥测主链路 -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-spring-boot3</artifactId>
+            <version>2.2.0</version>
+        </dependency>
+
         <!-- EasyExcel 报表导出 -->
         <dependency>
             <groupId>com.alibaba</groupId>

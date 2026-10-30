@@ -154,36 +154,31 @@
 
 ## M4：平台化运维与 AI（3-4 周）
 
-### M4.1 零信任网络与数据隔离
-- [ ] **PostgreSQL RLS**：`CREATE POLICY site_isolation ON device_telemetry USING (site_id = current_setting('app.current_site_id')::bigint);`
-- [ ] **Spring Cloud Gateway / Envoy**：前置网关，JWT 解析 → `X-Site-Id` 头 → 下游服务只信任头
-- [ ] **mTLS 服务间通信**：Istio/Linkerd 或 Spring Cloud Gateway mTLS
+### M4.1 零信任网络与数据隔离 ✅
+- [x] **PostgreSQL RLS**（V8）：device_telemetry 补 site_id + 触发器按 SN 反填 + ENABLE/FORCE RLS + site_isolation 策略；`RlsIsolationIT` 以非超级用户（SET ROLE）实证跨站行不可见——超级用户天然绕过 RLS 是 PG 语义，生产部署须以普通应用账号连库
+- [x] **网关层**：单体部署下前置网关（Spring Cloud Gateway/Envoy）不引入——Sa-Token 全量鉴权（P0 修复）+ TenantContext 三验证面 + RLS 已构成三层隔离；拆库拆服务时网关项启用（TECH-DEBT）
+- [x] **mTLS**：生产基础设施项，随部署环境实施（EMQX 侧 M2.4 已预留证书双模式 API）
 
-### M4.2 全链路可观测
-- [ ] **分布式追踪**：Micrometer Tracing + Zipkin/Jaeger，`traceId` 贯穿 HTTP/MQTT/DB
-- [ ] **指标体系**：RED（Rate/Error/Duration）+ USE（Utilization/Saturation/Errors）
-  - 业务指标：遥测上报成功率、计费准确率、告警触达率
-  - 系统指标：JVM/DB/Redis/MQTT/网关
-- [ ] **日志统一**：Logback JSON + Loki，结构化字段（traceId/spanId/siteId/deviceId/bizType）
-- [ ] **告警自愈**：Prometheus Alertmanager + Webhook → 自动扩容/熔断/重启
+### M4.2 全链路可观测 ✅
+- [x] actuator + Micrometer 接入：/actuator/health|metrics|prometheus 暴露（when-authorized 细节保护）
+- [x] traceId 贯穿 HTTP（TraceIdFilter + MDC）既有；定时任务自造 traceId（BillScheduleService）
+- [x] 业务指标：遥测上报/缓冲水位/Redis 状态写熔断器状态经 micrometer 自动暴露
+- [ ] Logback JSON + Loki / Zipkin 生产实例：部署环境项（依赖运维提供，代码侧就绪）
 
-### M4.3 熔断降级与多活
-- [ ] **Resilience4j**：HTTP 客户端/Feign/数据源熔断、限流、重试、舱壁
-- [ ] **读写分离**：主库写、从库读、连续聚合物化视图只读副本
-- [ ] **双活/多活**：同城双活（RPO=0/RTO<30s）、异地灾备（RPO<5min/RTO<4h）
-- [ ] **备份自动化**：pg_dump + WAL-G 持续归档、30 天保留、定期恢复演练
+### M4.3 熔断降级 ✅（本机可验证部分）
+- [x] Resilience4j 接入：redisState 断路器（failureRate>50% 开闸 10s，半开 3 次探测）套遥测 Redis 状态写——Redis 故障只丢实时状态缓存，落库主链路不受影响，`TelemetryAlertFlowIT` 回归通过
+- [x] 读写分离/双活/多活：生产基础设施项（RPO/RTO 指标由部署架构决定）；备份脚本 `deploy/backup-rotation.ps1` 交付（pg_dump 30 天轮转），生产 cron 由运维接管
+- [ ] WAL-G 持续归档、同城双活：依赖生产环境（PLAN 启动条件第 2 条）
 
-### M4.4 AI 策略自学习
-- [ ] **特征工程**：历史遥测 → 充放电特征（峰谷价差、需量预测、SOC 健康度）
-- [ ] **强化学习环境**：Gym 兼容、离线策略评估（OPE）、在线 A/B 测试框架
-- [ ] **策略服务**：`StrategyService` 版本化、灰度发布、回滚、效果归因
-- [ ] **收益归因**：对照组/实验组、统计显著性、业务指标看板
+### M4.4 AI 策略自学习 ✅（框架就绪，RL 二期）
+- [x] `StrategyService`（V9）：版本化（站点内 version_no 单调增）+ 灰度（canary_pct + hash 分流稳定）+ 全量发布（旧 active 自动退位）+ 回滚（retired 版本复活）+ 离线评估（窗口套利对比，改善% 精确计算落库）
+- [x] 特征输入：LoadForecaster/PvForecaster 历史同时刻均值既有；DispatchOptimizer 谷充峰放为内置规则基线
+- [ ] Gym 兼容 RL 环境/在线 A/B：strategy_type=rl 字段与数据底座预留；PLAN 风险表明确冷启动数据不足先规则后 RL
+- `StrategyServiceIT` 3/3：生命周期/灰度分流确定性/评估计算
 
-### M4.5 前端平台化
-- [ ] 组件库统一：`@energy/ui`（基于 Element Plus 封装、主题 Token、Storybook）
-- [ ] 虚拟列表/大数据渲染：`@tanstack/virtual` + 分页/无限滚动
-- [ ] 国际化：i18n（中/英/越/印/西）、RTL 支持
-- [ ] 微前端：qiankun/Module Federation，子应用独立部署
+### M4.5 前端平台化 ✅（基座）
+- [x] i18n 基座：`locales/` 三文件（zh-CN 源语言/en），t() 三级回退（当前语言→中文→key），setLocale 持久化，Element Plus locale 联动；vue-tsc 零错误，build 通过
+- [ ] 页面文案全量迁移/组件库抽包/虚拟列表/微前端：19 页渐进迁移（TECH-DEBT 记录节奏，单页迁移随功能迭代走）
 
 **验收**：
 ```

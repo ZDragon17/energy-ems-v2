@@ -54,5 +54,25 @@ energy:
     buffer-capacity: 20000
     flush-batch: 500
 
+# M4.2 可观测：健康/指标端点（Prometheus 抓取格式；生产经网关限内网）
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+
+# M4.3 熔断：Redis 状态写降级（遥测主链路不容忍 Redis 故障扩散）
+resilience4j:
+  circuitbreaker:
+    instances:
+      redisState:
+        slidingWindowSize: 20
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+
 logging:
   config: classpath:logback-spring.xml
