@@ -102,7 +102,9 @@ const form = reactive({
 onMounted(async () => {
   try {
     const r = await listSites({ page: 1, pageSize: 100 })
-    if (r?.list?.length) sites.value = r.list
+    // 后端 MyBatis-Plus Page 序列化为 records（E2E 发现，原只读 list 恒空）
+    const rows = (r as unknown as { records?: typeof sites.value })?.records || r?.list || []
+    sites.value = rows
   } catch {
     /* ignore */
   }
