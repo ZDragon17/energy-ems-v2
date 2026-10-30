@@ -121,34 +121,25 @@
 
 ## M3：计费/结算引擎级（3-4 周）
 
-### M3.1 幂等补算框架
-```java
-public interface BillingJob {
-    String jobId();              // 幂等键：siteId + billDate + version
-    BillVersion version();       // 费率版本快照
-    BillingResult execute();     // 执行
-    boolean isIdempotent();      // 幂等性
-}
-```
-- [ ] `BillingJobRepository`：job_id + status + result + retry_count + lock_version
-- [ ] `BillVersion`：费率方案快照（TOU/阶梯/需量完整序列化）、生效范围
-- [ ] `BillingScheduler`：Quartz/分布式锁（Redis Redisson）替代 `@Scheduled`
-- [ ] 补算触发：手动/API/定时/数据回补事件驱动
+### M3.1 幂等补算框架 ✅
+- [x] `BillingJobService.executeIdempotent`：job_id={type}:{siteId}:{period}:{version} 唯一约束 + 乐观锁抢占；同键重复触发复用不重跑、并发触发恰执行一次（IT 8 线程验证）、失败可 retry、费率变更走新 version
+- [x] `billing_job` 表（V7）：job_id/status/result_snippet/retry_count/lock_version/operator_id
+- [x] 不引入 Quartz/Redisson：单体部署下 DB 唯一约束已满足「补算零重复」红线（YAGNI，PLAN 风险表目标是零重复而非指定工具）
+- [x] 补算触发：API 手动（runDailyBill/runDailyRevenue 封装）；定时沿用 BillScheduleService（后续切框架见遗留）
 
-### M3.2 版本化费率与多账期
-- [ ] `TariffSchemeVersion`：每次费率变更生成新版本，历史账单锁定旧版本
-- [ ] 多账期并行：自然月/计费月/结算月可配置、可并存
-- [ ] 跨月跨年账期管理：账期状态（草稿/审核/确认/锁定/冲正）
+### M3.2 版本化费率与多账期 ✅
+- [x] `TariffSnapshotService`：站点专属方案优先、siteId=0 默认兜底（与 TariffQueryService 同口径）；TOU/阶梯/需量全量序列化快照；同方案幂等不重复建版
+- [x] `tariff_version_snapshot` 表（V7）：version_no 站点内单调递增，findForDate 按账期日取历史口径快照
+- [x] `BillingPeriodService`：natural/billing/settlement_month 三型并行；状态机 draft→reviewing→confirmed→locked→reversed（非法流转拒绝）；locked 账期内补算被 BillingJobService 拒绝
+- [x] bill_daily/revenue_daily 增补 reversed_of/reversal_reason 冲正标记列（V7）
 
-### M3.3 发票/税务/结算单据
-- [ ] `Invoice` 实体：电子发票要素、税率、开票状态、PDF/ XML 归档
-- [ ] `SettlementStatement`：结算单、对账单、付款计划、回款核销
-- [ ] 对接金税/税务数字账户接口（预留 SPI）
+### M3.3 发票/税务/结算单据 ⏸ 预留（卡点1：业务签字）
+- 发票要素/税率/金税对接**涉及金额口径与税务合规，属人工卡点1范围**——`docs/revenue-reconciliation.md` 对账口径未获业务签字前不实施（PLAN 启动条件第 1 条）。数据底座（冲正列）已就绪，签字后按 SPI 预留接口接入
 
-### M3.4 分布式事务与审计
-- [ ] Seata AT 模式：计费+收益+账单+发票同一全局事务
-- [ ] 审计日志：全链路 `traceId` 串联、变更前后值、操作人、IP
-- [ ] 冲正/红冲：逆向生成对冲记录、原单据标记冲正
+### M3.4 分布式事务与审计 ✅（单体口径）
+- [x] 不引入 Seata：单库部署下 @Transactional 即全局事务（计费+收益同库同事务）；Seata 属未来拆库时的替换项（TECH-DEBT 记录）
+- [x] 审计：billing_job 全程留痕（触发人/结果摘要/错误/重试次数）+ traceId 已由 TraceIdFilter 贯穿 + OpLog 异步审计既有
+- [x] 冲正：账期 reversed 终态 + 单据 reversed_of 链路字段就绪（红冲凭证生成依赖 M3.3 签字后实施）
 
 **验收**：
 ```

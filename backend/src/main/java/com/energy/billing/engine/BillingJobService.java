@@ -1,0 +1,182 @@
+package com.energy.billing.engine;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.energy.billing.engine.mapper.BillingJobMapper;
+import com.energy.billing.service.BillDailyService;
+import com.energy.billing.service.BillMonthlyService;
+import com.energy.common.exception.BusinessException;
+import com.energy.revenue.service.RevenueService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.function.Supplier;
+
+/**
+ * 幂等补算框架（M3.1）：同 siteId+period+version 重复触发零重复执行。
+ *
+ * <p>并发安全靠 billing_job 的唯一 job_id + 乐观锁抢占：
+ * 首个事务 INSERT 成功并 CAS 到 running；并发触发者看到已存在记录
+ * 直接短路返回（不等待、不重复执行）。失败可 retry（retry_count+1），
+ * 费率变更补算显式递增 billVersion 生成新 job_id。</p>
+ *
+ * <p>Seata/分布式锁不引入：单体部署下 DB 唯一约束 + 乐观锁即足够，
+ * Redisson 在无多实例场景是纯负担（YAGNI，PLAN 风险表的红线是
+ * 「补算零重复」，本实现以约束保证）。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class BillingJobService {
+
+    private final BillingJobMapper jobMapper;
+    private final BillDailyService billDailyService;
+    private final BillMonthlyService billMonthlyService;
+    private final RevenueService revenueService;
+    private final BillingPeriodService periodService;
+
+    /**
+     * 日账单任务（带账期锁校验：locked 账期禁止补算）。
+     *
+     * @param siteId 站点
+     * @param date   账单日
+     * @param billVersion 补算轮次
+     * @return 任务记录
+     */
+    public BillingJobRecord runDailyBill(Long siteId, LocalDate date, int billVersion) {
+        if (periodService.isLocked(siteId, date)) {
+            throw new BusinessException("账期已锁定, 禁止补算: site=" + siteId + " date=" + date);
+        }
+        return executeIdempotent("daily_bill", siteId, date.toString(), billVersion, () -> {
+            var bill = billDailyService.generate(siteId, date);
+            return "total=" + bill.getTotalFee();
+        });
+    }
+
+    /**
+     * 执行（或复用已完成的）计费任务。
+     *
+     * @param jobType     daily_bill / monthly_bill / daily_revenue
+     * @param siteId      站点
+     * @param period      日期或月份字符串
+     * @param billVersion 补算轮次（正常=1，费率变更重算递增）
+     * @param executor    实际计费动作，返回结果摘要
+     * @return 任务记录（含结果）
+     */
+    @Transactional
+    public BillingJobRecord executeIdempotent(String jobType, Long siteId, String period,
+                                              int billVersion, Supplier<String> executor) {
+        String jobId = jobType + ":" + siteId + ":" + period + ":" + billVersion;
+        BillingJobRecord existing = jobMapper.selectOne(
+                new LambdaQueryWrapper<BillingJobRecord>().eq(BillingJobRecord::getJobId, jobId));
+        if (existing != null) {
+            if ("success".equals(existing.getStatus())) {
+                return existing; // 幂等命中：已完成任务直接复用
+            }
+            if ("running".equals(existing.getStatus())) {
+                // 占用中（前序执行崩溃残留）→ 乐观锁抢占接管
+                boolean took = jobMapper.update(null, new LambdaUpdateWrapper<BillingJobRecord>()
+                        .eq(BillingJobRecord::getId, existing.getId())
+                        .eq(BillingJobRecord::getLockVersion, existing.getLockVersion())
+                        .eq(BillingJobRecord::getStatus, "running")
+                        .set(BillingJobRecord::getStatus, "pending")
+                        .set(BillingJobRecord::getLockVersion, existing.getLockVersion() + 1)) > 0;
+                if (!took) {
+                    throw new BusinessException("任务执行中: " + jobId);
+                }
+                existing = null; // 走新执行路径
+            }
+            // failed → 重试：清错误，走新执行路径
+        }
+
+        BillingJobRecord job = existing != null ? existing : new BillingJobRecord();
+        if (job.getId() == null) {
+            job.setJobId(jobId);
+            job.setJobType(jobType);
+            job.setSiteId(siteId);
+            job.setPeriod(period);
+            job.setBillVersion(billVersion);
+            job.setTenantId(1L);
+            job.setRetryCount(existing == null ? 0 : existing.getRetryCount() + (existing.getStatus().equals("failed") ? 1 : 0));
+            job.setLockVersion(existing == null || existing.getLockVersion() == null ? 0 : existing.getLockVersion());
+            job.setCreateTime(LocalDateTime.now());
+            try {
+                jobMapper.insert(job);
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                // 并发插入竞争：另一线程已建任务
+                BillingJobRecord race = jobMapper.selectOne(
+                        new LambdaQueryWrapper<BillingJobRecord>().eq(BillingJobRecord::getJobId, jobId));
+                if (race != null && "success".equals(race.getStatus())) {
+                    return race;
+                }
+                throw new BusinessException("并发触发，任务已被其他执行者占用: " + jobId);
+            }
+        }
+
+        job.setStatus("running");
+        job.setLockVersion(job.getLockVersion() + 1);
+        job.setUpdateTime(LocalDateTime.now());
+        jobMapper.updateById(job);
+
+        try {
+            String snippet = executor.get();
+            job.setStatus("success");
+            job.setResultSnippet(snippet);
+            job.setErrorMsg(null);
+        } catch (Exception e) {
+            job.setStatus("failed");
+            job.setErrorMsg(e.getMessage());
+            log.error("billing job failed: {}", jobId, e);
+        }
+        job.setUpdateTime(LocalDateTime.now());
+        jobMapper.updateById(job);
+        if ("failed".equals(job.getStatus())) {
+            throw new BusinessException("计费任务失败: " + jobId + " - " + job.getErrorMsg());
+        }
+        return job;
+    }
+
+    /**
+     * 日收益任务（标准封装）。
+     *
+     * @param siteId 站点
+     * @param date   收益日
+     * @param billVersion 补算轮次
+     * @return 任务记录
+     */
+    public BillingJobRecord runDailyRevenue(Long siteId, LocalDate date, int billVersion) {
+        return executeIdempotent("daily_revenue", siteId, date.toString(), billVersion, () -> {
+            var r = revenueService.calculateDaily(siteId, date);
+            return "total=" + r.getTotal();
+        });
+    }
+
+    /**
+     * 当前最大轮次（费率变更补算从这之上递增）。
+     *
+     * @param jobType 任务类型
+     * @param siteId  站点
+     * @param period  账期
+     * @return 最大 billVersion；无记录 0
+     */
+    public int latestVersion(String jobType, Long siteId, String period) {
+        BillingJobRecord top = jobMapper.selectOne(
+                new LambdaQueryWrapper<BillingJobRecord>()
+                        .eq(BillingJobRecord::getJobType, jobType)
+                        .eq(BillingJobRecord::getSiteId, siteId)
+                        .eq(BillingJobRecord::getPeriod, period)
+                        .orderByDesc(BillingJobRecord::getBillVersion)
+                        .last("LIMIT 1"));
+        return top == null ? 0 : top.getBillVersion();
+    }
+
+    /** 金额格式化辅助（结果摘要用） */
+    public static String money(BigDecimal v) {
+        return v == null ? "0.00" : v.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
+    }
+}

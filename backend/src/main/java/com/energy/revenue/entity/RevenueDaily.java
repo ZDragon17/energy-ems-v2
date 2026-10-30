@@ -42,4 +42,11 @@ public class RevenueDaily {
 
     /** 合计 */
     private BigDecimal total;
+
+    /** 冲正来源单ID（本单为冲正单时指向原单） */
+    private Long reversedOf;
+
+    /** 冲正原因 */
+    private String reversalReason;
 }
+
