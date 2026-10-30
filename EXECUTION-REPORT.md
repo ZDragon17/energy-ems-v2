@@ -22,6 +22,10 @@
 | 10-30 04:35 | G8 收口 | **已验证** | vue-tsc 全项目 0 error（实测 EXIT=0）+ vite build 14.09s 成功；commit 4a82dd8 |
 | 10-30 04:35 | 全部工作包 | **完成** | G1-G10 全部闭环；工作区 0 未提交改动；三服务常驻运行中（PG 5432 / 后端 8081 / 前端 5173） |
 | 10-30 04:45 | E2E 二轮（全页面扩展） | **已验证** | 追加覆盖 evcs 4 页（Dashboard ¥3447.62 真实数 / Revenue 日月双模式 7 天明细 / Chargers / Storage）、vpp 3 页、admin/sites、wizard——全部 console 0 error；**真实 UI 表单登录成功**（表单提交→dashboard）；抓出并修复第 5 处分页形状断链：DeviceWizard 站点下拉读 r.list 恒空致「无数据」（72e0fba）；vpp 三页/evcs-revenue 已核为兼容或后端返回 list 键，无同类隐患 |
+| 10-30 12:32 | 时间基准修正 | 已记录 | 用户澄清按北京时间：截止 10-31 09:00，当前 10-30 12:32，剩余约 20.5h；此前"剩2.5h"系误读 agent 通知的 UTC 时间戳。剩余时间继续执行：异构复审处置 → 遗留 P1 项实施（遥测API-Key/OpLog异步化）→ 演示用户隔离 E2E → 终版报告 |
+| 10-30 12:55 | OpLog 异步化 | **已完成** | 落库移出响应路径（单线程池保序、队列满丢弃）；58单测+9IT全绿；登录复测因本机 CPU 被第三方进程占满数字不可信，如实记录（5e874c9） |
+| 10-30 13:10 | **P0 越权发现+修复** | **已验证** | demo_ops 隔离 E2E 时抓到：devicesByCategory 缺可见集合过滤 → chargers/evcs-revenue/功率曲线等无参聚合端点向普通用户泄漏全部站点设备（admin 与 demo_ops 桩列表完全相同实锤）。修复：Mapper 层叠加 visible IN 过滤；新增回归 IT（dashboardChargersFilterToVisibleSites）；10 IT 全绿 + 实环境复验 demo_ops 只见本站 1 桩（f12acdb） |
+| 10-30 13:10 | 隔离验证面 | **已闭环** | API级：站点列表只见200 ✅ / 越权siteId 403 ✅ / 聚合端点设备级过滤 ✅（修复后）；此前 evcs-storage 有守卫、list 过滤正确，唯 devicesByCategory 是漏点 |
 | 10-30 夜 | G5定时任务 | 待波次B | 等 G4 合流后派（同触 billing 模块，避免同文件双写） |
 | 10-30 夜 | G8/G9/G10 | 排队 | 依次前端质量→E2E/性能→对齐矩阵与总结 |
 
