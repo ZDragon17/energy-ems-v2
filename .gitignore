@@ -12,3 +12,4 @@ mobile/unpackage/
 backend/.embedded-postgres/
 # local dev postgres (G1)
 .local-pg/
+frontend/.playwright-cli/

@@ -23,7 +23,7 @@ const routes: RouteRecordRaw[] = [
         path: 'dashboard',
         name: 'Dashboard',
         component: () => import('@/views/dashboard/Index.vue'),
-        meta: { title: '首页概览', icon: 'Odometer' }
+        meta: { title: '首页概览', icon: 'Odometer', keepAlive: true }
       },
       {
         path: 'strategy/energy-storage',
@@ -35,67 +35,73 @@ const routes: RouteRecordRaw[] = [
         path: 'energy/analysis',
         name: 'EnergyAnalysis',
         component: () => import('@/views/energy/Analysis.vue'),
-        meta: { title: '能耗分析', icon: 'TrendCharts' }
+        meta: { title: '能耗分析', icon: 'TrendCharts', keepAlive: true }
       },
       {
         path: 'revenue/report',
         name: 'RevenueReport',
         component: () => import('@/views/revenue/Report.vue'),
-        meta: { title: '收益报表', icon: 'Money' }
+        meta: { title: '收益报表', icon: 'Money', keepAlive: true }
       },
       {
         path: 'alert/center',
         name: 'AlertCenter',
         component: () => import('@/views/alert/Center.vue'),
-        meta: { title: '告警中心', icon: 'Bell' }
+        meta: { title: '告警中心', icon: 'Bell', keepAlive: true }
       },
       {
         path: 'admin/sites',
         name: 'AdminSites',
         component: () => import('@/views/admin/Sites.vue'),
-        meta: { title: '站点管理', icon: 'OfficeBuilding', roles: ['admin'] }
+        meta: { title: '站点管理', icon: 'OfficeBuilding', roles: ['admin'], keepAlive: true }
       },
       {
         path: 'admin/devices',
         name: 'AdminDevices',
         component: () => import('@/views/admin/Devices.vue'),
-        meta: { title: '设备管理', icon: 'Monitor', roles: ['admin'] }
+        meta: { title: '设备管理', icon: 'Monitor', roles: ['admin'], keepAlive: true }
       },
       {
         path: 'admin/users',
         name: 'AdminUsers',
         component: () => import('@/views/admin/Users.vue'),
-        meta: { title: '用户管理', icon: 'User', roles: ['admin'] }
+        meta: { title: '用户管理', icon: 'User', roles: ['admin'], keepAlive: true }
       },
       {
         path: 'admin/operation-logs',
         name: 'AdminOperationLogs',
         component: () => import('@/views/admin/OperationLogs.vue'),
-        meta: { title: '操作日志', icon: 'Document', roles: ['admin'] }
+        meta: { title: '操作日志', icon: 'Document', roles: ['admin'], keepAlive: true }
+      },
+      {
+        path: 'admin/products',
+        name: 'AdminProducts',
+        component: () => import('@/views/admin/Products.vue'),
+        meta: { title: '产品物模型', icon: 'Cpu', roles: ['admin'], keepAlive: true }
       },
       {
         path: 'evcs/dashboard',
         name: 'EvcsDashboard',
         component: () => import('@/views/evcs/EvcsDashboard.vue'),
-        meta: { title: '光储充概览', icon: 'Odometer' }
+        meta: { title: '光储充概览', icon: 'Odometer', keepAlive: true }
       },
       {
         path: 'evcs/chargers',
         name: 'ChargerMonitor',
         component: () => import('@/views/evcs/ChargerMonitor.vue'),
-        meta: { title: '充电桩监控', icon: 'Odometer' }
+        meta: { title: '充电桩监控', icon: 'Odometer', keepAlive: true }
       },
       {
         path: 'evcs/storage',
         name: 'StorageMgmt',
         component: () => import('@/views/evcs/StorageMgmt.vue'),
-        meta: { title: '储能管理', icon: 'Battery' }
+        meta: { title: '储能管理', icon: 'Battery', keepAlive: true }
       },
       {
         path: 'evcs/revenue',
         name: 'EvcsRevenue',
         component: () => import('@/views/evcs/EvcsRevenue.vue'),
-        meta: { title: '光储充营收', icon: 'Money' }
+        meta: { title: '光储充营收', icon: 'Money', keepAlive: true }
       },
       {
         path: 'wizard/device',
@@ -107,19 +113,19 @@ const routes: RouteRecordRaw[] = [
         path: 'vpp/signing',
         name: 'VppSigning',
         component: () => import('@/views/vpp/Signing.vue'),
-        meta: { title: '签约管理', icon: 'Document' }
+        meta: { title: '签约管理', icon: 'Document', keepAlive: true }
       },
       {
         path: 'vpp/dispatch',
         name: 'VppDispatch',
         component: () => import('@/views/vpp/Dispatch.vue'),
-        meta: { title: '调度记录', icon: 'VideoPlay' }
+        meta: { title: '调度记录', icon: 'VideoPlay', keepAlive: true }
       },
       {
         path: 'vpp/settlement',
         name: 'VppSettlement',
         component: () => import('@/views/vpp/Settlement.vue'),
-        meta: { title: '收益结算', icon: 'Money' }
+        meta: { title: '收益结算', icon: 'Money', keepAlive: true }
       }
     ]
   }

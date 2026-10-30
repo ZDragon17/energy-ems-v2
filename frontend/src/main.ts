@@ -1,14 +1,13 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import ElementPlus from 'element-plus'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import enUs from 'element-plus/es/locale/lang/en'
+// 全量 CSS 保留作样式兜底（手动 import 的 ElMessage 等 API 组件样式不受 unplugin 管理）；
+// 组件 JS 经 unplugin-vue-components 按需注入（见 vite.config.ts），语言联动见 App.vue
 import 'element-plus/dist/index.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
 import router from './router'
 import './styles/index.css'
-import { t, locale } from './locales'
+import { t } from './locales'
 
 const app = createApp(App)
 
@@ -18,7 +17,5 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
 
 app.use(createPinia())
 app.use(router)
-// i18n 基座：Element Plus 组件语言随全局 locale 联动
-app.use(ElementPlus, { locale: locale.value === 'en' ? enUs : zhCn })
 app.config.globalProperties.$t = t
 app.mount('#app')

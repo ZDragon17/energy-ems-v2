@@ -4,10 +4,11 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
-import * as echarts from 'echarts'
+import type { EChartsOption } from 'echarts'
+import echarts from '@/utils/echarts'
 
 const props = defineProps({
-  option: { type: Object as PropType<echarts.EChartsOption>, required: true },
+  option: { type: Object as PropType<EChartsOption>, required: true },
   height: { type: String, default: '320px' }
 })
 

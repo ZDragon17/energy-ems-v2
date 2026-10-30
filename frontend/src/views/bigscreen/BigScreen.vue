@@ -62,7 +62,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { getOverview, getPowerCurve, getEnergyComposition } from '@/api/revenue'
 import { getPublicWhiteLabel } from '@/api/site'
 import request from '@/api/request'

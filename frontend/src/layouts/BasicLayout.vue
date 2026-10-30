@@ -56,7 +56,14 @@
         </div>
       </el-header>
       <el-main class="main">
-        <router-view />
+        <!-- 列表/仪表页路由 meta.keepAlive 缓存组件状态：切走再切回不重新请求；
+             向导等未标记页面走普通渲染，避免表单半途状态残留 -->
+        <router-view v-slot="{ Component, route }">
+          <keep-alive>
+            <component :is="Component" v-if="route.meta.keepAlive" :key="route.name" />
+          </keep-alive>
+          <component :is="Component" v-if="!route.meta.keepAlive" :key="route.name" />
+        </router-view>
       </el-main>
       <footer v-if="appStore.copyright" class="footer">{{ appStore.copyright }}</footer>
     </el-container>

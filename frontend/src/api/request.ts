@@ -7,6 +7,17 @@ import { ElMessage } from 'element-plus'
 
 const TOKEN_KEY = 'ems_token'
 
+/** 错误提示节流：列表页多请求同时失败时只弹一条（2s 窗口） */
+let lastErrToastAt = 0
+function toastError(message: string) {
+  const now = Date.now()
+  if (now - lastErrToastAt < 2000) {
+    return
+  }
+  lastErrToastAt = now
+  ElMessage.error(message)
+}
+
 // 响应拦截器已拆 { code, message, data } 信封，调用方拿到的是 payload 本身；
 // 分页接口后端返回 records/list 两种字段风格（兼容 MyBatis-Plus IPage 与自定义分页）
 export interface PageResult<T> {
@@ -54,7 +65,8 @@ service.interceptors.response.use(
         ElMessage.error(data.message || '无权限')
         return Promise.reject(new Error(data.message || '无权限'))
       }
-      // 开发阶段先静默错误，不弹提示，避免一堆内部错误
+      // 其余业务错误：统一提示（页面可自行 catch 做额外处理）
+      toastError(data.message || '请求失败')
       console.error('API Error:', data.message)
       return Promise.reject(new Error(data.message || 'Error'))
     }
@@ -75,7 +87,8 @@ service.interceptors.response.use(
       ElMessage.error('无权限')
       return Promise.reject(error)
     }
-    // 开发阶段静默404和500错误，不弹提示
+    // HTTP 4xx/5xx：统一提示（401/403 已在上面分支处理）
+    toastError(`请求失败(${status ?? 'network'})`)
     console.error('Request Error:', status, error.message)
     return Promise.reject(error)
   }
