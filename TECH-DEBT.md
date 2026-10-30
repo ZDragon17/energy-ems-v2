@@ -34,6 +34,8 @@
 | RLS 会话变量未按请求注入（应用层过滤已闭环，RLS 是兜底层） | 单体+池化连接下按请求 SET 有性能成本，应用层三验证面已闭环 | 多应用实例/独立查询服务接入库时启用 AOP 事务级 set_config |
 | BillScheduleService 仍走 @Scheduled 未切 BillingJobService | 切换影响生产账单生成时序，需与账期锁联调 | 首次生产补算需求或拆库时 |
 | 前端 19 页文案未全量迁 i18n | 一次性迁移 diff 巨大且无业务收益，随功能迭代逐页迁 | 新页面直接用 t()；老页面触碰时迁 |
+| 前端图标全量注册（vendor chunk ~300KB 的一部分） | 模板按需改显式 import 牵涉全部 19 页 | vendor 体积成为关注指标时 |
+| 物模型编辑器为 JSON textarea + 行编辑表格 | 结构化 Schema Form 属增值 UI，接口链路已闭环 | 真实厂商批量录入物模型时 |
 | ML/RL 策略仅预留 strategy_type 字段 | PLAN 风险表：冷启动数据不足 | 遥测数据积累 ≥3 个月 |
 | Seata/分布式事务未引入 | 单库 @Transactional 即全局事务 | 拆库拆服务时 |
 

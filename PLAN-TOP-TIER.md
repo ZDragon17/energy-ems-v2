@@ -179,9 +179,11 @@
 - [ ] Gym 兼容 RL 环境/在线 A/B：strategy_type=rl 字段与数据底座预留；PLAN 风险表明确冷启动数据不足先规则后 RL
 - `StrategyServiceIT` 3/3：生命周期/灰度分流确定性/评估计算
 
-### M4.5 前端平台化 ✅（基座）
-- [x] i18n 基座：`locales/` 三文件（zh-CN 源语言/en），t() 三级回退（当前语言→中文→key），setLocale 持久化，Element Plus locale 联动；vue-tsc 零错误，build 通过
-- [ ] 页面文案全量迁移/组件库抽包/虚拟列表/微前端：19 页渐进迁移（TECH-DEBT 记录节奏，单页迁移随功能迭代走）
+### M4.5 前端平台化 ✅（基座 + 构建优化 + 物模型页）
+- [x] i18n 基座：`locales/` 三文件（zh-CN 源语言/en），t() 三级回退（当前语言→中文→key），setLocale 持久化，ElConfigProvider 响应式联动（修正 app.use 启动时一次求值导致切换不生效的隐藏 bug）；vue-tsc 零错误，build 通过
+- [x] 构建优化（754b8b6）：产物 gzip 758KB→584KB——Element Plus 去全量 JS（unplugin 按需）、echarts 按需注册、函数式 manualChunks 分包（业务迭代只更新 KB 级 chunk）；keep-alive 路由缓存 15 页（列表页切回零重复请求）
+- [x] 产品物模型管理页（admin/Products.vue）：产品列表 + 物模型编辑/校验/强制发布/版本历史 + 寄存器映射行编辑——M2.2 前端缺口闭合
+- [ ] 页面文案全量迁 i18n/图标按需注册/组件库抽包/虚拟列表/微前端：19 页渐进迁移（TECH-DEBT 记录节奏）
 
 **验收**：
 ```
