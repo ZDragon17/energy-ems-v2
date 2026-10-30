@@ -1,6 +1,7 @@
 package com.energy.common.config;
 
 import cn.dev33.satoken.interceptor.SaInterceptor;
+import cn.dev33.satoken.stp.StpUtil;
 import com.energy.common.context.TenantContextHolder;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -26,11 +27,16 @@ public class SaTokenConfigure implements WebMvcConfigurer {
     /**
      * 注册拦截器：先登录校验（SaInterceptor），再恢复租户上下文（TenantContextInterceptor）。
      *
+     * <p>安全要点：Sa-Token 1.39 的 {@code new SaInterceptor()} 默认 isAnnotation=true，
+     * 只拦截带 @SaCheck* 注解的方法——无注解端点全部匿名放行（实测 /api/devices
+     * 匿名可读列表、/api/devices/telemetry 匿名可写遥测）。此处显式传 auth 函数
+     * 强制对 /api/** 全量 checkLogin，白名单走 excludePathPatterns。</p>
+     *
      * @param registry 拦截器注册器
      */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new SaInterceptor())
+        registry.addInterceptor(new SaInterceptor(handler -> StpUtil.checkLogin()))
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(ANON);
         // 顺序在 SaInterceptor 之后：能进到这里的一定已登录，恢复上下文不会遇到未登录态
