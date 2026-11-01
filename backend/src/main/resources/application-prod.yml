@@ -29,6 +29,11 @@ management:
         # 只保留健康检查，metrics/prometheus 需内网监控侧单独放行
         include: health
 
+# 遥测模拟器生产显式关闭（dev 数据源，伪造遥测会毒化计费输入）
+energy:
+  simulator:
+    enabled: false
+
 logging:
   level:
     com.energy: info

@@ -30,6 +30,17 @@ import org.springframework.messaging.MessageHandler;
  * </ul>
  *
  * <p>连接参数全部走配置中心，默认值保证本地无 EMQX 时可启动（自动重连）。</p>
+ *
+ * <p><b>设备鉴权边界（如实说明）</b>：本应用对 EMQX 是唯一订阅端——所有设备上行
+ * 都经 broker 转发到这一条管理连接，入站消息只携带 topic 与 payload，
+ * 拿不到发布该消息的设备连接身份（username/clientId 属于 broker 侧连接状态），
+ * 因此应用层<b>无法</b>校验「topic 的 SN 与连接身份的绑定关系」，也不在此伪造校验。
+ * 设备级鉴权由 broker 承担：设备以 device_api_key（DeviceApiKeyService 签发，
+ * ak_ 前缀明文、库存哈希）作为凭据连接，EMQX HTTP 认证回调（/api/device-auth/verify）
+ * 校验身份，broker ACL 限制每客户端只能发布 energy/{自己的sn}/telemetry。
+ * HTTP 直连上报链路则在 TelemetryService.report(req, plainKey) 处校验 API-Key。
+ * 若未在 EMQX 配置 ACL，越权设备可伪造他机 SN 的遥测——该风险须在 broker 侧收口
+ * （应用层不可达，TECH-DEBT 需留 MQTT 设备鉴权条目跟进）。</p>
  */
 @Slf4j
 @Configuration
