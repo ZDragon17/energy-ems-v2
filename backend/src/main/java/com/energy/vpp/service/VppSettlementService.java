@@ -49,8 +49,19 @@ public class VppSettlementService {
         }
         // 结算金额按签约生成：站点必须在可见范围内（防跨站发起结算）
         com.energy.common.context.TenantContext.assertSiteVisible(signing.getSiteId());
+        // 已解约（terminated）签约不再产生补偿结算
+        if (!"signed".equals(signing.getStatus())) {
+            throw new BusinessException("签约状态不可结算: " + signing.getStatus());
+        }
         if (period == null || period.isBlank()) {
             period = YearMonth.now().toString();
+        } else {
+            // 期间格式前置校验（yyyy-MM），避免非法字符串落库成脏结算记录
+            try {
+                YearMonth.parse(period);
+            } catch (Exception e) {
+                throw new BusinessException("结算期间格式应为 yyyy-MM: " + period);
+            }
         }
 
         // 幂等：同签约同周期已有结算记录直接拒绝（DB 侧 V13 唯一索引兜底并发）
@@ -99,7 +110,8 @@ public class VppSettlementService {
     }
 
     /**
-     * 按签约查询结算记录。
+     * 按签约查询结算记录；signingId 为空时按当前用户可见站点过滤
+     * （站点集合经签约表映射到签约 ID，空集合 fail-closed 返回空）。
      *
      * @param signingId 签约ID
      * @return 记录列表
@@ -108,6 +120,20 @@ public class VppSettlementService {
         LambdaQueryWrapper<VppSettlement> q = new LambdaQueryWrapper<>();
         if (signingId != null) {
             q.eq(VppSettlement::getSigningId, signingId);
+        } else {
+            java.util.Set<Long> visible = com.energy.common.context.TenantContext.getVisibleSiteIds();
+            if (visible != null) {
+                if (visible.isEmpty()) {
+                    return List.of();
+                }
+                List<Long> signingIds = vppSigningMapper.selectList(
+                                new LambdaQueryWrapper<VppSigning>().in(VppSigning::getSiteId, visible))
+                        .stream().map(VppSigning::getId).toList();
+                if (signingIds.isEmpty()) {
+                    return List.of();
+                }
+                q.in(VppSettlement::getSigningId, signingIds);
+            }
         }
         q.orderByDesc(VppSettlement::getId);
         return vppSettlementMapper.selectList(q);

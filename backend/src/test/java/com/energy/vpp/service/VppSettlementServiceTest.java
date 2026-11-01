@@ -50,6 +50,7 @@ class VppSettlementServiceTest {
         VppSigning signing = new VppSigning();
         signing.setId(1L);
         signing.setAdjustableKw(new BigDecimal("500"));
+        signing.setStatus("signed");
         when(vppSigningMapper.selectById(1L)).thenReturn(signing);
 
         VppDispatch d1 = new VppDispatch();
@@ -71,5 +72,25 @@ class VppSettlementServiceTest {
         ArgumentCaptor<VppSettlement> captor = ArgumentCaptor.forClass(VppSettlement.class);
         verify(vppSettlementMapper).insert(captor.capture());
         assertEquals(0, new BigDecimal("7720.00").compareTo(captor.getValue().getTotal()));
+    }
+
+    @Test
+    @DisplayName("已解约签约拒绝结算 / 非法期间格式拒绝结算")
+    void should_reject_when_terminatedOrBadPeriod() {
+        VppSigning terminated = new VppSigning();
+        terminated.setId(2L);
+        terminated.setStatus("terminated");
+        when(vppSigningMapper.selectById(2L)).thenReturn(terminated);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.energy.common.exception.BusinessException.class,
+                () -> vppSettlementService.settle(2L, "2026-10"));
+
+        VppSigning signed = new VppSigning();
+        signed.setId(3L);
+        signed.setStatus("signed");
+        when(vppSigningMapper.selectById(3L)).thenReturn(signed);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.energy.common.exception.BusinessException.class,
+                () -> vppSettlementService.settle(3L, "2026/10"));
     }
 }

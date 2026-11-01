@@ -82,26 +82,41 @@ public class VppSigningService {
     /**
      * 列表查询。
      *
-     * @param siteId 站点ID
+     * <p>站点可见性（与 dispatch/settlement list 同款 fail-closed）：
+     * 显式 siteId 须可见（否则 403）；不传 siteId 时按可见站点集合过滤，
+     * 空集合（已设置但未绑定站点）返回空而非全量。</p>
+     *
+     * @param siteId 站点ID，可空
      * @return 签约列表
      */
     public List<VppSigning> list(Long siteId) {
         LambdaQueryWrapper<VppSigning> q = new LambdaQueryWrapper<>();
         if (siteId != null) {
+            TenantContext.assertSiteVisible(siteId);
             q.eq(VppSigning::getSiteId, siteId);
+        } else {
+            java.util.Set<Long> visible = TenantContext.getVisibleSiteIds();
+            if (visible != null) {
+                if (visible.isEmpty()) {
+                    return List.of();
+                }
+                q.in(VppSigning::getSiteId, visible);
+            }
         }
         q.orderByDesc(VppSigning::getId);
         return vppSigningMapper.selectList(q);
     }
 
     /**
-     * 按ID查询。
+     * 按ID查询（站点必须在可见范围内）。
      *
      * @param id 签约ID
      * @return 签约
      */
     public VppSigning get(Long id) {
-        return mustGet(id);
+        VppSigning s = mustGet(id);
+        TenantContext.assertSiteVisible(s.getSiteId());
+        return s;
     }
 
     private VppSigning mustGet(Long id) {

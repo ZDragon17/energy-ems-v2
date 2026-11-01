@@ -3,6 +3,7 @@ package com.energy.ai.strategy;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.ai.strategy.mapper.DispatchStrategyMapper;
 import com.energy.ai.strategy.mapper.StrategyEvaluationMapper;
+import com.energy.ai.strategy.mapper.StrategyModeMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.device.entity.DeviceInstance;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,35 +39,31 @@ public class StrategyService {
 
     private final DispatchStrategyMapper strategyMapper;
     private final StrategyEvaluationMapper evaluationMapper;
+    private final StrategyModeMapper strategyModeMapper;
     private final DeviceInstanceService deviceInstanceService;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     private static final Set<String> VALID_STATUS = Set.of("draft", "canary", "active", "retired");
-
-    /** 策略面板四运行模式（前端 StrategyMode 枚举对齐）；mode 走白名单校验后才可拼入 paramsJson */
-    private static final Map<String, String> MODE_NAMES = Map.of(
-            "STANDARD_ARBITRAGE", "标准套利",
-            "DEMAND_PROTECTION", "需量保护",
-            "BACKUP_POWER", "备用电源",
-            "CHARGE_FIRST", "充电优先");
 
     /**
      * 策略下发：对站点级运行模式的一次性全量发布。
      *
-     * <p>前端面板四模式落 dispatch_strategy（paramsJson 记 mode/deviceId），
+     * <p>前端面板模式落 dispatch_strategy（paramsJson 记 mode/deviceId），
      * 走完整生命周期 draft → canary(99%) → active——下发即全量发布，
-     * 同站旧 active 自动 retired；设备/站点可见性校验前置。</p>
+     * 同站旧 active 自动 retired；设备/站点可见性校验前置。
+     * mode 白名单来自 strategy_mode 字典表（V14），未知/停用模式拒绝。</p>
      *
      * @param deviceId 目标设备（取其站点）
-     * @param mode     面板运行模式（MODE_NAMES 白名单）
+     * @param mode     模式编码（strategy_mode.code）
      * @return 全量发布后的策略版本
      */
     @Transactional
     public DispatchStrategy dispatch(Long deviceId, String mode) {
-        String name = MODE_NAMES.get(mode);
-        if (name == null) {
-            throw new BusinessException("未知策略模式: " + mode);
-        }
+        String name = resolveMode(mode).getName();
         DeviceInstance device = deviceInstanceService.getById(deviceId);
+        if (device == null) {
+            throw new BusinessException(404, "设备不存在: " + deviceId);
+        }
         TenantContext.assertSiteVisible(device.getSiteId());
         // canary 上限 99，下发即全量故经 99% 过渡一步到位（同事务内完成，不落中间态）
         DispatchStrategy draft = create(device.getSiteId(), name, "rule",
@@ -91,7 +89,7 @@ public class StrategyService {
                 .stream().mapToInt(DispatchStrategy::getVersionNo).max().orElse(0) + 1;
         DispatchStrategy s = new DispatchStrategy();
         s.setSiteId(siteId);
-        s.setTenantId(1L);
+        s.setTenantId(currentTenantId());
         s.setName(name);
         s.setVersionNo(nextVersion);
         s.setStrategyType(type == null ? "rule" : type);
@@ -221,6 +219,80 @@ public class StrategyService {
         return Math.floorMod(sn.hashCode(), 100) < canaryPct;
     }
 
+    /**
+     * 模式字典校验：查 strategy_mode 表（code 唯一、enabled=1）。
+     *
+     * @param mode 模式编码
+     * @return 字典行
+     * @throws BusinessException 未知或已停用的模式
+     */
+    public StrategyMode resolveMode(String mode) {
+        StrategyMode m = strategyModeMapper.selectOne(new LambdaQueryWrapper<StrategyMode>()
+                .eq(StrategyMode::getCode, mode)
+                .eq(StrategyMode::getEnabled, 1));
+        if (m == null) {
+            throw new BusinessException("未知或已停用的策略模式: " + mode);
+        }
+        return m;
+    }
+
+    /**
+     * 设备当前生效策略（策略面板回显用）。
+     *
+     * @param deviceId 设备ID（定位站点）
+     * @return {mode, modeName, versionNo, status, canaryPct, updateTime}；站点无 active 返回 null
+     */
+    public Map<String, Object> currentForDevice(Long deviceId) {
+        DeviceInstance device = deviceInstanceService.getById(deviceId);
+        if (device == null) {
+            throw new BusinessException(404, "设备不存在: " + deviceId);
+        }
+        TenantContext.assertSiteVisible(device.getSiteId());
+        DispatchStrategy active = findActive(device.getSiteId());
+        if (active == null) {
+            return null;
+        }
+        // mode 记录在 params_json（dispatch 写入），坏 JSON 已在 readParams 兜底
+        String mode = null;
+        for (Map.Entry<String, Object> e : readParams(active.getParamsJson()).entrySet()) {
+            if ("mode".equals(e.getKey())) {
+                mode = String.valueOf(e.getValue());
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("mode", mode);
+        result.put("modeName", mode == null ? null : modeNameOf(mode));
+        result.put("versionNo", active.getVersionNo());
+        result.put("status", active.getStatus());
+        result.put("canaryPct", active.getCanaryPct());
+        result.put("updateTime", active.getUpdateTime());
+        return result;
+    }
+
+    /** 模式中文名（字典命中取名，字典缺失退回 code 本身，不因字典脏数据 500） */
+    private String modeNameOf(String code) {
+        StrategyMode m = strategyModeMapper.selectOne(new LambdaQueryWrapper<StrategyMode>()
+                .eq(StrategyMode::getCode, code));
+        return m == null ? code : m.getName();
+    }
+
+    /**
+     * params_json → Map；坏 JSON 返回空 Map（回显/执行引擎不因脏参数中断）。
+     */
+    public Map<String, Object> readParams(String paramsJson) {
+        if (paramsJson == null || paramsJson.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(paramsJson,
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {
+                    });
+        } catch (Exception e) {
+            log.warn("params_json 解析失败, 按空参数处理: {}", e.getMessage());
+            return Map.of();
+        }
+    }
+
     private DispatchStrategy mustGet(Long id) {
         DispatchStrategy s = strategyMapper.selectById(id);
         if (s == null) {
@@ -236,5 +308,11 @@ public class StrategyService {
     /** 校验状态字面量（导入/外部调用防御） */
     public static boolean isValidStatus(String status) {
         return VALID_STATUS.contains(status);
+    }
+
+    /** 当前租户（未登录/系统调度上下文兜底默认租户，与 ManualMeterService 等同口径） */
+    private static Long currentTenantId() {
+        Long t = TenantContext.getTenantId();
+        return t == null ? 1L : t;
     }
 }

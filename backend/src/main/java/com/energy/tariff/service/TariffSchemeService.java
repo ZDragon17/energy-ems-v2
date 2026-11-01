@@ -2,18 +2,26 @@ package com.energy.tariff.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.exception.BusinessException;
+import com.energy.tariff.dto.TariffDemandRequest;
 import com.energy.tariff.dto.TariffSchemeRequest;
+import com.energy.tariff.dto.TariffStepRequest;
 import com.energy.tariff.dto.TouPeriodRequest;
+import com.energy.tariff.entity.TariffDemand;
 import com.energy.tariff.entity.TariffScheme;
+import com.energy.tariff.entity.TariffStep;
 import com.energy.tariff.entity.TariffTouPeriod;
+import com.energy.tariff.mapper.TariffDemandMapper;
 import com.energy.tariff.mapper.TariffSchemeMapper;
+import com.energy.tariff.mapper.TariffStepMapper;
 import com.energy.tariff.mapper.TariffTouPeriodMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 费率方案 CRUD 业务服务。
@@ -24,6 +32,8 @@ public class TariffSchemeService {
 
     private final TariffSchemeMapper schemeMapper;
     private final TariffTouPeriodMapper periodMapper;
+    private final TariffStepMapper stepMapper;
+    private final TariffDemandMapper demandMapper;
     private final TariffQueryService tariffQueryService;
 
     /**
@@ -134,6 +144,175 @@ public class TariffSchemeService {
         periodMapper.delete(new LambdaQueryWrapper<TariffTouPeriod>()
                 .eq(TariffTouPeriod::getSchemeId, schemeId)
                 .eq(TariffTouPeriod::getId, periodId));
+    }
+
+    // ==================== 阶梯档（tariff_step，配置 CRUD 非计费口径变更） ====================
+
+    /**
+     * 列出方案下阶梯档（按档位序号升序）。
+     *
+     * @param schemeId 方案ID
+     * @return 阶梯档列表
+     */
+    public List<TariffStep> listSteps(Long schemeId) {
+        getById(schemeId);
+        return stepMapper.selectList(new LambdaQueryWrapper<TariffStep>()
+                .eq(TariffStep::getSchemeId, schemeId)
+                .orderByAsc(TariffStep::getStepIndex));
+    }
+
+    /**
+     * 新增阶梯档（校验价格非负、lower < upper）。
+     *
+     * @param schemeId 方案ID
+     * @param req      阶梯档请求
+     * @return 落库实体
+     */
+    public TariffStep addStep(Long schemeId, TariffStepRequest req) {
+        getById(schemeId);
+        TariffStep s = new TariffStep();
+        BeanUtils.copyProperties(req, s);
+        validateStep(s);
+        s.setSchemeId(schemeId);
+        stepMapper.insert(s);
+        return s;
+    }
+
+    /**
+     * 更新阶梯档。
+     *
+     * @param schemeId 方案ID
+     * @param stepId   阶梯档ID
+     * @param req      阶梯档请求
+     * @return 更新后实体
+     */
+    public TariffStep updateStep(Long schemeId, Long stepId, TariffStepRequest req) {
+        mustStep(schemeId, stepId);
+        TariffStep s = new TariffStep();
+        BeanUtils.copyProperties(req, s);
+        validateStep(s);
+        s.setId(stepId);
+        s.setSchemeId(schemeId);
+        stepMapper.updateById(s);
+        return s;
+    }
+
+    /**
+     * 删除阶梯档。
+     *
+     * @param schemeId 方案ID
+     * @param stepId   阶梯档ID
+     */
+    public void deleteStep(Long schemeId, Long stepId) {
+        mustStep(schemeId, stepId);
+        stepMapper.deleteById(stepId);
+    }
+
+    // ==================== 需量电价（tariff_demand，配置 CRUD 非计费口径变更） ====================
+
+    /**
+     * 列出方案下需量电价。
+     *
+     * @param schemeId 方案ID
+     * @return 需量电价列表
+     */
+    public List<TariffDemand> listDemands(Long schemeId) {
+        getById(schemeId);
+        return demandMapper.selectList(new LambdaQueryWrapper<TariffDemand>()
+                .eq(TariffDemand::getSchemeId, schemeId));
+    }
+
+    /**
+     * 新增需量电价（校验价格非负、demandType 白名单）。
+     *
+     * @param schemeId 方案ID
+     * @param req      需量请求
+     * @return 落库实体
+     */
+    public TariffDemand addDemand(Long schemeId, TariffDemandRequest req) {
+        getById(schemeId);
+        validateDemand(req);
+        TariffDemand d = new TariffDemand();
+        d.setSchemeId(schemeId);
+        d.setPricePerKw(req.getPricePerKw());
+        d.setDemandType(req.getDemandType());
+        demandMapper.insert(d);
+        return d;
+    }
+
+    /**
+     * 更新需量电价。
+     *
+     * @param schemeId 方案ID
+     * @param demandId 需量ID
+     * @param req      需量请求
+     * @return 更新后实体
+     */
+    public TariffDemand updateDemand(Long schemeId, Long demandId, TariffDemandRequest req) {
+        mustDemand(schemeId, demandId);
+        validateDemand(req);
+        TariffDemand d = new TariffDemand();
+        d.setId(demandId);
+        d.setSchemeId(schemeId);
+        d.setPricePerKw(req.getPricePerKw());
+        d.setDemandType(req.getDemandType());
+        demandMapper.updateById(d);
+        return d;
+    }
+
+    /**
+     * 删除需量电价。
+     *
+     * @param schemeId 方案ID
+     * @param demandId 需量ID
+     */
+    public void deleteDemand(Long schemeId, Long demandId) {
+        mustDemand(schemeId, demandId);
+        demandMapper.deleteById(demandId);
+    }
+
+    /** 阶梯档校验：价格非负；上限给定时 lower < upper */
+    private void validateStep(TariffStep step) {
+        if (step.getPrice() == null || step.getPrice().signum() < 0) {
+            throw new BusinessException("阶梯单价不能为负");
+        }
+        if (step.getLowerKwh() == null || step.getLowerKwh().signum() < 0) {
+            throw new BusinessException("阶梯下限电量不能为负");
+        }
+        // 上限字段经 BeanWrapper 读取，避免拼写属性名（字段名以实体为准）
+        Object upper = new org.springframework.beans.BeanWrapperImpl(step)
+                .getPropertyValue("upperKwh");
+        if (upper instanceof BigDecimal u && u.compareTo(step.getLowerKwh()) <= 0) {
+            throw new BusinessException("阶梯上限电量必须大于下限电量");
+        }
+    }
+
+    /** 需量校验：价格非负；demandType 限 max/forecast */
+    private void validateDemand(TariffDemandRequest req) {
+        if (req.getPricePerKw().signum() < 0) {
+            throw new BusinessException("需量单价不能为负");
+        }
+        if (!Set.of("max", "forecast").contains(req.getDemandType())) {
+            throw new BusinessException("demandType 仅支持 max / forecast");
+        }
+    }
+
+    private TariffStep mustStep(Long schemeId, Long stepId) {
+        getById(schemeId);
+        TariffStep s = stepMapper.selectById(stepId);
+        if (s == null || !schemeId.equals(s.getSchemeId())) {
+            throw new BusinessException(404, "阶梯档不存在: " + stepId);
+        }
+        return s;
+    }
+
+    private TariffDemand mustDemand(Long schemeId, Long demandId) {
+        getById(schemeId);
+        TariffDemand d = demandMapper.selectById(demandId);
+        if (d == null || !schemeId.equals(d.getSchemeId())) {
+            throw new BusinessException(404, "需量电价不存在: " + demandId);
+        }
+        return d;
     }
 
     /**

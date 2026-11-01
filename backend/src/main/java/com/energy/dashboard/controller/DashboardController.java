@@ -61,6 +61,9 @@ public class DashboardController {
     /**
      * 充电站总览（今日营收/充电量/桩利用率/储能 SOC/充电功率曲线/收入构成）。
      *
+     * <p>storageSoc 在储能设备离线/读数过旧时为 null 并带 storageSocStale=true；
+     * chargerUtilPct = 有充电功率的桩小时 / (桩数 × 24)。</p>
+     *
      * @return 总览数据
      */
     @GetMapping("/evcs-overview")
@@ -71,8 +74,11 @@ public class DashboardController {
     /**
      * 充电营收（明细行 + 图表序列）。
      *
+     * <p>dayValues 为最近数据日逐时充电功率（单位 kW，见 dayUnit），非金额；
+     * dataDate/stale 标记数据窗口是否回退到历史水位。</p>
+     *
      * @param mode day=近 7 天；month=当月
-     * @return {list, dayLabels, dayValues, monthLabels, monthValues}
+     * @return {list, dayLabels, dayValues, dayUnit, dayDesc, monthLabels, monthValues, dataDate, stale}
      */
     @GetMapping("/evcs-revenue")
     public Result<Map<String, Object>> evcsRevenue(@RequestParam(defaultValue = "day") String mode) {
@@ -91,9 +97,10 @@ public class DashboardController {
     }
 
     /**
-     * 充电桩列表（含最新充电功率，桩监控页）。
+     * 充电桩列表（含最新充电功率与状态，桩监控页）。
      *
-     * @return [{id, code, status, powerKw, soc}]
+     * @return [{id, name, status, powerKw}]；status=charging/idle/offline，
+     *         设备离线或读数过旧时 status=offline 且 powerKw=null
      */
     @GetMapping("/chargers")
     public Result<List<Map<String, Object>>> chargers() {

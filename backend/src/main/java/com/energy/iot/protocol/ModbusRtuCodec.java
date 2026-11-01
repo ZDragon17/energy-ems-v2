@@ -20,6 +20,13 @@ import java.util.Map;
  * 不做任何业务处理）；多寄存器响应帧拆多帧遥测；SN 由 DeviceContext 提供，
  * 不再伪造空 sn。寄存器映射（M2.2）：有产品物模型寄存器映射（thing_register_map）
  * 时按映射取指标名与缩放，无映射回落内置占位表（老设备零影响）。</p>
+ *
+ * <p><b>帧字布局约定</b>：一帧响应内的寄存器字按映射顺序、按各指标值尺寸
+ * <b>紧凑排列</b>——32 位指标连续消费 2 个字，16 位指标消费 1 个字，字与字之间
+ * 不留填充。映射表仍按「每指标占 2 寄存器」编址（指标 n 的地址 = 起点 + n×2），
+ * 16 位指标的第 2 个寄存器视为不传输的填充位。<b>若设备在帧内为 16 位指标
+ * 也回传填充字，本解码会错位</b>，属已知约定：接入此类设备须在映射表按
+ * 紧凑布局重新编址，或拆分成单指标帧。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -79,18 +86,52 @@ public class ModbusRtuCodec implements ProtocolCodec {
         Map<Integer, com.energy.device.thingmodel.RegisterMapCache.RegisterDef> byAddr = defs.stream()
                 .collect(java.util.stream.Collectors.toMap(
                         com.energy.device.thingmodel.RegisterMapCache.RegisterDef::registerAddr, d -> d));
+        // 按指标遍历（地址 = 起点 + 指标序号 × 2，与映射表「每指标占 2 寄存器」布局一致）；
+        // 每指标消费的字数由 registerType 决定：32 位类型读 2 寄存器，
+        // 16 位有符号按补码解码——修复此前「步进 2 却只读 1 个无符号 16 位」的错位解码
         List<TelemetryFrame> frames = new ArrayList<>(registerCount);
-        for (int i = 0; i < registerCount; i++) {
-            int register = baseAddr + i * REGISTERS_PER_METRIC;
+        int word = 0;
+        int metricIndex = 0;
+        while (word < registerCount) {
+            int register = baseAddr + metricIndex * REGISTERS_PER_METRIC;
             var def = byAddr.get(register);
             String metric = def == null ? REGISTER_METRIC.getOrDefault(register, "register_" + register)
                     : def.metric();
             int scale = def == null ? DEFAULT_SCALE : def.scale();
-            int raw = buf.getShort() & 0xFFFF;
-            frames.add(new TelemetryFrame(sn, metric,
-                    BigDecimal.valueOf(raw).movePointLeft(scale), LocalDateTime.now()));
+            String type = def == null ? "uint16" : def.registerType();
+            int words = wordsOf(type);
+            if (word + words > registerCount) {
+                break; // 帧内剩余字数不足一个完整指标，防越界错读
+            }
+            frames.add(new TelemetryFrame(sn, metric, readValue(buf, type, scale), LocalDateTime.now()));
+            word += words;
+            metricIndex++;
         }
         return frames;
+    }
+
+    /** 指标占用寄存器数：32 位类型（int32/uint32/float32）占 2，其余 1 */
+    private static int wordsOf(String registerType) {
+        return switch (registerType == null ? "" : registerType.toLowerCase()) {
+            case "int32", "uint32", "float32" -> 2;
+            default -> 1;
+        };
+    }
+
+    /**
+     * 按 registerType 解码并应用缩放（协议值 × 10^-scale = 业务值）。
+     *
+     * <p>legacy 的 holding/input（及未标注类型）按无符号 16 位，与既有映射行为兼容。</p>
+     */
+    private static BigDecimal readValue(ByteBuffer buf, String registerType, int scale) {
+        return switch (registerType == null ? "" : registerType.toLowerCase()) {
+            case "int16" -> BigDecimal.valueOf(buf.getShort()).movePointLeft(scale);
+            case "int32" -> BigDecimal.valueOf(buf.getInt()).movePointLeft(scale);
+            case "uint32" -> BigDecimal.valueOf(buf.getInt() & 0xFFFFFFFFL).movePointLeft(scale);
+            case "float32" -> BigDecimal.valueOf(buf.getFloat()).movePointLeft(scale);
+            // uint16 / holding / input / 未知类型：无符号 16 位
+            default -> BigDecimal.valueOf(buf.getShort() & 0xFFFF).movePointLeft(scale);
+        };
     }
 
     @Override

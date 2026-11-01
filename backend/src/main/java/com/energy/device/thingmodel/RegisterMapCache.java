@@ -24,8 +24,14 @@ public class RegisterMapCache {
 
     private final ThingRegisterMapMapper mapper;
 
-    /** 单指标的解码契约：寄存器地址 + 缩放系数 */
-    public record RegisterDef(String metric, int registerAddr, int scale) {
+    /**
+     * 单指标的解码契约：寄存器地址 + 缩放系数 + 寄存器类型。
+     *
+     * <p>registerType 兼容两类取值：legacy 语义 holding/input（寄存器区，
+     * 按无符号 16 位解码）；数据类型语义 int16/uint16/int32/uint32/float32，
+     * 32 位类型按 2 寄存器（大端高字在前）解码。</p>
+     */
+    public record RegisterDef(String metric, int registerAddr, int scale, String registerType) {
     }
 
     private record Entry(List<RegisterDef> defs, Instant expireAt) {
@@ -54,7 +60,8 @@ public class RegisterMapCache {
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ThingRegisterMap>()
                         .eq(ThingRegisterMap::getProductId, productId));
         List<RegisterDef> defs = rows.stream()
-                .map(r -> new RegisterDef(r.getMetric(), r.getRegisterAddr(), r.getScale()))
+                .map(r -> new RegisterDef(r.getMetric(), r.getRegisterAddr(), r.getScale(),
+                        r.getRegisterType()))
                 .toList();
         if (cache.size() > MAX_ENTRIES) {
             cache.clear();

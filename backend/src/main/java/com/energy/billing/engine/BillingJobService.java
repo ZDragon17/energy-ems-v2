@@ -177,7 +177,7 @@ public class BillingJobService {
             job.setSiteId(siteId);
             job.setPeriod(period);
             job.setBillVersion(billVersion);
-            job.setTenantId(1L);
+            job.setTenantId(currentTenantId());
             job.setRetryCount(existing == null ? 0
                     : (existing.getRetryCount() == null ? 0 : existing.getRetryCount() + 1));
             job.setLockVersion(existing == null || existing.getLockVersion() == null ? 0 : existing.getLockVersion());
@@ -267,5 +267,11 @@ public class BillingJobService {
     /** 金额格式化辅助（结果摘要用） */
     public static String money(BigDecimal v) {
         return v == null ? "0.00" : v.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
+    }
+
+    /** 当前租户（定时调度等无登录上下文时兜底默认租户，与 ManualMeterService 等同口径） */
+    private static Long currentTenantId() {
+        Long t = com.energy.common.context.TenantContext.getTenantId();
+        return t == null ? 1L : t;
     }
 }

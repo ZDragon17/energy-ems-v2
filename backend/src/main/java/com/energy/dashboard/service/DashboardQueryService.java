@@ -49,6 +49,9 @@ public class DashboardQueryService {
     private final TariffTouPeriodMapper tariffTouPeriodMapper;
     private final TariffQueryService tariffQueryService;
 
+    /** 读数新鲜窗口：最新读数距今超过该时长视为过旧，不当作当前值（返回 null/stale） */
+    private static final java.time.Duration FRESH_WINDOW = java.time.Duration.ofHours(2);
+
     // ==================== 首页概览（/revenue/overview 真实化） ====================
 
     /**
@@ -56,9 +59,14 @@ public class DashboardQueryService {
      */
     public Map<String, Object> overview() {
         Map<String, Object> result = new LinkedHashMap<>();
+        Double transformerLoad = transformerLoadPct();
+        Double soc = latestSoc(null);
         result.put("todayRevenue", round2(latestRevenueSum("total")));
-        result.put("transformerLoadPct", round2(transformerLoadPct()));
-        result.put("soc", round2(latestSoc(null)));
+        // 设备离线/读数过旧时不静默 0：值为 null 并带 stale 标记供前端提示
+        result.put("transformerLoadPct", transformerLoad == null ? null : round2(transformerLoad));
+        result.put("transformerStale", transformerLoad == null);
+        result.put("soc", soc == null ? null : round2(soc));
+        result.put("socStale", soc == null);
         result.put("todayChargeKwh", round2(latestDayChargeKwh(null)));
         return result;
     }
@@ -70,10 +78,14 @@ public class DashboardQueryService {
      * @return 合计金额
      */
     private double latestRevenueSum(String column) {
+        // 子查询与外层各带一份可见站点过滤：最近账单日取「可见站点范围内的最近账单日」，
+        // 否则受限用户在全局最新日无自家账单时会静默显示 0
+        String vis = visibleSitesClause();
         String sql = "SELECT COALESCE(SUM(" + column + "), 0) FROM revenue_daily "
-                + "WHERE revenue_date = (SELECT MAX(revenue_date) FROM revenue_daily)"
-                + visibleSitesClause();
+                + "WHERE revenue_date = (SELECT MAX(revenue_date) FROM revenue_daily WHERE 1 = 1" + vis + ")"
+                + vis;
         List<Object> params = new ArrayList<>();
+        addVisibleSiteParams(params);
         addVisibleSiteParams(params);
         Double v = jdbcTemplate.queryForObject(sql, Double.class, params.toArray());
         return v == null ? 0 : v;
@@ -81,24 +93,28 @@ public class DashboardQueryService {
 
     /**
      * 变压器负荷率：各站点（最近时刻电表有功功率 / 变压器容量）的平均值。
+     *
+     * <p>新鲜度：仅统计 FRESH_WINDOW 内的读数；全部电表读数过旧（设备离线）
+     * 返回 null——不当作当前负荷静默显示 0。个别电表过旧时该表不计入，
+     * 站点功率为部分合计。</p>
+     *
+     * @return 负荷率百分比；无新鲜读数 null
      */
-    private double transformerLoadPct() {
+    private Double transformerLoadPct() {
         List<String> meterSns = snsByCategory("meter", null);
         if (meterSns.isEmpty()) {
-            return 0;
+            return null;
         }
         String placeholders = placeholders(meterSns.size());
         // 各电表设备「最近时刻」的有功功率读数（DISTINCT ON 防同一时刻多条读数导致重复计功率）
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT DISTINCT ON (t.device_sn) t.device_sn, d.site_id AS site_id, t.value AS value "
+                "SELECT DISTINCT ON (t.device_sn) t.device_sn, d.site_id AS site_id, t.value AS value, "
+                        + "t.time AS time "
                         + "FROM device_telemetry t "
                         + "JOIN device_instance d ON d.sn = t.device_sn "
                         + "WHERE t.device_sn IN (" + placeholders + ") AND t.metric = 'activePower' "
                         + "ORDER BY t.device_sn, t.time DESC",
                 meterSns.toArray());
-        if (rows.isEmpty()) {
-            return 0;
-        }
         // 站点容量
         Map<Long, Double> kvaBySite = new LinkedHashMap<>();
         for (Map<String, Object> row : jdbcTemplate.queryForList(
@@ -106,11 +122,17 @@ public class DashboardQueryService {
             kvaBySite.put(((Number) row.get("id")).longValue(),
                     ((Number) row.get("transformer_kva")).doubleValue());
         }
-        // 逐站：站点电表功率合计 / 容量，再对各站取平均
+        // 逐站：站点电表功率合计 / 容量，再对各站取平均（只计新鲜读数）
         Map<Long, Double> powerBySite = new LinkedHashMap<>();
         for (Map<String, Object> row : rows) {
+            if (!isFresh(row.get("time"))) {
+                continue;
+            }
             long siteId = ((Number) row.get("site_id")).longValue();
             powerBySite.merge(siteId, ((Number) row.get("value")).doubleValue(), Double::sum);
+        }
+        if (powerBySite.isEmpty()) {
+            return null;
         }
         double sum = 0;
         int n = 0;
@@ -122,28 +144,40 @@ public class DashboardQueryService {
             sum += e.getValue() / kva * 100;
             n++;
         }
-        return n == 0 ? 0 : sum / n;
+        return n == 0 ? null : sum / n;
     }
 
     /**
      * PCS 最新 SOC 均值。
      *
+     * <p>新鲜度：仅统计 FRESH_WINDOW 内的读数；全部 PCS 读数过旧（设备离线）
+     * 返回 null，不当作当前 SOC 静默显示 0。</p>
+     *
      * @param siteId 站点过滤，null 全部
-     * @return SOC 百分比
+     * @return SOC 百分比；无新鲜读数 null
      */
-    public double latestSoc(Long siteId) {
+    public Double latestSoc(Long siteId) {
         List<String> pcsSns = snsByCategory("pcs", siteId);
         if (pcsSns.isEmpty()) {
-            return 0;
+            return null;
         }
         String placeholders = placeholders(pcsSns.size());
-        // DISTINCT ON：每台 PCS 取最新一条 soc 读数
-        Double avg = jdbcTemplate.queryForObject(
-                "SELECT COALESCE(AVG(value), 0) FROM (SELECT DISTINCT ON (device_sn) value "
+        // DISTINCT ON：每台 PCS 取最新一条 soc 读数（含时间供新鲜度判断）
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT DISTINCT ON (device_sn) device_sn, value, time "
                         + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
-                        + "AND metric = 'soc' ORDER BY device_sn, time DESC) t",
-                Double.class, pcsSns.toArray());
-        return avg == null ? 0 : avg;
+                        + "AND metric = 'soc' ORDER BY device_sn, time DESC",
+                pcsSns.toArray());
+        double sum = 0;
+        int n = 0;
+        for (Map<String, Object> row : rows) {
+            if (!isFresh(row.get("time"))) {
+                continue;
+            }
+            sum += ((Number) row.get("value")).doubleValue();
+            n++;
+        }
+        return n == 0 ? null : sum / n;
     }
 
     /**
@@ -181,24 +215,32 @@ public class DashboardQueryService {
      * 滚动窗口任何时刻都能借到前一日种子/历史数据，曲线不会大面积空洞。</p>
      */
     public Map<String, Object> powerCurve() {
-        LocalDateTime[] window = trailingWindow();
-        double[] load = hourlyAvg("activePower", snsByCategory("meter", null), window[0], window[1]);
-        double[] pv = hourlyAvg("pvPower", snsByCategory("inverter", null), window[0], window[1]);
-        double[] charge = hourlySum("chargeKwh", snsByCategory("pcs", null), window[0], window[1]);
-        double[] discharge = hourlySum("dischargeKwh", snsByCategory("pcs", null), window[0], window[1]);
+        Window window = trailingWindow();
+        double[] load = hourlyAvg("activePower", snsByCategory("meter", null), window.start(), window.end());
+        double[] pv = hourlyAvg("pvPower", snsByCategory("inverter", null), window.start(), window.end());
+        double[] charge = hourlySum("chargeKwh", snsByCategory("pcs", null), window.start(), window.end());
+        double[] discharge = hourlySum("dischargeKwh", snsByCategory("pcs", null), window.start(), window.end());
 
         List<String> hours = new ArrayList<>(24);
         List<Double> loadList = new ArrayList<>(24);
         List<Double> pvList = new ArrayList<>(24);
         List<Double> gridList = new ArrayList<>(24);
         for (int i = 0; i < 24; i++) {
-            hours.add(window[0].plusHours(i).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+            hours.add(window.start().plusHours(i).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
             loadList.add(round2(load[i]));
             pvList.add(round2(pv[i]));
             // 电网 = 负荷 + 充电 - 光伏 - 放电（母线近似平衡，负值表示余电上网）
             gridList.add(round2(load[i] + charge[i] - pv[i] - discharge[i]));
         }
-        return Map.of("hours", hours, "load", loadList, "pv", pvList, "grid", gridList);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("hours", hours);
+        result.put("load", loadList);
+        result.put("pv", pvList);
+        result.put("grid", gridList);
+        // 窗口回退到历史水位时前端提示数据非实时
+        result.put("dataDate", window.end().toLocalDate().toString());
+        result.put("stale", window.stale());
+        return result;
     }
 
     /**
@@ -207,9 +249,10 @@ public class DashboardQueryService {
      * <p>数据停报兜底：滚动窗内无数据时回退「最近有数据的水位」重建窗口——
      * 演示环境种子遥测停在历史时刻时，曲线类接口（功率/充电/标签）不再大面积
      * 归零。水位锚定 activePower（功率曲线主指标）：全表 max(time) 会被
-     * 无主探测帧（如 anonProbe）等散点指标带偏，窗口盖空主力指标的数据段。</p>
+     * 无主探测帧（如 anonProbe）等散点指标带偏，窗口盖空主力指标的数据段。
+     * 回退发生时 stale = true，前端据 dataDate/stale 提示数据非实时。</p>
      */
-    private LocalDateTime[] trailingWindow() {
+    private Window trailingWindow() {
         LocalDateTime end = LocalDate.now().atTime(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS))
                 .plusHours(1);
         LocalDateTime[] window = new LocalDateTime[] {end.minusHours(24), end};
@@ -220,13 +263,18 @@ public class DashboardQueryService {
                 LocalDateTime.class);
         if (latest != null && latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).isBefore(window[0])) {
             LocalDateTime rebased = latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).plusHours(1);
-            return new LocalDateTime[] {rebased.minusHours(24), rebased};
+            return new Window(rebased.minusHours(24), rebased, true);
         }
-        return window;
+        return new Window(window[0], window[1], false);
+    }
+
+    /** 滚动窗口（含是否回退到历史水位的 stale 标记） */
+    private record Window(LocalDateTime start, LocalDateTime end, boolean stale) {
     }
 
     /**
-     * 某指标在窗口内逐小时均值（桶号 = 距窗口起点的小时数，无数据桶记 0）。
+     * 某指标在窗口内逐小时「站点合计」（同桶多设备累加：功率类 SUM 各设备
+     * 时段均值 = 站点总功率；能量类 SUM 各设备小时增量，无数据桶记 0）。
      */
     private double[] hourlyAvg(String metric, List<String> sns, LocalDateTime start, LocalDateTime end) {
         double[] out = new double[24];
@@ -234,13 +282,14 @@ public class DashboardQueryService {
             return out;
         }
         for (Map<String, Object> row : hourlyAgg(metric, sns, start, end, "AVG")) {
-            out[((Number) row.get("b")).intValue()] = ((Number) row.get("v")).doubleValue();
+            out[((Number) row.get("b")).intValue()] += ((Number) row.get("v")).doubleValue();
         }
         return out;
     }
 
     /**
-     * 某指标在窗口内逐小时合计（PCS chargeKwh/dischargeKwh 本身即小时增量）。
+     * 某指标在窗口内逐小时「站点合计」（PCS chargeKwh/dischargeKwh 本身即小时增量，
+     * 多台 PCS 同桶求和）。
      */
     private double[] hourlySum(String metric, List<String> sns, LocalDateTime start, LocalDateTime end) {
         double[] out = new double[24];
@@ -248,7 +297,7 @@ public class DashboardQueryService {
             return out;
         }
         for (Map<String, Object> row : hourlyAgg(metric, sns, start, end, "SUM")) {
-            out[((Number) row.get("b")).intValue()] = ((Number) row.get("v")).doubleValue();
+            out[((Number) row.get("b")).intValue()] += ((Number) row.get("v")).doubleValue();
         }
         return out;
     }
@@ -278,16 +327,20 @@ public class DashboardQueryService {
                         + "AND metric = ? AND bucket >= ? AND bucket < ?",
                 params.toArray()));
 
-        // 刷新盲区（最近两小时桶）以原表为准覆盖；窗口完全在过去时无需回查
+        // 刷新盲区（最近两小时桶）以原表为准覆盖；窗口完全在过去时无需回查。
+        // 聚合层同桶多设备多行：先按桶累加，再被原表直查结果（已按桶 GROUP BY）覆盖
         LocalDateTime staleBoundary = LocalDateTime.now()
                 .truncatedTo(java.time.temporal.ChronoUnit.HOURS).minusHours(1);
         if (end.isAfter(staleBoundary)) {
-            Map<Integer, Object> fresh = new java.util.LinkedHashMap<>();
+            Map<Integer, Double> fresh = new java.util.LinkedHashMap<>();
             for (Map<String, Object> row : rows) {
-                fresh.put(((Number) row.get("b")).intValue(), row.get("v"));
+                int b = ((Number) row.get("b")).intValue();
+                double v = ((Number) row.get("v")).doubleValue();
+                fresh.merge(b, v, Double::sum);
             }
             for (Map<String, Object> row : recentFromRaw(metric, sns, start, end, staleBoundary, fn)) {
-                fresh.put(((Number) row.get("b")).intValue(), row.get("v"));
+                fresh.put(((Number) row.get("b")).intValue(),
+                        ((Number) row.get("v")).doubleValue());
             }
             return fresh.entrySet().stream()
                     .map(e -> Map.<String, Object>of("b", e.getKey(), "v", e.getValue()))
@@ -326,10 +379,13 @@ public class DashboardQueryService {
      * 最近账单日全站峰平谷电量（bill_daily）。
      */
     public List<Map<String, Object>> energyComposition() {
+        // 子查询与外层各带一份可见站点过滤（同 latestRevenueSum）
+        String vis = visibleSitesClause();
         String sql = "SELECT COALESCE(SUM(peak_kwh), 0) AS peak, COALESCE(SUM(flat_kwh), 0) AS flat, "
                 + "COALESCE(SUM(valley_kwh), 0) AS valley FROM bill_daily "
-                + "WHERE bill_date = (SELECT MAX(bill_date) FROM bill_daily)" + visibleSitesClause();
+                + "WHERE bill_date = (SELECT MAX(bill_date) FROM bill_daily WHERE 1 = 1" + vis + ")" + vis;
         List<Object> params = new ArrayList<>();
+        addVisibleSiteParams(params);
         addVisibleSiteParams(params);
         Map<String, Object> row = jdbcTemplate.queryForMap(sql, params.toArray());
         return Arrays.asList(
@@ -374,10 +430,16 @@ public class DashboardQueryService {
 
     /**
      * 近 N 天各站点用电量排名（关口电表累计读数差分）。
+     *
+     * <p>多电表站点按站点合计（各表差分求和），避免同站点出现多行。</p>
      */
     public List<Map<String, Object>> energyRanking(int days) {
         if (days < 1) {
             days = 7;
+        }
+        // 上限 90 天：窗口过大时差分查询扫描量不可控
+        if (days > 90) {
+            days = 90;
         }
         List<String> meterSns = snsByCategory("meter", null);
         if (meterSns.isEmpty()) {
@@ -388,14 +450,15 @@ public class DashboardQueryService {
         List<Object> params = new ArrayList<>(meterSns);
         params.add(LocalDate.now().minusDays(days).atStartOfDay());
         params.add(LocalDate.now().plusDays(1).atStartOfDay());
-        // 每表窗口内首末累计读数差 = 区间用电量；一站点一关口表，用站点名展示
+        // 每表窗口内首末累计读数差 = 区间用电量；按站点合计（一站点可有多块电表）
         return jdbcTemplate.queryForList(
-                "SELECT s.name AS name, round(GREATEST(mx - mn, 0), 2) AS value FROM "
-                        + "(SELECT device_sn, MAX(value) AS mx, MIN(value) AS mn FROM device_telemetry "
+                "SELECT s.name AS name, round(GREATEST(SUM(x.v), 0), 2) AS value FROM "
+                        + "(SELECT device_sn, GREATEST(MAX(value) - MIN(value), 0) AS v FROM device_telemetry "
                         + "WHERE device_sn IN (" + placeholders + ") AND metric = 'importKwh' "
                         + "AND time >= ? AND time < ? GROUP BY device_sn) x "
                         + "JOIN device_instance d ON d.sn = x.device_sn AND d.deleted = 0 "
-                        + "JOIN site s ON s.id = d.site_id ORDER BY value DESC",
+                        + "JOIN site s ON s.id = d.site_id "
+                        + "GROUP BY s.id, s.name ORDER BY value DESC",
                 params.toArray());
     }
 
@@ -405,11 +468,14 @@ public class DashboardQueryService {
      * 充电站总览：营收、充电量、桩利用率、储能 SOC、近 24h 充电功率、收入构成。
      */
     public Map<String, Object> evcsOverview() {
+        // 子查询与外层各带一份可见站点过滤（同 latestRevenueSum）
+        String vis = visibleSitesClause();
         String feeSql = "SELECT COALESCE(SUM(charge_fee), 0) AS elec, "
                 + "COALESCE(SUM(service_fee), 0) AS svc FROM revenue_daily "
-                + "WHERE revenue_date = (SELECT MAX(revenue_date) FROM revenue_daily)"
-                + visibleSitesClause();
+                + "WHERE revenue_date = (SELECT MAX(revenue_date) FROM revenue_daily WHERE 1 = 1"
+                + vis + ")" + vis;
         List<Object> feeParams = new ArrayList<>();
+        addVisibleSiteParams(feeParams);
         addVisibleSiteParams(feeParams);
         Map<String, Object> fee = jdbcTemplate.queryForMap(feeSql, feeParams.toArray());
         double elecFee = ((Number) fee.get("elec")).doubleValue();
@@ -420,25 +486,48 @@ public class DashboardQueryService {
                 day.atStartOfDay(), day.plusDays(1).atStartOfDay());
         List<String> hours = new ArrayList<>(24);
         List<Double> chargePower = new ArrayList<>(24);
-        int activeHours = 0;
         for (int h = 0; h < 24; h++) {
             hours.add(String.format("%02d:00", h));
             chargePower.add(round2(power[h]));
-            if (power[h] > 0) {
-                activeHours++;
-            }
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("todayRevenue", round2(elecFee + serviceFee));
         result.put("todayChargeKwh", round2(latestDayChargeKwh(null)));
-        result.put("chargerUtilPct", round2(activeHours / 24.0 * 100));
-        result.put("storageSoc", round2(latestSoc(null)));
+        result.put("chargerUtilPct", round2(chargerUtilPct()));
+        Double soc = latestSoc(null);
+        result.put("storageSoc", soc == null ? null : round2(soc));
+        result.put("storageSocStale", soc == null);
         result.put("hours", hours);
         result.put("chargePower", chargePower);
         result.put("items", List.of(
                 Map.of("name", "电费", "value", round2(elecFee)),
                 Map.of("name", "服务费", "value", round2(serviceFee))));
         return result;
+    }
+
+    /**
+     * 桩利用率 = 有充电功率的桩小时 / (桩数 × 24)。
+     *
+     * <p>口径：最近数据日各桩「小时均值功率 > 0」的小时数合计，
+     * 除以桩数 × 24 的满额桩小时。</p>
+     */
+    private double chargerUtilPct() {
+        List<String> sns = snsByCategory("charger", null);
+        if (sns.isEmpty()) {
+            return 0;
+        }
+        LocalDate day = latestTelemetryDay("chargingPower");
+        // 参数序：IN(sns...) -> time >= day -> time < day+1
+        List<Object> params = new ArrayList<>(sns);
+        params.add(day.atStartOfDay());
+        params.add(day.plusDays(1).atStartOfDay());
+        Long pileHours = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM (SELECT device_sn, date_trunc('hour', time) AS b "
+                        + "FROM device_telemetry WHERE device_sn IN (" + placeholders(sns.size()) + ") "
+                        + "AND metric = 'chargingPower' AND time >= ? AND time < ? "
+                        + "GROUP BY device_sn, b HAVING avg(value) > 0) x",
+                Long.class, params.toArray());
+        return pileHours == null ? 0 : pileHours / (sns.size() * 24.0) * 100;
     }
 
     /**
@@ -501,15 +590,25 @@ public class DashboardQueryService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("list", list);
         // 图表序列：日模式给最近数据日逐时充电功率，月模式给本年逐月充电营收
-        result.put("dayLabels", dayLabels());
-        result.put("dayValues", dayChargePower());
+        Window window = trailingWindow();
+        result.put("dayLabels", dayLabels(window));
+        result.put("dayValues", dayChargePower(window));
         result.put("monthLabels", monthLabels());
         result.put("monthValues", monthlyChargeRevenue(today.getYear()));
+        // dayValues 是充电功率（kW）而非金额；数据回退历史水位时前端据 dataDate/stale 提示
+        result.put("dayUnit", "kW");
+        result.put("dayDesc", "最近数据日各桩逐时充电功率合计（kW，功率值非金额）");
+        result.put("dataDate", window.end().toLocalDate().toString());
+        result.put("stale", window.stale());
         return result;
     }
 
     /**
      * 充电桩列表（含最新充电功率，供桩监控页）。
+     *
+     * <p>状态机：读数新鲜（FRESH_WINDOW 内）且有充电功率 → charging；
+     * 读数新鲜无功率 → idle；无读数或读数过旧（设备离线/停报）→ offline，
+     * 功率返回 null，不静默当作 0。</p>
      */
     public List<Map<String, Object>> chargerList() {
         List<DeviceInstance> chargers = devicesByCategory("charger", null);
@@ -518,23 +617,28 @@ public class DashboardQueryService {
         }
         List<String> sns = chargers.stream().map(DeviceInstance::getSn).toList();
         String placeholders = placeholders(sns.size());
-        Map<String, Double> powerBySn = new LinkedHashMap<>();
-        // 每桩取最新一条 chargingPower 读数
+        Map<String, Map<String, Object>> latestBySn = new LinkedHashMap<>();
+        // 每桩取最新一条 chargingPower 读数（含时间供新鲜度判断）
         for (Map<String, Object> row : jdbcTemplate.queryForList(
-                "SELECT DISTINCT ON (device_sn) device_sn, value FROM device_telemetry "
+                "SELECT DISTINCT ON (device_sn) device_sn, value, time FROM device_telemetry "
                         + "WHERE device_sn IN (" + placeholders + ") AND metric = 'chargingPower' "
                         + "ORDER BY device_sn, time DESC", sns.toArray())) {
-            powerBySn.put((String) row.get("device_sn"), ((Number) row.get("value")).doubleValue());
+            latestBySn.put((String) row.get("device_sn"), row);
         }
         List<Map<String, Object>> list = new ArrayList<>();
         for (DeviceInstance d : chargers) {
-            double power = powerBySn.getOrDefault(d.getSn(), 0.0);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", d.getId());
             item.put("name", d.getName());
-            item.put("status", power > 0 ? "charging" : "idle");
-            item.put("powerKw", round2(power));
-            item.put("soc", 0);
+            Map<String, Object> latest = latestBySn.get(d.getSn());
+            if (latest == null || !isFresh(latest.get("time"))) {
+                item.put("status", "offline");
+                item.put("powerKw", null);
+            } else {
+                double power = ((Number) latest.get("value")).doubleValue();
+                item.put("status", power > 0 ? "charging" : "idle");
+                item.put("powerKw", round2(power));
+            }
             list.add(item);
         }
         return list;
@@ -564,7 +668,9 @@ public class DashboardQueryService {
             mergePeriods(plan, periods, charge, discharge);
         }
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("soc", round2(latestSoc(siteId)));
+        Double soc = latestSoc(siteId);
+        result.put("soc", soc == null ? null : round2(soc));
+        result.put("socStale", soc == null);
         result.put("plan", plan);
         return result;
     }
@@ -623,6 +729,15 @@ public class DashboardQueryService {
     // ==================== 私有辅助 ====================
 
     /**
+     * 读数新鲜度：读数时间在 FRESH_WINDOW 内才算当前值
+     * （设备离线或停报时不把陈旧读数当作实时值展示）。
+     */
+    private boolean isFresh(Object time) {
+        return time instanceof java.sql.Timestamp ts
+                && ts.toLocalDateTime().isAfter(LocalDateTime.now().minus(FRESH_WINDOW));
+    }
+
+    /**
      * 最近数据日（不含未来），无数据回退今天。
      *
      * <p>限定近 14 天窗口：无 window 时 MAX(time) 在最大表上全表扫描
@@ -641,9 +756,9 @@ public class DashboardQueryService {
     /**
      * 最近数据日逐时充电功率（大屏/日模式图序列）。
      */
-    private List<Double> dayChargePower() {
-        LocalDateTime[] window = trailingWindow();
-        double[] power = hourlyAvg("chargingPower", snsByCategory("charger", null), window[0], window[1]);
+    private List<Double> dayChargePower(Window window) {
+        double[] power = hourlyAvg("chargingPower", snsByCategory("charger", null),
+                window.start(), window.end());
         List<Double> out = new ArrayList<>(24);
         for (double v : power) {
             out.add(round2(v));
@@ -654,12 +769,11 @@ public class DashboardQueryService {
     /**
      * "00:00".."23:00" 标签。
      */
-    private List<String> dayLabels() {
-        LocalDateTime[] window = trailingWindow();
+    private List<String> dayLabels(Window window) {
         java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
         List<String> out = new ArrayList<>(24);
         for (int i = 0; i < 24; i++) {
-            out.add(window[0].plusHours(i).format(fmt));
+            out.add(window.start().plusHours(i).format(fmt));
         }
         return out;
     }

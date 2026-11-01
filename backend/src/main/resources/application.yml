@@ -58,6 +58,9 @@ energy:
     # 遥测批量落库：有界队列 + 定时冲刷（队列满丢最旧，QoS0 语义）
     buffer-capacity: 20000
     flush-batch: 500
+  strategy:
+    # 策略执行引擎（dry-run 审计）开关：默认关闭，真实下发接入前仅测试/手动触发
+    execute-enabled: false
 
 # MQTT（mqtt.enabled=true 时生效）
 mqtt:

@@ -25,11 +25,11 @@ import java.util.List;
 /**
  * 角色管理接口：CRUD + 分配菜单。
  *
- * <p>仅 SUPER_ADMIN：租户 admin 可经「创建角色 + 分配菜单」自授 SUPER_ADMIN，
- * 角色管理是提权面，不能下放（复审 P2-3）。</p>
+ * <p>写操作仅 SUPER_ADMIN：租户 admin 可经「创建角色 + 分配菜单」自授 SUPER_ADMIN，
+ * 角色管理是提权面，写权限不能下放（复审 P2-3）；只读（角色列表/已分配菜单）
+ * 放宽到 SUPER_ADMIN 或 admin，供租户管理员查看角色配置。</p>
  */
 @RestController
-@SaCheckRole("SUPER_ADMIN")
 @RequestMapping("/api/system/roles")
 public class SystemRoleController {
 
@@ -53,6 +53,7 @@ public class SystemRoleController {
      * @return 分页角色
      */
     @GetMapping
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     public Result<Page<RoleVO>> page(@RequestParam(defaultValue = "1") int pageNum,
                                     @RequestParam(defaultValue = "10") int pageSize,
                                     @RequestParam(required = false) String name) {
@@ -66,6 +67,7 @@ public class SystemRoleController {
      * @return 无数据
      */
     @OpLog(module = "角色管理", action = "新增角色")
+    @SaCheckRole("SUPER_ADMIN")
     @PostMapping
     public Result<Void> create(@Valid @RequestBody RoleSaveReq req) {
         roleService.saveRole(req);
@@ -80,6 +82,7 @@ public class SystemRoleController {
      * @return 无数据
      */
     @OpLog(module = "角色管理", action = "修改角色")
+    @SaCheckRole("SUPER_ADMIN")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody RoleSaveReq req) {
         req.setId(id);
@@ -94,6 +97,7 @@ public class SystemRoleController {
      * @return 无数据
      */
     @OpLog(module = "角色管理", action = "删除角色")
+    @SaCheckRole("SUPER_ADMIN")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         roleService.deleteRole(id);
@@ -108,6 +112,7 @@ public class SystemRoleController {
      * @return 无数据
      */
     @OpLog(module = "角色管理", action = "分配菜单")
+    @SaCheckRole("SUPER_ADMIN")
     @PostMapping("/{id}/menus")
     public Result<Void> assignMenus(@PathVariable Long id, @Valid @RequestBody AssignMenusReq req) {
         roleService.assignMenus(id, req.getMenuIds());
@@ -121,6 +126,7 @@ public class SystemRoleController {
      * @return 菜单ID列表
      */
     @GetMapping("/{id}/menus")
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     public Result<List<Long>> menus(@PathVariable Long id) {
         return Result.success(roleService.getMenuIds(id));
     }

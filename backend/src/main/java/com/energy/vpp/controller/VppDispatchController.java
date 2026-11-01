@@ -6,6 +6,7 @@ import com.energy.common.result.Result;
 import com.energy.vpp.dto.DispatchRequest;
 import com.energy.vpp.entity.VppDispatch;
 import com.energy.vpp.service.VppDispatchService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,7 +35,7 @@ public class VppDispatchController {
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping
-    public Result<VppDispatch> create(@RequestBody DispatchRequest req) {
+    public Result<VppDispatch> create(@Valid @RequestBody DispatchRequest req) {
         return Result.success(vppDispatchService.create(req));
     }
 

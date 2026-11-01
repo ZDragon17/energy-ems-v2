@@ -4,10 +4,14 @@ import com.energy.common.exception.BusinessException;
 import com.energy.device.decoder.TelemetryFrame;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -18,8 +22,12 @@ import java.util.Map;
  * 批量 [{...}, {...}] 两种上报形态，批量形态一次报文多指标，减少上报次数。
  *
  * <p>decode 与旧 MqttProtocolDecoder 语义一致（IT 对比保障），
- * 另补 encode（命令 JSON）与 validate（可解析 JSON 即合法）。</p>
+ * 另补 encode（命令 JSON）与 validate（可解析 JSON 即合法）。
+ * 设备身份以传输层（topic）sn 为准：payload 自述 sn 与 topic 不一致时
+ * 丢弃该帧并 warn；ts 兼容 epoch 毫秒/秒与带 Z/偏移的 ISO，坏时间戳
+ * 降级为服务器时间，不因单帧异常拖垮整批。</p>
  */
+@Slf4j
 @Component
 public class MqttJsonCodec implements ProtocolCodec {
 
@@ -49,7 +57,10 @@ public class MqttJsonCodec implements ProtocolCodec {
             JsonOrArray root = parse(payload);
             List<TelemetryFrame> frames = new ArrayList<>();
             for (Map<String, Object> node : root.nodes()) {
-                frames.add(toFrame(node, ctx));
+                TelemetryFrame frame = toFrame(node, ctx);
+                if (frame != null) {
+                    frames.add(frame);
+                }
             }
             return frames;
         } catch (BusinessException e) {
@@ -90,20 +101,63 @@ public class MqttJsonCodec implements ProtocolCodec {
         return new JsonOrArray(List.of(node));
     }
 
+    /** 身份不一致/无有效内容的帧返回 null（跳过该帧，不拖垮整批） */
     private TelemetryFrame toFrame(Map<String, Object> node, DeviceContext ctx) {
-        String sn = str(node.get("sn"));
-        // 报文未带 sn（Modbus 类网关转 JSON 的形态）时以传输层身份为准
-        if (sn == null || sn.isEmpty()) {
-            sn = ctx.sn();
+        String topicSn = ctx.sn();
+        String payloadSn = str(node.get("sn"));
+        // 设备身份以 topic 中的 sn 为准：payload 自述 sn 与 topic 不一致视为伪造/串报
+        String sn;
+        if (topicSn != null && !topicSn.isEmpty()) {
+            if (payloadSn != null && !payloadSn.isEmpty() && !payloadSn.equals(topicSn)) {
+                log.warn("mqtt payload sn 与 topic 不一致, 丢弃该帧: topicSn={}, payloadSn={}",
+                        topicSn, payloadSn);
+                return null;
+            }
+            sn = topicSn;
+        } else {
+            // topic 解析不出 SN（网关聚合上报形态）时以 payload 自述兜底
+            sn = payloadSn;
         }
         String metric = str(node.get("metric"));
         Object rawValue = node.get("value");
         if (sn == null || sn.isEmpty() || metric == null || metric.isEmpty() || rawValue == null) {
             throw new BusinessException("MQTT 报文缺少 sn/metric/value");
         }
-        LocalDateTime ts = node.get("ts") == null ? LocalDateTime.now()
-                : LocalDateTime.parse(str(node.get("ts")));
-        return new TelemetryFrame(sn, metric, new BigDecimal(String.valueOf(rawValue)), ts);
+        return new TelemetryFrame(sn, metric, new BigDecimal(String.valueOf(rawValue)), parseTs(node.get("ts")));
+    }
+
+    /**
+     * ts 解析：兼容 epoch 毫秒/秒（数值型）与 ISO（带 Z/偏移/本地形态），
+     * 坏时间戳降级为服务器时间并 warn，不抛异常拖垮整批。
+     */
+    private LocalDateTime parseTs(Object raw) {
+        if (raw == null) {
+            return LocalDateTime.now();
+        }
+        try {
+            if (raw instanceof Number n) {
+                long epoch = n.longValue();
+                // 秒级 10 位 vs 毫秒级 13 位：以 10^11 为分界（覆盖到 5138 年的秒级时间戳）
+                Instant instant = epoch > 100_000_000_000L
+                        ? Instant.ofEpochMilli(epoch) : Instant.ofEpochSecond(epoch);
+                return LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
+            }
+            String s = String.valueOf(raw).trim();
+            try {
+                return LocalDateTime.ofInstant(Instant.parse(s), ZoneId.systemDefault());
+            } catch (Exception ignored) {
+                // 非 Instant 形态（无 Z/无偏移），继续尝试
+            }
+            try {
+                return LocalDateTime.parse(s, DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+            } catch (Exception ignored) {
+                // 无偏移形态，继续尝试
+            }
+            return LocalDateTime.parse(s.replace(' ', 'T'));
+        } catch (Exception e) {
+            log.warn("mqtt ts 无法解析, 降级为服务器时间: {}", raw);
+            return LocalDateTime.now();
+        }
     }
 
     private String str(Object o) {

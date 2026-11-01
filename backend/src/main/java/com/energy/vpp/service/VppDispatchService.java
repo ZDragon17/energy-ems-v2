@@ -11,7 +11,9 @@ import com.energy.vpp.mapper.VppSigningMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 /**
  * VPP 调度服务。
@@ -40,6 +42,22 @@ public class VppDispatchService {
             throw new BusinessException(404, "VPP 签约不存在");
         }
         TenantContext.assertSiteVisible(signing.getSiteId());
+        // 削减量是结算补偿的直接输入：必须为正且不超过签约可调容量
+        if (req.getReductionKw().signum() <= 0) {
+            throw new BusinessException("reductionKw 必须 > 0");
+        }
+        if (signing.getAdjustableKw() != null
+                && req.getReductionKw().compareTo(signing.getAdjustableKw()) > 0) {
+            throw new BusinessException("reductionKw 超过签约可调容量: "
+                    + signing.getAdjustableKw() + " kW");
+        }
+        // 调度日期须落在签约期内
+        LocalDate date = req.getDispatchDate();
+        if (signing.getStartDate() != null && date.isBefore(signing.getStartDate())
+                || signing.getEndDate() != null && date.isAfter(signing.getEndDate())) {
+            throw new BusinessException("dispatchDate 不在签约期内: "
+                    + signing.getStartDate() + " ~ " + signing.getEndDate());
+        }
         VppDispatch d = new VppDispatch();
         d.setSigningId(req.getSigningId());
         d.setDispatchDate(req.getDispatchDate());
@@ -51,7 +69,8 @@ public class VppDispatchService {
     }
 
     /**
-     * 按签约查询调度记录。
+     * 按签约查询调度记录；signingId 为空时按当前用户可见站点过滤
+     * （站点集合经签约表映射到签约 ID，空集合 fail-closed 返回空）。
      *
      * @param signingId 签约ID
      * @return 记录列表
@@ -60,6 +79,20 @@ public class VppDispatchService {
         LambdaQueryWrapper<VppDispatch> q = new LambdaQueryWrapper<>();
         if (signingId != null) {
             q.eq(VppDispatch::getSigningId, signingId);
+        } else {
+            Set<Long> visible = TenantContext.getVisibleSiteIds();
+            if (visible != null) {
+                if (visible.isEmpty()) {
+                    return List.of();
+                }
+                List<Long> signingIds = vppSigningMapper.selectList(
+                                new LambdaQueryWrapper<VppSigning>().in(VppSigning::getSiteId, visible))
+                        .stream().map(VppSigning::getId).toList();
+                if (signingIds.isEmpty()) {
+                    return List.of();
+                }
+                q.in(VppDispatch::getSigningId, signingIds);
+            }
         }
         q.orderByDesc(VppDispatch::getDispatchDate);
         return vppDispatchMapper.selectList(q);

@@ -5,11 +5,14 @@ import cn.dev33.satoken.exception.NotPermissionException;
 import cn.dev33.satoken.exception.NotRoleException;
 import com.energy.common.result.Result;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * 全局异常处理器：把异常统一转成 Result。
@@ -98,6 +101,40 @@ public class GlobalExceptionHandler {
     public Result<Void> handleBind(BindException e) {
         FieldError fe = e.getBindingResult().getFieldError();
         return Result.fail(400, fe == null ? "参数绑定失败" : fe.getDefaultMessage());
+    }
+
+    /**
+     * 参数类型不匹配（如 ?days=abc）。
+     *
+     * @param e 类型不匹配异常
+     * @return 400
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public Result<Void> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        return Result.fail(400, "参数类型错误: " + e.getName() + " 应为 "
+                + (e.getRequiredType() == null ? "指定类型" : e.getRequiredType().getSimpleName()));
+    }
+
+    /**
+     * 缺少必填请求参数。
+     *
+     * @param e 缺参异常
+     * @return 400
+     */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public Result<Void> handleMissingParam(MissingServletRequestParameterException e) {
+        return Result.fail(400, "缺少必填参数: " + e.getParameterName());
+    }
+
+    /**
+     * 请求体不可读（JSON 格式错误 / 类型不符）。
+     *
+     * @param e 消息不可读异常
+     * @return 400
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public Result<Void> handleUnreadable(HttpMessageNotReadableException e) {
+        return Result.fail(400, "请求体格式错误（JSON 解析失败）");
     }
 
     /**

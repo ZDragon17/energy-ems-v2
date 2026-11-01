@@ -3,9 +3,13 @@ package com.energy.tariff.controller;
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
+import com.energy.tariff.dto.TariffDemandRequest;
 import com.energy.tariff.dto.TariffSchemeRequest;
+import com.energy.tariff.dto.TariffStepRequest;
 import com.energy.tariff.dto.TouPeriodRequest;
+import com.energy.tariff.entity.TariffDemand;
 import com.energy.tariff.entity.TariffScheme;
+import com.energy.tariff.entity.TariffStep;
 import com.energy.tariff.entity.TariffTouPeriod;
 import com.energy.tariff.service.TariffSchemeService;
 import jakarta.validation.Valid;
@@ -91,6 +95,70 @@ public class TariffSchemeController {
     @DeleteMapping("/schemes/{id}/periods/{periodId}")
     public Result<Void> deletePeriod(@PathVariable Long id, @PathVariable Long periodId) {
         schemeService.deletePeriod(id, periodId);
+        return Result.success();
+    }
+
+    // ==================== 阶梯档（tariff_step） ====================
+
+    /** 列出方案下阶梯档 */
+    @GetMapping("/schemes/{id}/steps")
+    public Result<List<TariffStep>> listSteps(@PathVariable Long id) {
+        return Result.success(schemeService.listSteps(id));
+    }
+
+    /** 新增阶梯档（管理员，价格非负 + lower<upper 校验在服务层） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PostMapping("/schemes/{id}/steps")
+    public Result<TariffStep> addStep(@PathVariable Long id,
+                                      @Valid @RequestBody TariffStepRequest req) {
+        return Result.success(schemeService.addStep(id, req));
+    }
+
+    /** 更新阶梯档（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PutMapping("/schemes/{id}/steps/{stepId}")
+    public Result<TariffStep> updateStep(@PathVariable Long id, @PathVariable Long stepId,
+                                         @Valid @RequestBody TariffStepRequest req) {
+        return Result.success(schemeService.updateStep(id, stepId, req));
+    }
+
+    /** 删除阶梯档（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @DeleteMapping("/schemes/{id}/steps/{stepId}")
+    public Result<Void> deleteStep(@PathVariable Long id, @PathVariable Long stepId) {
+        schemeService.deleteStep(id, stepId);
+        return Result.success();
+    }
+
+    // ==================== 需量电价（tariff_demand） ====================
+
+    /** 列出方案下需量电价 */
+    @GetMapping("/schemes/{id}/demands")
+    public Result<List<TariffDemand>> listDemands(@PathVariable Long id) {
+        return Result.success(schemeService.listDemands(id));
+    }
+
+    /** 新增需量电价（管理员，价格非负 + demandType 白名单校验在服务层） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PostMapping("/schemes/{id}/demands")
+    public Result<TariffDemand> addDemand(@PathVariable Long id,
+                                          @Valid @RequestBody TariffDemandRequest req) {
+        return Result.success(schemeService.addDemand(id, req));
+    }
+
+    /** 更新需量电价（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PutMapping("/schemes/{id}/demands/{demandId}")
+    public Result<TariffDemand> updateDemand(@PathVariable Long id, @PathVariable Long demandId,
+                                             @Valid @RequestBody TariffDemandRequest req) {
+        return Result.success(schemeService.updateDemand(id, demandId, req));
+    }
+
+    /** 删除需量电价（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @DeleteMapping("/schemes/{id}/demands/{demandId}")
+    public Result<Void> deleteDemand(@PathVariable Long id, @PathVariable Long demandId) {
+        schemeService.deleteDemand(id, demandId);
         return Result.success();
     }
 }
