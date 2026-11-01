@@ -29,7 +29,7 @@ const routes: RouteRecordRaw[] = [
         path: 'strategy/energy-storage',
         name: 'EnergyStorageStrategy',
         component: () => import('@/views/strategy/EnergyStorageStrategy.vue'),
-        meta: { title: '储能策略', icon: 'Battery' }
+        meta: { title: '储能策略', icon: 'Histogram', roles: ['admin'] }
       },
       {
         path: 'energy/analysis',
@@ -80,6 +80,36 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '产品物模型', icon: 'Cpu', roles: ['admin'], keepAlive: true }
       },
       {
+        path: 'system/alert-rules',
+        name: 'SystemAlertRules',
+        component: () => import('@/views/admin/AlertRules.vue'),
+        meta: { title: '告警规则', icon: 'Bell', roles: ['admin'], keepAlive: true }
+      },
+      {
+        path: 'system/tariff-schemes',
+        name: 'SystemTariffSchemes',
+        component: () => import('@/views/admin/TariffSchemes.vue'),
+        meta: { title: '电价方案', icon: 'Coin', roles: ['admin'], keepAlive: true }
+      },
+      {
+        path: 'system/white-label',
+        name: 'SystemWhiteLabel',
+        component: () => import('@/views/admin/WhiteLabel.vue'),
+        meta: { title: '白标设置', icon: 'Brush', roles: ['admin'] }
+      },
+      {
+        path: 'system/user-sites',
+        name: 'SystemUserSites',
+        component: () => import('@/views/admin/UserSites.vue'),
+        meta: { title: '用户站点绑定', icon: 'Connection', roles: ['admin'] }
+      },
+      {
+        path: 'devices/:id',
+        name: 'DeviceDetail',
+        component: () => import('@/views/device/DeviceDetail.vue'),
+        meta: { title: '设备详情' }
+      },
+      {
         path: 'evcs/dashboard',
         name: 'EvcsDashboard',
         component: () => import('@/views/evcs/EvcsDashboard.vue'),
@@ -95,7 +125,7 @@ const routes: RouteRecordRaw[] = [
         path: 'evcs/storage',
         name: 'StorageMgmt',
         component: () => import('@/views/evcs/StorageMgmt.vue'),
-        meta: { title: '储能管理', icon: 'Battery', keepAlive: true }
+        meta: { title: '储能管理', icon: 'Histogram', keepAlive: true }
       },
       {
         path: 'evcs/revenue',

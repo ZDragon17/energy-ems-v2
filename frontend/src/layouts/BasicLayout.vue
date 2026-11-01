@@ -77,7 +77,6 @@
           <component :is="Component" v-if="!r.meta.keepAlive" :key="r.name" />
         </router-view>
       </el-main>
-      <footer v-if="appStore.copyright" class="footer">{{ appStore.copyright }}</footer>
     </el-container>
   </el-container>
 </template>
@@ -130,7 +129,7 @@ const menuItems = computed<MenuItem[]>(() => {
     if (has('energy')) storageChildren.push({ path: 'energy/analysis', title: '能耗分析' })
     if (has('revenue')) storageChildren.push({ path: 'revenue/report', title: '收益报表' })
     if (has('alert')) storageChildren.push({ path: 'alert/center', title: '告警中心' })
-    items.push({ path: 'storage-group', title: '工商储', icon: 'Battery', children: storageChildren })
+    items.push({ path: 'storage-group', title: '工商储', icon: 'Histogram', children: storageChildren })
   }
   if (has('evcs')) {
     items.push({
@@ -168,6 +167,10 @@ const menuItems = computed<MenuItem[]>(() => {
         { path: 'admin/products', title: '产品物模型' },
         { path: 'wizard/device', title: '设备接入向导' },
         { path: 'admin/users', title: '用户管理' },
+        { path: 'system/user-sites', title: '用户站点绑定' },
+        { path: 'system/alert-rules', title: '告警规则' },
+        { path: 'system/tariff-schemes', title: '电价方案' },
+        { path: 'system/white-label', title: '白标设置' },
         { path: 'admin/operation-logs', title: '操作日志' }
       ]
     })
@@ -246,12 +249,5 @@ async function handleCommand(cmd: string) {
   background: var(--bg-page);
   padding: 0;
   overflow-y: auto;
-}
-.footer {
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 12px;
-  padding: 8px 0;
-  background: var(--bg-page);
 }
 </style>
