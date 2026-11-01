@@ -2,8 +2,11 @@
   <PageContainer>
     <template #title>签约管理</template>
     <template #description>虚拟电厂可调资源签约档案</template>
+    <template #actions>
+      <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建签约</el-button>
+    </template>
 
-    <ProTable :loader="loadSignings">
+    <ProTable ref="tableRef" :loader="loadSignings">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column label="站点名称" min-width="190" show-overflow-tooltip>
         <template #default="{ row }">{{ siteName(row.siteId) }}</template>
@@ -22,20 +25,76 @@
       <el-table-column label="到期日期" width="120">
         <template #default="{ row }">{{ row.endDate || '--' }}</template>
       </el-table-column>
+      <el-table-column v-if="isAdmin" label="操作" width="130" fixed="right">
+        <template #default="{ row }">
+          <el-button size="small" @click="openDialog(row)">编辑</el-button>
+          <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
+        </template>
+      </el-table-column>
     </ProTable>
+
+    <!-- 签约新建/编辑（后端 POST/PUT /vpp/signings 仅管理员） -->
+    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑签约' : '新建签约'" width="480px">
+      <el-form :model="form" label-width="100px">
+        <el-form-item label="站点" required>
+          <el-select v-model="form.siteId" style="width: 100%">
+            <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="可调容量(kW)" required>
+          <el-input-number v-model="form.adjustableKw" :min="0" controls-position="right" style="width: 180px" />
+        </el-form-item>
+        <el-form-item label="签约期">
+          <el-date-picker
+            v-model="signingRange"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            start-placeholder="开始日期"
+            end-placeholder="到期日期"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="form.status" style="width: 140px">
+            <el-option label="已签约" value="signed" />
+            <el-option label="未签约" value="unsigned" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="onSave">保存</el-button>
+      </template>
+    </el-dialog>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtNum } from '@/utils/format'
-import { listSignings, type VppSigning } from '@/api/vpp'
+import {
+  listSignings,
+  createSigning,
+  updateSigning,
+  deleteSigning,
+  type VppSigning
+} from '@/api/vpp'
 import { listSites, type Site } from '@/api/site'
+import { useUserStore } from '@/stores/user'
 
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
+
+const tableRef = ref<InstanceType<typeof ProTable>>()
 const sites = ref<Site[]>([])
+const dialogVisible = ref(false)
+const saving = ref(false)
+const form = reactive<Partial<VppSigning>>({})
+const signingRange = ref<[string, string] | null>(null)
 
 onMounted(() => {
   listSites({ pageNum: 1, pageSize: 200 })
@@ -54,5 +113,56 @@ async function loadSignings(params: { page: number; size: number }) {
   const rows = await listSignings()
   const start = (params.page - 1) * params.size
   return { records: rows.slice(start, start + params.size), total: rows.length }
+}
+
+function openDialog(row?: VppSigning) {
+  if (row) {
+    Object.assign(form, row)
+    signingRange.value = row.startDate && row.endDate ? [row.startDate, row.endDate] : null
+  } else {
+    Object.assign(form, {
+      id: undefined,
+      siteId: undefined,
+      adjustableKw: undefined,
+      startDate: undefined,
+      endDate: undefined,
+      status: 'signed'
+    })
+    signingRange.value = null
+  }
+  dialogVisible.value = true
+}
+
+async function onSave() {
+  if (form.siteId == null || form.adjustableKw == null) {
+    ElMessage.warning('请选择站点并填写可调容量')
+    return
+  }
+  saving.value = true
+  try {
+    const payload: Partial<VppSigning> = {
+      ...form,
+      startDate: signingRange.value?.[0],
+      endDate: signingRange.value?.[1]
+    }
+    if (form.id) await updateSigning(form.id, payload)
+    else await createSigning(payload)
+    ElMessage.success('保存成功')
+    dialogVisible.value = false
+    tableReload()
+  } finally {
+    saving.value = false
+  }
+}
+
+function tableReload() {
+  tableRef.value?.reload()
+}
+
+async function onDelete(row: VppSigning) {
+  await ElMessageBox.confirm(`确认删除签约（站点：${siteName(row.siteId)}）？`, '提示', { type: 'warning' })
+  await deleteSigning(row.id)
+  ElMessage.success('已删除')
+  tableReload()
 }
 </script>

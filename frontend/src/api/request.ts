@@ -41,9 +41,33 @@ service.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 service.interceptors.response.use(
   (response: AxiosResponse) => {
-    // 二进制下载类接口直接返回 blob
     if (response.config.responseType === 'blob') {
-      return response.data
+      const blob = response.data as Blob
+      // 导出失败时后端仍返回 JSON 错误信封：直接存盘会把错误信息写成 .xlsx，
+      // 这里解析并按业务错误抛出（走下方统一的 401/403/提示分支语义）
+      if (blob && blob.type && blob.type.includes('application/json')) {
+        return blob.text().then((text) => {
+          let parsed: { code?: number; message?: string } = {}
+          try {
+            parsed = JSON.parse(text) as { code?: number; message?: string }
+          } catch {
+            parsed = {}
+          }
+          const message = parsed.message || '导出失败'
+          if (parsed.code === 401) {
+            localStorage.removeItem(TOKEN_KEY)
+            ElMessage.error('登录已过期，请重新登录')
+            if (window.location.pathname !== '/login') {
+              window.location.href = '/login'
+            }
+          } else {
+            toastError(message)
+            console.error('Blob API Error:', parsed.code, message)
+          }
+          return Promise.reject(new Error(message))
+        })
+      }
+      return blob
     }
     const data = response.data
     // 兼容 { code, message, data } 信封

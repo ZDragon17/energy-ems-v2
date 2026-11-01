@@ -1,0 +1,194 @@
+<template>
+  <PageContainer>
+    <template #title>设备详情</template>
+    <template #description>设备台账与实时状态</template>
+    <template #actions>
+      <el-button @click="reload">刷新</el-button>
+      <el-button v-if="device?.sn" @click="goDevices">返回设备列表</el-button>
+    </template>
+
+    <el-row :gutter="16">
+      <el-col :span="14">
+        <div class="dd-card">
+          <div class="dd-card-title">台账信息</div>
+          <el-descriptions v-loading="loading" :column="2" border>
+            <el-descriptions-item label="ID">{{ device?.id ?? '--' }}</el-descriptions-item>
+            <el-descriptions-item label="名称">{{ device?.name ?? '--' }}</el-descriptions-item>
+            <el-descriptions-item label="SN">{{ device?.sn || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="状态">
+              <StatusTag v-if="device" :value="device.status" />
+              <span v-else>--</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="所属站点">{{ siteLabel }}</el-descriptions-item>
+            <el-descriptions-item label="产品ID">{{ device?.productId ?? '--' }}</el-descriptions-item>
+            <el-descriptions-item label="通信协议">{{ device?.protocol || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="最后心跳">{{ fmtTime(device?.lastHeartbeat, true) }}</el-descriptions-item>
+            <el-descriptions-item label="创建时间">{{ fmtTime(device?.createTime, true) }}</el-descriptions-item>
+            <el-descriptions-item label="更新时间">{{ fmtTime(device?.updateTime, true) }}</el-descriptions-item>
+          </el-descriptions>
+        </div>
+      </el-col>
+      <el-col :span="10">
+        <div class="dd-card">
+          <div class="dd-card-title">
+            实时状态（Redis）
+            <el-button link type="primary" @click="loadState">刷新状态</el-button>
+          </div>
+          <el-table v-loading="stateLoading" :data="stateRows" size="small" border max-height="360">
+            <el-table-column prop="key" label="指标" min-width="140" />
+            <el-table-column prop="value" label="值" min-width="140" />
+            <template #empty>
+              <el-empty :image-size="60" description="设备暂无上报数据" />
+            </template>
+          </el-table>
+        </div>
+      </el-col>
+    </el-row>
+
+    <div v-if="isAdmin" class="dd-card" style="margin-top: 16px">
+      <div class="dd-card-title">远程指令（管理员）</div>
+      <el-form :inline="true" class="cmd-form">
+        <el-form-item label="功能码" required>
+          <el-input v-model="cmd.functionCode" placeholder="如 setChargeLimit / restart" style="width: 220px" />
+        </el-form-item>
+        <el-form-item label="参数">
+          <el-input v-model="cmd.params" placeholder='JSON 字符串，如 {"limitKw":50}' style="width: 280px" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="warning" :loading="sending" @click="onSend">下发指令</el-button>
+        </el-form-item>
+      </el-form>
+      <el-alert
+        v-if="cmdResult"
+        :title="cmdResult"
+        :type="cmdOk ? 'success' : 'error'"
+        :closable="false"
+        show-icon
+      />
+    </div>
+  </PageContainer>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import PageContainer from '@/components/PageContainer.vue'
+import StatusTag from '@/components/StatusTag.vue'
+import { fmtTime } from '@/utils/format'
+import { getDevice, getDeviceState, sendDeviceCommand, type DeviceInstance } from '@/api/deviceDetail'
+import { listSites, type Site } from '@/api/site'
+import { useUserStore } from '@/stores/user'
+
+const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
+
+const deviceId = route.params.id as string
+const device = ref<DeviceInstance | null>(null)
+const sites = ref<Site[]>([])
+const loading = ref(false)
+
+const stateLoading = ref(false)
+const stateRows = ref<{ key: string; value: string }[]>([])
+
+const cmd = reactive({ functionCode: '', params: '' })
+const sending = ref(false)
+const cmdResult = ref('')
+const cmdOk = ref(false)
+
+onMounted(() => {
+  reload()
+  listSites({ pageNum: 1, pageSize: 200 })
+    .then((res) => {
+      sites.value = (res.records ?? res.list ?? []) as Site[]
+    })
+    .catch(() => { /* 站点名降级 #id */ })
+})
+
+const siteLabel = computed(() => {
+  const siteId = device.value?.siteId
+  if (siteId == null) return '--'
+  return sites.value.find((s) => s.id === siteId)?.name ?? `#${siteId}`
+})
+
+async function reload() {
+  loading.value = true
+  try {
+    device.value = await getDevice(deviceId)
+  } finally {
+    loading.value = false
+  }
+  void loadState()
+}
+
+async function loadState() {
+  stateLoading.value = true
+  try {
+    // 后端返回 Redis 键值 Map：统一转字符串展示
+    const raw = (await getDeviceState(deviceId)) || {}
+    stateRows.value = Object.entries(raw).map(([key, value]) => ({ key, value: String(value) }))
+  } finally {
+    stateLoading.value = false
+  }
+}
+
+async function onSend() {
+  if (!cmd.functionCode) {
+    ElMessage.warning('请填写功能码')
+    return
+  }
+  if (cmd.params) {
+    try {
+      JSON.parse(cmd.params)
+    } catch {
+      ElMessage.warning('参数必须是合法 JSON 字符串')
+      return
+    }
+  }
+  await ElMessageBox.confirm(
+    `确认向设备「${device.value?.name ?? deviceId}」下发指令「${cmd.functionCode}」？设备离线时指令会失败。`,
+    '二次确认',
+    { type: 'warning' }
+  )
+  sending.value = true
+  cmdResult.value = ''
+  try {
+    const logId = await sendDeviceCommand(deviceId, { functionCode: cmd.functionCode, params: cmd.params || undefined })
+    cmdOk.value = true
+    cmdResult.value = `指令已受理，命令日志 ID：${logId}（执行结果以 device_command_log 为准）`
+  } catch (e) {
+    // 设备离线等失败场景如实展示后端错误信息（拦截器已 toast，这里留痕到面板）
+    cmdOk.value = false
+    cmdResult.value = `指令下发失败：${e instanceof Error ? e.message : '未知错误'}`
+  } finally {
+    sending.value = false
+  }
+}
+
+function goDevices() {
+  router.push('/admin/devices')
+}
+</script>
+
+<style scoped>
+.dd-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-base);
+  border-radius: var(--card-radius);
+  padding: 16px;
+}
+.dd-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+.cmd-form {
+  margin-bottom: 12px;
+}
+</style>

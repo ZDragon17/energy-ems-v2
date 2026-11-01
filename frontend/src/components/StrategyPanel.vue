@@ -27,34 +27,103 @@
       </el-col>
     </el-row>
 
+    <el-alert
+      v-if="!isAdmin"
+      title="策略下发仅管理员可用，当前为只读模式"
+      type="info"
+      :closable="false"
+      show-icon
+      style="margin-top: 12px"
+    />
+
     <el-descriptions :column="2" border style="margin-top: 12px">
       <el-descriptions-item label="目标设备">{{ currentDeviceName }}</el-descriptions-item>
       <el-descriptions-item label="下发状态">{{ statusText }}</el-descriptions-item>
+      <el-descriptions-item label="当前版本">{{ strategyMeta ? `v${strategyMeta.versionNo ?? '-'}` : '--' }}</el-descriptions-item>
+      <el-descriptions-item label="生效时间">{{ strategyMeta?.updateTime || '--' }}</el-descriptions-item>
     </el-descriptions>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { updateStrategy, listDevices, type StrategyMode } from '@/api/device'
 import { listProducts } from '@/api/product'
+import { useUserStore } from '@/stores/user'
 
 /**
  * 策略下发面板：储能策略页与光储充-储能管理页共用。
  * 修复旧实现写死 deviceId=1 的越权隐患：设备由用户从 PCS 列表中选择。
+ * 切换设备时经 GET /api/devices/{id}/strategy 回显当前生效策略；接口不可用时静默保持"未下发"。
  */
 const MODES: Array<{ mode: StrategyMode; name: string; desc: string; icon: string }> = [
   { mode: 'STANDARD_ARBITRAGE', name: '标准套利', desc: '峰谷价差自动充放电', icon: 'TrendCharts' },
   { mode: 'DEMAND_PROTECTION', name: '需量保护', desc: '削峰填谷，控制最大需量', icon: 'Warning' },
-  { mode: 'BACKUP_POWER', name: '备用电源', desc: '市电中断时自动切换', icon: 'Flashlight' },
-  { mode: 'CHARGE_FIRST', name: '充电优先', desc: '优先满充，保障备电', icon: 'Battery' }
+  { mode: 'BACKUP_POWER', name: '备用电源', desc: '市电中断时自动切换', icon: 'SwitchButton' },
+  { mode: 'CHARGE_FIRST', name: '充电优先', desc: '优先满充，保障备电', icon: 'Lightning' }
 ]
+
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
 
 const deviceId = ref<number>()
 const pcsDevices = ref<{ id: number; name: string }[]>([])
-const current = ref<StrategyMode>('STANDARD_ARBITRAGE')
+// 未读取到设备当前策略前不高亮任何模式
+const current = ref<StrategyMode>()
 const statusText = ref('未下发')
+
+interface StrategyMeta {
+  modeName?: string
+  versionNo?: number
+  updateTime?: string
+}
+interface StrategyCurrent extends StrategyMeta {
+  mode: string
+}
+const strategyMeta = ref<StrategyMeta | null>(null)
+
+/**
+ * 拉取设备当前生效策略（GET /api/devices/{id}/strategy）。
+ * 用 fetch 直连而非共享 axios 实例：后端未重启返回 404 时拦截器会弹错误 toast，
+ * 这里静默降级保持"未下发"。
+ */
+async function loadCurrentStrategy() {
+  strategyMeta.value = null
+  if (!deviceId.value) {
+    current.value = undefined
+    return
+  }
+  try {
+    const token = localStorage.getItem('ems_token')
+    const res = await fetch(`/api/devices/${deviceId.value}/strategy`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
+    if (!res.ok) return
+    const body = (await res.json()) as unknown
+    // 兼容信封与裸响应两种风格
+    const data: StrategyCurrent | null | undefined =
+      body && typeof body === 'object' && 'code' in body
+        ? (body as { data?: StrategyCurrent | null }).data
+        : (body as StrategyCurrent | null)
+    if (data && data.mode) {
+      current.value = data.mode as StrategyMode
+      strategyMeta.value = {
+        modeName: data.modeName,
+        versionNo: data.versionNo,
+        updateTime: data.updateTime
+      }
+      statusText.value = '已生效'
+    } else {
+      current.value = undefined
+      statusText.value = '未下发'
+    }
+  } catch {
+    /* 网络异常静默降级 */
+  }
+}
+
+watch(deviceId, () => void loadCurrentStrategy())
 
 onMounted(() => {
   // 设备类型经 productId → 产品模板 category 关联（devices 行本身无 type 字段）
@@ -84,6 +153,10 @@ const currentDeviceName = computed(
 )
 
 async function select(mode: StrategyMode) {
+  if (!isAdmin.value) {
+    ElMessage.warning('策略下发仅管理员可用')
+    return
+  }
   if (!deviceId.value) {
     ElMessage.warning('请先选择目标储能设备')
     return
@@ -94,6 +167,8 @@ async function select(mode: StrategyMode) {
     await updateStrategy(deviceId.value, mode)
     statusText.value = '已下发'
     ElMessage.success(`已对「${currentDeviceName.value}」下发「${MODES.find((m) => m.mode === mode)?.name}」`)
+    // 重拉当前策略，刷新版本/时间回显
+    void loadCurrentStrategy()
   } catch {
     statusText.value = '下发失败'
   }

@@ -1,0 +1,511 @@
+<template>
+  <PageContainer>
+    <template #title>电价方案</template>
+    <template #description>分时(TOU)/阶梯/需量费率方案管理，直接决定计费口径</template>
+    <template #actions>
+      <el-button type="primary" @click="openSchemeDialog()">新建方案</el-button>
+    </template>
+
+    <ProTable ref="tableRef" :loader="loadSchemes">
+      <template #search>
+        <el-select v-model="siteId" style="width: 240px" @change="onSiteChange">
+          <el-option label="全局默认（site=0）" :value="0" />
+          <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
+        </el-select>
+      </template>
+
+      <el-table-column prop="id" label="ID" width="70" />
+      <el-table-column prop="name" label="方案名称" min-width="170" />
+      <el-table-column label="计费模式" width="110">
+        <template #default="{ row }">
+          <el-tag :type="MODE_TYPE[row.mode] ?? 'info'" disable-transitions>
+            {{ MODE_LABELS[row.mode] ?? row.mode }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="生效日期" width="120">
+        <template #default="{ row }">{{ row.effectiveDate || '--' }}</template>
+      </el-table-column>
+      <el-table-column label="当前生效" width="100">
+        <template #default="{ row }">
+          <el-tag v-if="row.id === currentSchemeId" type="success" disable-transitions>生效中</el-tag>
+          <span v-else>--</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="230" fixed="right">
+        <template #default="{ row }">
+          <el-button size="small" @click="openDetails(row)">费率明细</el-button>
+          <el-button size="small" @click="openSchemeDialog(row)">编辑</el-button>
+          <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
+        </template>
+      </el-table-column>
+    </ProTable>
+
+    <!-- 方案新建/编辑 -->
+    <el-dialog v-model="schemeVisible" :title="form.id ? '编辑方案' : '新建方案'" width="480px">
+      <el-form :model="form" label-width="100px">
+        <el-form-item label="所属站点" required>
+          <el-select v-model="form.siteId" :disabled="!!form.id" style="width: 100%">
+            <el-option label="全局默认（site=0）" :value="0" />
+            <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="方案名称" required>
+          <el-input v-model="form.name" placeholder="如 2026 冬季峰谷电价" />
+        </el-form-item>
+        <el-form-item label="计费模式" required>
+          <el-select v-model="form.mode" style="width: 100%">
+            <el-option label="分时（TOU 时段电价）" value="tou" />
+            <el-option label="阶梯（按电量档位）" value="stepped" />
+            <el-option label="需量（按最大需量）" value="demand" />
+          </el-select>
+          <div v-if="form.mode && form.mode !== 'tou'" class="form-hint">
+            保存后点「费率明细」维护{{ form.mode === 'stepped' ? '阶梯档位' : '需量单价' }}
+          </div>
+        </el-form-item>
+        <el-form-item label="生效日期">
+          <el-date-picker v-model="form.effectiveDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="schemeVisible = false">取消</el-button>
+        <el-button type="primary" @click="onSaveScheme">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 费率明细：按方案模式展示对应明细表（时段/阶梯档/需量价） -->
+    <el-dialog v-model="detailVisible" :title="`费率明细 - ${currentScheme?.name ?? ''}`" width="720px">
+      <!-- TOU：时段增删 -->
+      <template v-if="currentScheme?.mode === 'tou'">
+        <el-table :data="periods" size="small" border max-height="280">
+          <el-table-column label="时段类型" width="100">
+            <template #default="{ row }">
+              <el-tag :type="PERIOD_TYPE[row.periodType]?.tag ?? 'info'" disable-transitions>
+                {{ PERIOD_TYPE[row.periodType]?.label ?? row.periodType }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="开始" width="110" prop="startTime" />
+          <el-table-column label="结束" width="110" prop="endTime" />
+          <el-table-column label="单价(元/kWh)" width="120">
+            <template #default="{ row }">{{ row.price }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="80">
+            <template #default="{ row }">
+              <el-button link type="danger" @click="onDeletePeriod(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-divider content-position="left">新增时段</el-divider>
+        <el-form :inline="true" class="period-form">
+          <el-form-item label="类型">
+            <el-select v-model="periodForm.periodType" style="width: 90px">
+              <el-option label="峰" value="peak" />
+              <el-option label="平" value="flat" />
+              <el-option label="谷" value="valley" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="起止">
+            <el-time-picker v-model="periodForm.startTime" value-format="HH:mm:ss" placeholder="开始" style="width: 110px" />
+            <span style="margin: 0 4px">-</span>
+            <el-time-picker v-model="periodForm.endTime" value-format="HH:mm:ss" placeholder="结束" style="width: 110px" />
+          </el-form-item>
+          <el-form-item label="单价">
+            <el-input-number v-model="periodForm.price" :min="0" :precision="4" :step="0.1" controls-position="right" style="width: 130px" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :loading="addingPeriod" @click="onAddPeriod">添加</el-button>
+          </el-form-item>
+        </el-form>
+      </template>
+
+      <!-- 阶梯：档位增删改 -->
+      <template v-else-if="currentScheme?.mode === 'stepped'">
+        <el-table :data="steps" size="small" border max-height="240">
+          <el-table-column prop="stepIndex" label="档位" width="70" />
+          <el-table-column label="下限(kWh)" width="110">
+            <template #default="{ row }">{{ row.lowerKwh }}</template>
+          </el-table-column>
+          <el-table-column label="上限(kWh)" width="130">
+            <template #default="{ row }">{{ row.upperKwh ?? '上不封顶' }}</template>
+          </el-table-column>
+          <el-table-column label="单价(元/kWh)" width="120">
+            <template #default="{ row }">{{ row.price }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="editStep(row)">编辑</el-button>
+              <el-button link type="danger" @click="onDeleteStep(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-divider content-position="left">{{ stepForm.id ? `编辑档位 #${stepForm.id}` : '新增档位' }}</el-divider>
+        <el-form :inline="true" class="period-form">
+          <el-form-item label="档位">
+            <el-input-number v-model="stepForm.stepIndex" :min="1" controls-position="right" style="width: 90px" />
+          </el-form-item>
+          <el-form-item label="下限(kWh)">
+            <el-input-number v-model="stepForm.lowerKwh" :min="0" controls-position="right" style="width: 120px" />
+          </el-form-item>
+          <el-form-item label="上限(kWh)">
+            <el-input-number v-model="stepForm.upperKwh" :min="0" controls-position="right" style="width: 120px" placeholder="空=上不封顶" />
+          </el-form-item>
+          <el-form-item label="单价">
+            <el-input-number v-model="stepForm.price" :min="0" :precision="4" :step="0.1" controls-position="right" style="width: 130px" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :loading="savingDetail" @click="onSaveStep">{{ stepForm.id ? '保存修改' : '添加' }}</el-button>
+            <el-button v-if="stepForm.id" @click="resetStepForm">取消</el-button>
+          </el-form-item>
+        </el-form>
+      </template>
+
+      <!-- 需量：单价增删改 -->
+      <template v-else-if="currentScheme?.mode === 'demand'">
+        <el-table :data="demands" size="small" border max-height="240">
+          <el-table-column label="需量类型" width="140">
+            <template #default="{ row }">
+              <el-tag :type="row.demandType === 'max' ? 'danger' : 'primary'" disable-transitions>
+                {{ DEMAND_TYPE[row.demandType] ?? row.demandType }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="需量电价(元/kW·月)" min-width="150">
+            <template #default="{ row }">{{ row.pricePerKw }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="editDemand(row)">编辑</el-button>
+              <el-button link type="danger" @click="onDeleteDemand(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-divider content-position="left">{{ demandForm.id ? `编辑需量价 #${demandForm.id}` : '新增需量价' }}</el-divider>
+        <el-form :inline="true" class="period-form">
+          <el-form-item label="需量类型">
+            <el-select v-model="demandForm.demandType" style="width: 130px">
+              <el-option v-for="(label, t) in DEMAND_TYPE" :key="t" :label="label" :value="t" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="需量电价">
+            <el-input-number v-model="demandForm.pricePerKw" :min="0" :precision="2" :step="1" controls-position="right" style="width: 140px" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :loading="savingDetail" @click="onSaveDemand">{{ demandForm.id ? '保存修改' : '添加' }}</el-button>
+            <el-button v-if="demandForm.id" @click="resetDemandForm">取消</el-button>
+          </el-form-item>
+        </el-form>
+      </template>
+    </el-dialog>
+  </PageContainer>
+</template>
+
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import PageContainer from '@/components/PageContainer.vue'
+import ProTable from '@/components/ProTable.vue'
+import {
+  listSchemesBySite,
+  getCurrentScheme,
+  createScheme,
+  updateScheme,
+  deleteScheme,
+  listPeriods,
+  addPeriod,
+  deletePeriod,
+  listSteps,
+  addStep,
+  updateStep,
+  deleteStep,
+  listDemands,
+  addDemand,
+  updateDemand,
+  deleteDemand,
+  type TariffScheme,
+  type TariffTouPeriod,
+  type TariffStep,
+  type TariffDemand
+} from '@/api/tariffScheme'
+import { listSites, type Site } from '@/api/site'
+
+const MODE_LABELS: Record<string, string> = { tou: '分时', stepped: '阶梯', demand: '需量' }
+const MODE_TYPE: Record<string, 'danger' | 'primary' | 'warning'> = {
+  tou: 'primary',
+  stepped: 'warning',
+  demand: 'danger'
+}
+const PERIOD_TYPE: Record<string, { label: string; tag: 'danger' | 'primary' | 'success' }> = {
+  peak: { label: '峰', tag: 'danger' },
+  flat: { label: '平', tag: 'primary' },
+  valley: { label: '谷', tag: 'success' }
+}
+/** 后端 demandType 白名单：max / forecast */
+const DEMAND_TYPE: Record<string, string> = { max: '按最大需量', forecast: '按预报需量' }
+
+const tableRef = ref<InstanceType<typeof ProTable>>()
+const sites = ref<Site[]>([])
+const siteId = ref(0)
+const currentSchemeId = ref<number>()
+const schemeVisible = ref(false)
+const form = reactive<Partial<TariffScheme>>({})
+
+const detailVisible = ref(false)
+const currentScheme = ref<TariffScheme | null>(null)
+const periods = ref<TariffTouPeriod[]>([])
+const steps = ref<TariffStep[]>([])
+const demands = ref<TariffDemand[]>([])
+const addingPeriod = ref(false)
+const savingDetail = ref(false)
+const periodForm = reactive({ periodType: 'peak', startTime: '', endTime: '', price: undefined as number | undefined })
+// 阶梯档/需量价表单：id 非空为编辑态
+const stepForm = reactive({
+  id: undefined as number | undefined,
+  stepIndex: 1,
+  lowerKwh: undefined as number | undefined,
+  upperKwh: undefined as number | undefined,
+  price: undefined as number | undefined
+})
+const demandForm = reactive({
+  id: undefined as number | undefined,
+  demandType: 'max',
+  pricePerKw: undefined as number | undefined
+})
+
+onMounted(() => {
+  listSites({ pageNum: 1, pageSize: 200 })
+    .then((res) => {
+      sites.value = (res.records ?? res.list ?? []) as Site[]
+    })
+    .catch(() => { /* 站点列表失败时仍可用全局默认 */ })
+  void loadCurrent()
+})
+
+async function loadCurrent() {
+  currentSchemeId.value = await getCurrentScheme(siteId.value)
+    .then((r) => r?.id)
+    .catch(() => undefined)
+}
+
+function onSiteChange() {
+  void loadCurrent()
+  refresh()
+}
+
+/** 后端按站点返回裸数组：客户端切片 */
+async function loadSchemes(params: { page: number; size: number }) {
+  const all = (await listSchemesBySite(siteId.value)) || []
+  const from = (params.page - 1) * params.size
+  return { records: all.slice(from, from + params.size), total: all.length }
+}
+
+function refresh() {
+  tableRef.value?.refresh()
+}
+
+function openSchemeDialog(row?: TariffScheme) {
+  if (row) {
+    Object.assign(form, row)
+  } else {
+    Object.assign(form, {
+      id: undefined,
+      siteId: siteId.value,
+      name: '',
+      mode: 'tou',
+      effectiveDate: undefined
+    })
+  }
+  schemeVisible.value = true
+}
+
+async function onSaveScheme() {
+  if (!form.name || !form.mode || form.siteId == null) {
+    ElMessage.warning('请填写方案名称与计费模式')
+    return
+  }
+  if (form.id) await updateScheme(form.id, form)
+  else await createScheme(form)
+  ElMessage.success('保存成功')
+  schemeVisible.value = false
+  void loadCurrent()
+  tableRef.value?.reload()
+}
+
+async function onDelete(row: TariffScheme) {
+  await ElMessageBox.confirm(`确认删除方案「${row.name}」？删除后该站点将回退到全局默认费率。`, '提示', {
+    type: 'warning'
+  })
+  await deleteScheme(row.id)
+  ElMessage.success('已删除')
+  void loadCurrent()
+  tableRef.value?.reload()
+}
+
+/** 打开费率明细：按方案模式拉对应明细表 */
+async function openDetails(row: TariffScheme) {
+  currentScheme.value = row
+  detailVisible.value = true
+  periods.value = []
+  steps.value = []
+  demands.value = []
+  resetStepForm()
+  resetDemandForm()
+  if (row.mode === 'tou') periods.value = (await listPeriods(row.id)) || []
+  else if (row.mode === 'stepped') steps.value = (await listSteps(row.id)) || []
+  else if (row.mode === 'demand') demands.value = (await listDemands(row.id)) || []
+}
+
+/** 时段不重叠校验（后端未做，前端兜底）：[start,end) 与任一既有时段相交即拒绝 */
+function overlapExists(start: string, end: string): boolean {
+  return periods.value.some((p) => start < p.endTime && end > p.startTime)
+}
+
+async function onAddPeriod() {
+  const { periodType, startTime, endTime, price } = periodForm
+  if (!startTime || !endTime || price == null) {
+    ElMessage.warning('请补全起止时间与单价')
+    return
+  }
+  if (startTime >= endTime) {
+    ElMessage.warning('开始时间须早于结束时间（不支持跨零点，结束上限 23:59:59）')
+    return
+  }
+  if (periods.value.length && overlapExists(startTime, endTime)) {
+    ElMessage.warning('新增时段与既有时段重叠，请调整')
+    return
+  }
+  if (!currentScheme.value) return
+  addingPeriod.value = true
+  try {
+    await addPeriod(currentScheme.value.id, { periodType, startTime, endTime, price })
+    periods.value = (await listPeriods(currentScheme.value.id)) || []
+    ElMessage.success('时段已添加')
+  } finally {
+    addingPeriod.value = false
+  }
+}
+
+async function onDeletePeriod(row: TariffTouPeriod) {
+  if (!currentScheme.value) return
+  await deletePeriod(currentScheme.value.id, row.id)
+  periods.value = (await listPeriods(currentScheme.value.id)) || []
+  ElMessage.success('时段已删除')
+}
+
+// ==================== 阶梯档（stepped） ====================
+
+function resetStepForm() {
+  Object.assign(stepForm, {
+    id: undefined,
+    // 新档位默认接在最大档位之后
+    stepIndex: steps.value.reduce((max, s) => Math.max(max, s.stepIndex), 0) + 1,
+    lowerKwh: undefined,
+    upperKwh: undefined,
+    price: undefined
+  })
+}
+
+function editStep(row: TariffStep) {
+  Object.assign(stepForm, {
+    id: row.id,
+    stepIndex: row.stepIndex,
+    lowerKwh: row.lowerKwh,
+    upperKwh: row.upperKwh ?? undefined,
+    price: row.price
+  })
+}
+
+async function onSaveStep() {
+  if (!currentScheme.value) return
+  const { stepIndex, lowerKwh, upperKwh, price } = stepForm
+  if (stepIndex == null || lowerKwh == null || price == null) {
+    ElMessage.warning('请补全档位、下限与单价')
+    return
+  }
+  if (price < 0) {
+    ElMessage.warning('单价不能为负')
+    return
+  }
+  // 上限可空（上不封顶）；给定时须大于下限（与后端校验一致）
+  if (upperKwh != null && upperKwh <= lowerKwh) {
+    ElMessage.warning('上限须大于下限（留空表示上不封顶）')
+    return
+  }
+  savingDetail.value = true
+  try {
+    const payload = { stepIndex, lowerKwh, upperKwh: upperKwh ?? undefined, price }
+    if (stepForm.id) await updateStep(currentScheme.value.id, stepForm.id, payload)
+    else await addStep(currentScheme.value.id, payload)
+    steps.value = (await listSteps(currentScheme.value.id)) || []
+    resetStepForm()
+    ElMessage.success('阶梯档已保存')
+  } finally {
+    savingDetail.value = false
+  }
+}
+
+async function onDeleteStep(row: TariffStep) {
+  if (!currentScheme.value) return
+  await deleteStep(currentScheme.value.id, row.id)
+  steps.value = (await listSteps(currentScheme.value.id)) || []
+  ElMessage.success('阶梯档已删除')
+}
+
+// ==================== 需量电价（demand） ====================
+
+function resetDemandForm() {
+  Object.assign(demandForm, { id: undefined, demandType: 'max', pricePerKw: undefined })
+}
+
+function editDemand(row: TariffDemand) {
+  Object.assign(demandForm, { id: row.id, demandType: row.demandType, pricePerKw: row.pricePerKw })
+}
+
+async function onSaveDemand() {
+  if (!currentScheme.value) return
+  const { demandType, pricePerKw } = demandForm
+  if (pricePerKw == null) {
+    ElMessage.warning('请填写需量电价')
+    return
+  }
+  if (pricePerKw < 0) {
+    ElMessage.warning('需量电价不能为负')
+    return
+  }
+  savingDetail.value = true
+  try {
+    const payload = { demandType, pricePerKw }
+    if (demandForm.id) await updateDemand(currentScheme.value.id, demandForm.id, payload)
+    else await addDemand(currentScheme.value.id, payload)
+    demands.value = (await listDemands(currentScheme.value.id)) || []
+    resetDemandForm()
+    ElMessage.success('需量电价已保存')
+  } finally {
+    savingDetail.value = false
+  }
+}
+
+async function onDeleteDemand(row: TariffDemand) {
+  if (!currentScheme.value) return
+  await deleteDemand(currentScheme.value.id, row.id)
+  demands.value = (await listDemands(currentScheme.value.id)) || []
+  ElMessage.success('需量电价已删除')
+}
+</script>
+
+<style scoped>
+.form-hint {
+  color: var(--el-color-warning);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+.period-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+</style>

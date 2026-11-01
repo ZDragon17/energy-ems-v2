@@ -18,11 +18,12 @@
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="24">
         <div class="detail-card">
+          <!-- 取最新一期月账单（/billing/composition 按最近账期返回构成） -->
           <div class="detail-head">本月明细</div>
           <el-descriptions :column="4" border>
-            <el-descriptions-item label="套利收益">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
-            <el-descriptions-item label="需量管理收益">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
-            <el-descriptions-item label="服务费收入">¥ {{ fmtMoney(service) }}</el-descriptions-item>
+            <el-descriptions-item label="电度电费">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
+            <el-descriptions-item label="需量电费">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
+            <el-descriptions-item label="服务费收入（暂未接入）">¥ {{ fmtMoney(service) }}</el-descriptions-item>
             <el-descriptions-item label="合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
           </el-descriptions>
         </div>
@@ -67,6 +68,7 @@ const barOption = computed(() =>
 )
 
 const compositionData = computed(() => composition.data.value ?? [])
+// 后端 composition 当前仅有中文名（电度/需量电费支出口径），Wave C 加 code 前沿用 includes 匹配
 const arbitrage = computed(() => compositionData.value.find((i) => i.name.includes('套利'))?.value ?? 0)
 const demand = computed(() => compositionData.value.find((i) => i.name.includes('需量'))?.value ?? 0)
 const service = computed(() => compositionData.value.find((i) => i.name.includes('服务'))?.value ?? 0)

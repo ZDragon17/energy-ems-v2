@@ -18,11 +18,7 @@
           </div>
           <div class="row">
             <span class="k">当前功率</span>
-            <span class="v">{{ fmtNum(c.powerKw) }} kW</span>
-          </div>
-          <div class="row">
-            <span class="k">枪 SOC</span>
-            <span class="v">{{ fmtPct(c.soc) }}</span>
+            <span class="v">{{ c.powerKw == null ? '--' : fmtNum(c.powerKw) }} kW</span>
           </div>
           <div class="spark">
             <span class="k">状态灯</span>
@@ -38,17 +34,20 @@
 import { onUnmounted, ref } from 'vue'
 import PageContainer from '@/components/PageContainer.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { fmtNum, fmtPct } from '@/utils/format'
+import { fmtNum } from '@/utils/format'
 import request from '@/api/request'
 
-type ChargerStatus = 'idle' | 'charging' | 'fault'
+/**
+ * 后端正在调整 /dashboard/chargers 契约：soc 删除、status 改 charging/idle/offline。
+ * 前端按新契约渲染并容忍旧响应：soc 字段忽略不读；status 缺失回退 'idle'。
+ */
+type ChargerStatus = 'charging' | 'idle' | 'offline' | 'fault'
 
 interface Charger {
   id: number
   name: string
   status: ChargerStatus
-  powerKw: number
-  soc: number
+  powerKw: number | null
 }
 
 const chargers = ref<Charger[]>([])
@@ -62,10 +61,10 @@ async function reload() {
     const list = await request.get<unknown, Charger[]>('/dashboard/chargers')
     chargers.value = (Array.isArray(list) ? list : []).map((d, i) => ({
       id: d.id ?? i + 1,
-      name: d.name ?? `CD-${String(i + 1).padStart(2, '0')}`,
+      // 名称缺失显示 --，不编造编号
+      name: d.name ?? '--',
       status: (d.status as ChargerStatus) ?? 'idle',
-      powerKw: d.powerKw ?? 0,
-      soc: d.soc ?? 0
+      powerKw: d.powerKw ?? null
     }))
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载失败'
@@ -90,6 +89,7 @@ onUnmounted(() => clearInterval(poll))
 .charger-card.idle { border-top-color: var(--info-500); }
 .charger-card.charging { border-top-color: var(--success-500); }
 .charger-card.fault { border-top-color: var(--danger-500); }
+.charger-card.offline { border-top-color: var(--border-base); }
 .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .name { font-weight: 600; font-size: 15px; color: var(--text-primary); }
 .row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 13px; }
@@ -100,6 +100,7 @@ onUnmounted(() => clearInterval(poll))
 .dot.idle { background: var(--info-500); }
 .dot.charging { background: var(--success-500); animation: pulse 1.5s ease-in-out infinite; }
 .dot.fault { background: var(--danger-500); animation: pulse 0.8s ease-in-out infinite; }
+.dot.offline { background: var(--border-base); }
 @keyframes pulse {
   50% { opacity: 0.35; }
 }

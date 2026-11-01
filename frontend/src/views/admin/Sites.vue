@@ -20,6 +20,9 @@
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="站点名称" min-width="170" />
       <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
+      <el-table-column label="装机容量(kW)" width="130">
+        <template #default="{ row }">{{ fmtNum(row.capacityKw) }}</template>
+      </el-table-column>
       <el-table-column label="变压器容量(kVA)" width="140">
         <template #default="{ row }">{{ fmtNum(row.transformerKva) }}</template>
       </el-table-column>
@@ -52,6 +55,9 @@
         <el-form-item label="地址">
           <el-input v-model="form.address" />
         </el-form-item>
+        <el-form-item label="装机容量(kW)">
+          <el-input-number v-model="form.capacityKw" :min="0" />
+        </el-form-item>
         <el-form-item label="变压器容量(kVA)">
           <el-input-number v-model="form.transformerKva" :min="0" />
         </el-form-item>
@@ -73,10 +79,13 @@ import StatusTag from '@/components/StatusTag.vue'
 import { fmtNum } from '@/utils/format'
 import { listSites, createSite, updateSite, deleteSite, type Site } from '@/api/site'
 
+/** 后端 SiteSaveReq/SiteVO 均含 capacityKw（装机容量），api/site.ts 的 Site 暂缺此字段 */
+type SiteWithCapacity = Site & { capacityKw?: number }
+
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
 const dialogVisible = ref(false)
-const form = reactive<Partial<Site>>({ name: '', address: '', transformerKva: 0, status: 1 })
+const form = reactive<Partial<SiteWithCapacity>>({ name: '', address: '', capacityKw: 0, transformerKva: 0, status: 1 })
 
 async function loadSites(params: { page: number; size: number }) {
   return listSites({
@@ -90,12 +99,12 @@ function refresh() {
   tableRef.value?.refresh()
 }
 
-function openDialog(row?: Site) {
+function openDialog(row?: SiteWithCapacity) {
   if (row) {
     Object.assign(form, row)
   } else {
     // status 为后端 Integer（1=启用），type 为必填枚举（factory/evcs/home）
-    Object.assign(form, { id: undefined, name: '', type: 'factory', address: '', transformerKva: 0, status: 1 })
+    Object.assign(form, { id: undefined, name: '', type: 'factory', address: '', capacityKw: 0, transformerKva: 0, status: 1 })
   }
   dialogVisible.value = true
 }

@@ -7,11 +7,12 @@
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="username" label="操作人" width="120" />
       <el-table-column prop="action" label="动作" width="130" />
-      <el-table-column prop="target" label="对象" min-width="140" show-overflow-tooltip />
-      <el-table-column prop="detail" label="详情" min-width="220" show-overflow-tooltip />
+      <!-- 后端 SysOperationLog 无 target/detail 字段，改绑 module 与 params（入参快照已脱敏） -->
+      <el-table-column prop="module" label="模块" min-width="120" show-overflow-tooltip />
+      <el-table-column prop="params" label="入参" min-width="220" show-overflow-tooltip />
       <el-table-column prop="ip" label="IP" width="130" />
       <el-table-column label="时间" width="160">
-        <template #default="{ row }">{{ fmtTime(row.createdAt, true) }}</template>
+        <template #default="{ row }">{{ fmtTime(row.createTime, true) }}</template>
       </el-table-column>
     </ProTable>
   </PageContainer>

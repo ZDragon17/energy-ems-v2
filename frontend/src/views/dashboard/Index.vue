@@ -6,7 +6,10 @@
     <!-- KPI 行 -->
     <el-row :gutter="16">
       <el-col v-for="m in metricCards" :key="m.label" :span="6">
-        <StatCard v-bind="m" />
+        <!-- 今日收益/充电量按最新数据日统计，后端返回 dataDate 时副标注展示 -->
+        <StatCard v-bind="m">
+          <template v-if="dateExtra && (m.label === '今日收益' || m.label === '今日充电量')" #extra>{{ dateExtra }}</template>
+        </StatCard>
       </el-col>
     </el-row>
 
@@ -92,7 +95,8 @@ const overview = usePageData(() => getOverview())
 const curve = usePageData<PowerCurve>(() => getPowerCurve())
 const composition = usePageData<PieItem[]>(() => getEnergyComposition())
 const alerts = usePageData<AlertItem[]>(async () => {
-  const res = await listAlerts({ page: 1, pageSize: 5 })
+  // 副标题"仅展示未恢复告警"：查询即过滤 active，避免已确认记录混入
+  const res = await listAlerts({ page: 1, pageSize: 5, status: 'active' })
   return (res.records ?? res.list ?? []) as AlertItem[]
 })
 
@@ -100,6 +104,12 @@ usePolling(() => {
   void overview.reload()
   void curve.reload()
 }, 60_000)
+
+// 后端正在加 dataDate（数据日期），返回缺失时副标注不渲染，保持现状
+const dateExtra = computed(() => {
+  const d = overview.data.value?.dataDate
+  return d ? `数据日期 ${d}` : undefined
+})
 
 const metricCards = computed(() => [
   {
@@ -118,7 +128,7 @@ const metricCards = computed(() => [
   {
     label: '储能 SOC',
     value: fmtPct(overview.data.value?.soc),
-    icon: 'Battery',
+    icon: 'Suitcase',
     tone: 'warning' as const
   },
   {

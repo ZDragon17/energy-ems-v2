@@ -2,13 +2,9 @@
   <PageContainer>
     <template #title>光储充营收</template>
     <template #description>充电营收日/月维度统计与明细</template>
-    <template #actions>
-      <el-button type="primary" :icon="Download" :loading="exporting" @click="onExport">导出月度报表</el-button>
-    </template>
-
-    <ChartCard :title="mode === 'day' ? '日营收走势' : '月营收走势'" subtitle="元" :loading="revenue.loading.value" :error="revenue.error.value" :empty="trendEmpty" :option="barOption" height="320px" @retry="reload">
+    <ChartCard :title="mode === 'day' ? '日营收走势' : '月营收走势'" :subtitle="mode === 'day' ? '分时充电功率（kW）' : '营收（元）'" :loading="revenue.loading.value" :error="revenue.error.value" :empty="trendEmpty" :option="barOption" height="320px" @retry="reload">
       <template #extra>
-        <el-radio-group v-model="mode" size="small" @change="reload">
+        <el-radio-group v-model="mode" size="small">
           <el-radio-button value="day">日</el-radio-button>
           <el-radio-button value="month">月</el-radio-button>
         </el-radio-group>
@@ -37,7 +33,6 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Download } from '@element-plus/icons-vue'
 import PageContainer from '@/components/PageContainer.vue'
 import ChartCard from '@/components/ChartCard.vue'
 import ProTable from '@/components/ProTable.vue'
@@ -45,7 +40,6 @@ import { usePageData } from '@/composables/usePageData'
 import { barChartBase } from '@/utils/chartTheme'
 import { fmtMoney, fmtNum } from '@/utils/format'
 import request from '@/api/request'
-import { exportMonthly } from '@/api/billing'
 
 type Mode = 'day' | 'month'
 
@@ -80,7 +74,7 @@ const trendEmpty = computed(() =>
 
 const barOption = computed(() =>
   mode.value === 'day'
-    ? barChartBase(revenue.data.value?.dayLabels ?? [], revenue.data.value?.dayValues ?? [], { name: '营收', unit: ' 元' })
+    ? barChartBase(revenue.data.value?.dayLabels ?? [], revenue.data.value?.dayValues ?? [], { name: '充电功率', unit: ' kW' })
     : barChartBase(revenue.data.value?.monthLabels ?? [], revenue.data.value?.monthValues ?? [], { name: '营收', unit: ' 元' })
 )
 
@@ -92,21 +86,5 @@ async function loadDetails(params: { page: number; size: number }) {
   const rows = r?.list ?? []
   const from = (params.page - 1) * params.size
   return { records: rows.slice(from, from + params.size), total: rows.length }
-}
-
-const exporting = ref(false)
-async function onExport() {
-  exporting.value = true
-  try {
-    const blob = (await exportMonthly()) as unknown as Blob
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `evcs-monthly-${new Date().toISOString().slice(0, 10)}.xlsx`
-    a.click()
-    URL.revokeObjectURL(url)
-  } finally {
-    exporting.value = false
-  }
 }
 </script>

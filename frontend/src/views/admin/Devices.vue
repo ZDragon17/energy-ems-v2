@@ -28,12 +28,6 @@
       <el-table-column label="所属站点" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">{{ siteName(row.siteId) }}</template>
       </el-table-column>
-      <el-table-column label="SOC(%)" width="90">
-        <template #default="{ row }">{{ row.soc == null ? '--' : fmtNum(row.soc) }}</template>
-      </el-table-column>
-      <el-table-column label="功率(kW)" width="100">
-        <template #default="{ row }">{{ row.powerKw == null ? '--' : fmtNum(row.powerKw) }}</template>
-      </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
           <StatusTag :value="row.status" />
@@ -49,6 +43,7 @@
 
     <el-dialog v-model="dialogVisible" :title="form.id ? '编辑设备' : '新建设备'" width="480px">
       <el-form :model="form" label-width="90px">
+        <!-- siteId/productId/sn/name 均为后端 DeviceInstanceRequest 必填项，前端前置校验 -->
         <el-form-item label="产品模板" required>
           <el-select v-model="form.productId" placeholder="选择产品（决定设备类型）" style="width: 100%">
             <el-option
@@ -59,13 +54,13 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="设备 SN">
+        <el-form-item label="设备 SN" required>
           <el-input v-model="form.sn" placeholder="设备序列号" />
         </el-form-item>
-        <el-form-item label="名称">
+        <el-form-item label="名称" required>
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item label="所属站点">
+        <el-form-item label="所属站点" required>
           <el-select v-model="form.siteId" placeholder="选择站点">
             <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
@@ -85,7 +80,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
-import { fmtNum } from '@/utils/format'
 import { listDevices, createDevice, updateDevice, deleteDevice, type Device } from '@/api/device'
 import { listSites, type Site } from '@/api/site'
 import { listProducts, type ProductTemplate } from '@/api/product'
@@ -111,7 +105,9 @@ const dialogVisible = ref(false)
 const form = reactive<Partial<Device>>({ name: '', productId: undefined, sn: '', siteId: undefined })
 
 onMounted(() => {
-  listSites({ pageNum: 1, pageSize: 100 })
+  // 站点数可能超 100；后端 pageVisibleSites 对 pageSize 无服务端上限，
+  // 放大到 500 一次性拉全（不改成分页加载，站点字典量级有限，一次拉全换取实现简单）
+  listSites({ pageNum: 1, pageSize: 500 })
     .then((res) => {
       sites.value = (res.records ?? res.list ?? []) as Site[]
     })
@@ -167,9 +163,21 @@ function openDialog(row?: Device) {
 }
 
 async function onSave() {
-  // 后端 DeviceInstanceRequest：productId 必填，type 字段不存在
+  // 后端 DeviceInstanceRequest：productId/siteId/sn/name 均必填（@NotNull/@NotBlank）
   if (!form.productId) {
     ElMessage.warning('请选择产品模板')
+    return
+  }
+  if (!form.siteId) {
+    ElMessage.warning('请选择所属站点')
+    return
+  }
+  if (!form.sn?.trim()) {
+    ElMessage.warning('请填写设备 SN')
+    return
+  }
+  if (!form.name?.trim()) {
+    ElMessage.warning('请填写设备名称')
     return
   }
   const payload = {

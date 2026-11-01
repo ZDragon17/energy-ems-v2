@@ -22,7 +22,7 @@
 
       <div v-else-if="step === 1">
         <el-row :gutter="16">
-          <el-col v-for="p in PRODUCTS" :key="p.value" :span="6">
+          <el-col v-for="p in categoryOptions" :key="p.value" :span="6">
             <el-card
               shadow="hover"
               :class="['prod-card', { active: form.category === p.value }]"
@@ -53,7 +53,7 @@
               />
             </el-select>
             <div v-if="!productsLoading && !products.length" class="prod-hint">
-              该分类下暂无产品模板，请先在「系统管理 → 产品管理」创建
+              该分类下暂无产品模板，请先在「系统管理 → 产品物模型」创建
             </div>
           </el-form-item>
           <el-form-item label="设备 SN" required>
@@ -92,7 +92,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import request from '@/api/request'
-import { listProductsByCategory, type ProductTemplate } from '@/api/product'
+import { listProducts, listProductsByCategory, type ProductTemplate } from '@/api/product'
 import { listSites, type Site } from '@/api/site'
 
 const router = useRouter()
@@ -102,22 +102,35 @@ const sites = ref<Site[]>([])
 const products = ref<ProductTemplate[]>([])
 const productsLoading = ref(false)
 
-// 产品类型与后端设备分类字典对齐，value 必须是字面量联合而非 string
-type DeviceCategory = 'pcs' | 'inverter' | 'meter' | 'charger'
+interface CategoryOption {
+  value: string
+  label: string
+  desc: string
+}
 
-const PRODUCTS: Array<{ value: DeviceCategory; label: string; desc: string }> = [
-  { value: 'pcs', label: 'PCS', desc: '储能变流器' },
-  { value: 'inverter', label: 'Inverter', desc: '光伏逆变器' },
-  { value: 'meter', label: 'Meter', desc: '电表' },
-  { value: 'charger', label: 'Charger', desc: '充电桩' }
-]
+/** 已知品类的展示名；其余品类用 category 原文展示 */
+const CATEGORY_META: Record<string, { label: string; desc: string }> = {
+  pcs: { label: 'PCS', desc: '储能变流器' },
+  inverter: { label: 'Inverter', desc: '光伏逆变器' },
+  meter: { label: 'Meter', desc: '电表' },
+  charger: { label: 'Charger', desc: '充电桩' }
+}
+
+// 兜底四类：产品列表拉取失败/为空时仍可走完向导
+const DEFAULT_CATEGORIES: CategoryOption[] = Object.entries(CATEGORY_META).map(([value, meta]) => ({
+  value,
+  ...meta
+}))
+
+const categoryOptions = ref<CategoryOption[]>(DEFAULT_CATEGORIES)
 
 const form = reactive({
   siteId: undefined as number | undefined,
-  category: '' as DeviceCategory | '',
+  category: '',
   productId: undefined as number | undefined,
   sn: '',
   name: '',
+  // 协议字典来源：后端协议注册中心当前支持的接入协议（modbus/mqtt），后续扩展需同步后端
   protocol: 'modbus' as 'modbus' | 'mqtt'
 })
 
@@ -128,6 +141,16 @@ onMounted(async () => {
   } catch {
     /* 下拉空态 */
   }
+  // 品类卡由产品模板的 category 去重生成，新增品类无需改前端
+  try {
+    const all = (await listProducts()) || []
+    const cats = [...new Set(all.map((p) => p.category))].filter(Boolean)
+    if (cats.length) {
+      categoryOptions.value = cats.map((c) => ({ value: c, ...(CATEGORY_META[c] ?? { label: c, desc: '产品分类' }) }))
+    }
+  } catch {
+    /* 保留兜底四类 */
+  }
 })
 
 /** 进入设备信息步：按所选分类拉产品模板（提交需 productId，后端必填校验） */
@@ -135,7 +158,7 @@ async function enterInfo() {
   productsLoading.value = true
   form.productId = undefined
   try {
-    products.value = await listProductsByCategory(form.category as DeviceCategory)
+    products.value = await listProductsByCategory(form.category)
     step.value = 2
   } catch {
     /* error shown by interceptor；停留在分类步可重试 */

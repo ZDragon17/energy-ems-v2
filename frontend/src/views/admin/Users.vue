@@ -97,8 +97,9 @@ const roles = ref<RoleOption[]>([])
 const form = reactive<Partial<UserRow>>({ username: '', nickname: '', roleIds: [], password: '' })
 
 onMounted(() => {
+  // 角色是提权面、量级极小（个位数）；pageSize 拉大避免超 50 角色时下拉缺项
   request
-    .get<unknown, { records?: RoleOption[] }>('/system/roles', { params: { pageNum: 1, pageSize: 50 } })
+    .get<unknown, { records?: RoleOption[] }>('/system/roles', { params: { pageNum: 1, pageSize: 500 } })
     .then((res) => {
       roles.value = res.records ?? []
     })

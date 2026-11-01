@@ -3,16 +3,29 @@ import type { PageResult } from './site'
 
 export type AlertLevel = 'urgent' | 'important' | 'info'
 
-export type AlertStatus = 'active' | 'acknowledged' | 'recovered'
+/** 后端 AlertRecord.status：active / ack / recovered */
+export type AlertStatus = 'active' | 'ack' | 'recovered'
 
+/** 后端 AlertRecordVO 真实字段（实体 + levelLabel） */
 export interface AlertItem {
   id: number
+  siteId?: number
+  deviceId?: number
+  /** 命中规则ID */
+  ruleId?: number
   level: AlertLevel
-  title: string
-  content?: string
+  /** 级别中文标签：紧急 / 重要 / 提示 */
+  levelLabel?: string
+  /** 指标 */
+  metric?: string
+  /** 触发值 */
+  value?: number
+  message: string
   status: AlertStatus
-  deviceName?: string
-  createdAt: string
+  /** 触发时间 */
+  occurTime: string
+  ackTime?: string
+  recoverTime?: string
 }
 
 // 后端实际路由为 /api/alert/records（参数 size 非 pageSize），

@@ -34,6 +34,19 @@ export function listProducts() {
   return request.get<unknown, ProductTemplate[]>('/devices/products')
 }
 
+/** 新建产品模板（后端 ProductTemplateRequest：category/name 必填） */
+export function createProduct(data: Partial<ProductTemplate>) {
+  return request.post<unknown, ProductTemplate>('/devices/products', data)
+}
+
+export function updateProduct(id: number, data: Partial<ProductTemplate>) {
+  return request.put<unknown, ProductTemplate>(`/devices/products/${id}`, data)
+}
+
+export function deleteProduct(id: number) {
+  return request.delete(`/devices/products/${id}`)
+}
+
 export function listProductsByCategory(category: string) {
   return request.get<unknown, ProductTemplate[]>(`/devices/products/category/${category}`)
 }

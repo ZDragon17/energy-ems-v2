@@ -69,6 +69,7 @@ import type { EChartsOption } from 'echarts'
 import { getOverview, getPowerCurve, getEnergyComposition } from '@/api/revenue'
 import { getPublicWhiteLabel } from '@/api/site'
 import request from '@/api/request'
+import { useAppStore } from '@/stores/app'
 import { usePolling } from '@/composables/usePageData'
 
 /**
@@ -79,7 +80,9 @@ import { usePolling } from '@/composables/usePageData'
 const DESIGN_W = 1920
 const DESIGN_H = 1080
 
-const systemName = ref('工业园区能源管理中心')
+const appStore = useAppStore()
+/** 默认标题用全局白标 systemName；公开接口拉到配置后再覆盖 */
+const systemName = computed(() => appStore.systemName)
 const now = ref('')
 const todayRevenue = ref('0.00')
 const todayChargeKwh = ref('0.00')
@@ -91,7 +94,9 @@ interface AlertRow {
   message: string
 }
 const alerts = ref<AlertRow[]>([])
-const alertCount = computed(() => alerts.value.length)
+/** 活动告警总数（分页 total），与展示条数解耦 */
+const totalCount = ref(0)
+const alertCount = computed(() => totalCount.value)
 
 const powerChartRef = ref<HTMLElement>()
 const socChartRef = ref<HTMLElement>()
@@ -136,8 +141,10 @@ const powerOption = (hours: string[], load: number[], pv: number[]): EChartsOpti
   ]
 })
 
-/** 仪表盘：隐藏刻度数字（旧版刻度互相重叠成乱码），只留进度弧 + 中心值 */
-const gaugeOption = (value: number, color: string): EChartsOption => ({
+/** 仪表盘：隐藏刻度数字（旧版刻度互相重叠成乱码），只留进度弧 + 中心值。
+ * max 动态取整百上限（超 100% 不再静默截断）；超载时进度弧变红。
+ * value 为 null（后端离线无数据）时显示"--"且不画进度弧，不伪装成 0%。 */
+const gaugeOption = (value: number | null, color: string): EChartsOption => ({
   backgroundColor: 'transparent',
   series: [
     {
@@ -145,7 +152,7 @@ const gaugeOption = (value: number, color: string): EChartsOption => ({
       startAngle: 210,
       endAngle: -30,
       min: 0,
-      max: 100,
+      max: value == null ? 100 : Math.max(100, Math.ceil(value / 100) * 100),
       radius: '95%',
       center: ['50%', '58%'],
       axisLine: { lineStyle: { width: 14, color: [[1, bsAxis]] } },
@@ -153,16 +160,16 @@ const gaugeOption = (value: number, color: string): EChartsOption => ({
       splitLine: { show: false },
       axisLabel: { show: false },
       pointer: { show: false },
-      progress: { show: true, width: 14, itemStyle: { color } },
+      progress: { show: value != null, width: 14, itemStyle: { color } },
       detail: {
-        valueAnimation: true,
+        valueAnimation: value != null,
         offsetCenter: [0, 0],
-        formatter: '{value}%',
+        formatter: value == null ? '--' : '{value}%',
         fontSize: 30,
         fontWeight: 700,
         color: '#e3f2fd'
       },
-      data: [{ value: Math.min(100, Math.max(0, value)) }]
+      data: [{ value: Math.max(0, value ?? 0), itemStyle: { color: value != null && value > 100 ? '#ef5350' : color } }]
     }
   ]
 })
@@ -210,10 +217,12 @@ const touOption = (data: { name: string; value: number }[]): EChartsOption => ({
 
 async function loadAlerts() {
   try {
-    const r = await request.get<unknown, { records?: Record<string, unknown>[]; list?: Record<string, unknown>[] }>(
+    const r = await request.get<unknown, { records?: Record<string, unknown>[]; list?: Record<string, unknown>[]; total?: number }>(
       '/alert/records', { params: { status: 'active', page: 1, size: 10 } })
+    // 头部计数用分页 total（活动告警总数），列表仍只展示前 10 条
     const rows = r?.records || r?.list || []
-    alerts.value = rows.map((a, i) => ({
+    totalCount.value = typeof r?.total === 'number' ? r.total : rows.length
+    alerts.value = rows.slice(0, 10).map((a, i) => ({
       id: Number(a.id ?? i),
       level: String(a.level ?? 'info'),
       time: String(a.occurTime ?? '').slice(5, 16).replace('T', ' '),
@@ -237,8 +246,10 @@ async function loadData() {
       minimumFractionDigits: 2, maximumFractionDigits: 2
     })
     todayChargeKwh.value = Number(o.todayChargeKwh ?? 0).toFixed(2)
-    socChart?.setOption(gaugeOption(Number(o.soc ?? 0), '#4ade80'))
-    loadChart?.setOption(gaugeOption(Number(o.transformerLoadPct ?? 0), '#fbbf24'))
+    // soc/transformerLoadPct 离线时后端返回 null：仪表显示"--"，不伪装成 0%
+    socChart?.setOption(gaugeOption(o.soc == null ? null : Number(o.soc), '#4ade80'))
+    // 变压器负荷：传入原始值，gaugeOption 内部处理超 100% 变红与动态 max
+    loadChart?.setOption(gaugeOption(o.transformerLoadPct == null ? null : Number(o.transformerLoadPct), '#fbbf24'))
   }
   if (curve.status === 'fulfilled' && curve.value?.load?.length) {
     const hours = curve.value.hours?.length
@@ -273,13 +284,13 @@ onMounted(() => {
   powerChart = mk(powerChartRef.value, powerOption(
     Array.from({ length: 24 }, (_, i) => `${i}:00`), new Array(24).fill(0), new Array(24).fill(0)
   ))
-  socChart = mk(socChartRef.value, gaugeOption(0, '#4ade80'))
-  loadChart = mk(loadChartRef.value, gaugeOption(0, '#fbbf24'))
+  socChart = mk(socChartRef.value, gaugeOption(null, '#4ade80'))
+  loadChart = mk(loadChartRef.value, gaugeOption(null, '#fbbf24'))
   rankChart = mk(rankChartRef.value, rankOption([], []))
   touChart = mk(touChartRef.value, touOption([]))
 
   getPublicWhiteLabel()
-    .then((w) => { if (w?.systemName) systemName.value = w.systemName })
+    .then((w) => { appStore.systemName = w?.systemName || appStore.systemName })
     .catch(() => { /* 用默认标题 */ })
 
   void loadData()

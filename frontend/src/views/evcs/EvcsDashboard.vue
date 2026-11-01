@@ -5,13 +5,17 @@
 
     <el-row :gutter="16">
       <el-col v-for="m in metricCards" :key="m.label" :span="6">
-        <StatCard v-bind="m" />
+        <StatCard v-bind="m">
+          <!-- 口径副标注：利用率=有充电功率的小时占比；营收/充电量按最新数据日（非自然日） -->
+          <template v-if="m.label === '桩利用率'" #extra>有充电功率的小时占比</template>
+          <template v-else-if="m.label === '今日营收' || m.label === '今日充电量'" #extra>{{ dayLabel }}</template>
+        </StatCard>
       </el-col>
     </el-row>
 
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="16">
-        <ChartCard title="近 12 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" @retry="overview.reload" />
+        <ChartCard title="近 24 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" @retry="overview.reload" />
       </el-col>
       <el-col :span="8">
         <ChartCard title="收入构成" subtitle="元" :loading="overview.loading.value" :error="overview.error.value" :empty="revenueEmpty" :option="pieOption" height="340px" @retry="overview.reload" />
@@ -27,7 +31,7 @@ import StatCard from '@/components/StatCard.vue'
 import ChartCard from '@/components/ChartCard.vue'
 import { usePageData, usePolling } from '@/composables/usePageData'
 import { lineChartBase, pieChartBase } from '@/utils/chartTheme'
-import { fmtMoney, fmtPct } from '@/utils/format'
+import { fmtMoney, fmtNum, fmtPct } from '@/utils/format'
 import request from '@/api/request'
 
 interface EvcsOverview {
@@ -38,6 +42,8 @@ interface EvcsOverview {
   hours: string[]
   chargePower: number[]
   items: { name: string; value: number }[]
+  /** 数据日期（YYYY-MM-DD），后端灰度中，旧响应缺失 */
+  dataDate?: string
 }
 
 const overview = usePageData<EvcsOverview>(() =>
@@ -46,11 +52,17 @@ const overview = usePageData<EvcsOverview>(() =>
 
 usePolling(() => void overview.reload(), 60_000)
 
+// dataDate 存在时副标注展示精确数据日期，缺失时兜底"按最新数据日统计"
+const dayLabel = computed(() => {
+  const d = overview.data.value?.dataDate
+  return d ? `数据日期 ${d}` : '按最新数据日统计'
+})
+
 const metricCards = computed(() => [
   { label: '今日营收', value: fmtMoney(overview.data.value?.todayRevenue), prefix: '¥', icon: 'Money', tone: 'success' as const },
-  { label: '今日充电量', value: overview.data.value?.todayChargeKwh ?? '--', suffix: 'kWh', icon: 'Lightning', tone: 'brand' as const },
+  { label: '今日充电量', value: fmtNum(overview.data.value?.todayChargeKwh), suffix: 'kWh', icon: 'Lightning', tone: 'brand' as const },
   { label: '桩利用率', value: fmtPct(overview.data.value?.chargerUtilPct), icon: 'Odometer', tone: 'warning' as const },
-  { label: '储能 SOC', value: fmtPct(overview.data.value?.storageSoc), icon: 'Battery', tone: 'brand' as const }
+  { label: '储能 SOC', value: fmtPct(overview.data.value?.storageSoc), icon: 'Suitcase', tone: 'brand' as const }
 ])
 
 const chargeAllZero = computed(() => !(overview.data.value?.chargePower ?? []).some((v) => v !== 0))

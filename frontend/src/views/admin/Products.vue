@@ -2,8 +2,11 @@
   <PageContainer>
     <template #title>产品物模型</template>
     <template #description>产品模板、物模型版本化发布与 Modbus 寄存器映射</template>
+    <template #actions>
+      <el-button type="primary" @click="openProductDialog()">新建产品</el-button>
+    </template>
 
-    <ProTable :loader="loadProducts" :default-page-size="20">
+    <ProTable ref="tableRef" :loader="loadProducts" :default-page-size="20">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="产品名称" min-width="150" />
       <el-table-column prop="category" label="品类" width="110" />
@@ -14,13 +17,59 @@
           <StatusTag :value="row.status === 1 ? 'enabled' : 'disabled'" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="200" fixed="right">
+      <el-table-column label="操作" width="260" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openThingModel(row)">物模型</el-button>
           <el-button link type="primary" @click="openRegisterMap(row)">寄存器映射</el-button>
+          <el-button link type="primary" @click="openProductDialog(row)">编辑</el-button>
+          <el-button link type="danger" @click="onDeleteProduct(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
+
+    <!-- 产品新建/编辑 -->
+    <el-dialog v-model="productVisible" :title="productForm.id ? '编辑产品' : '新建产品'" width="560px">
+      <el-form :model="productForm" label-width="100px">
+        <el-form-item label="品类" required>
+          <!-- 从已有产品去重生成 + 允许手输新品类（与接入向导品类卡同源） -->
+          <el-select
+            v-model="productForm.category"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="选择或输入品类"
+            style="width: 100%"
+          >
+            <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="产品名称" required>
+          <el-input v-model="productForm.name" placeholder="如 华为 SUN2000-50KTL" />
+        </el-form-item>
+        <el-form-item label="厂商">
+          <el-input v-model="productForm.manufacturer" />
+        </el-form-item>
+        <el-form-item label="型号">
+          <el-input v-model="productForm.model" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="productForm.status" :active-value="1" :inactive-value="0" active-text="启用" />
+        </el-form-item>
+        <el-form-item label="物模型 JSON">
+          <el-input
+            v-model="productForm.thingModelJson"
+            type="textarea"
+            :rows="5"
+            placeholder='可选，如 {"properties":[...]}；也可创建后在「物模型」里发布'
+            spellcheck="false"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="productVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingProduct" @click="onSaveProduct">保存</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 物模型编辑与版本历史 -->
     <el-dialog v-model="modelVisible" :title="`物模型 - ${current?.name ?? ''}`" width="760px" top="6vh">
@@ -95,24 +144,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtTime } from '@/utils/format'
 import {
+  createProduct,
+  deleteProduct,
   getRegisterMap,
   listProducts,
   listThingModelVersions,
   publishThingModel,
   saveRegisterMap,
+  updateProduct,
   validateThingModel,
   type ProductTemplate,
   type RegisterMap,
   type ThingModelVersion
 } from '@/api/product'
 
+const tableRef = ref<InstanceType<typeof ProTable>>()
 const current = ref<ProductTemplate | null>(null)
 
 const modelVisible = ref(false)
@@ -125,11 +178,60 @@ const mapVisible = ref(false)
 const registers = ref<RegisterMap[]>([])
 const savingMap = ref(false)
 
+const productVisible = ref(false)
+const savingProduct = ref(false)
+const productForm = ref<Partial<ProductTemplate>>({})
+
+/** 品类字典：从已有产品去重 + 内置兜底四类（与接入向导品类卡同源，不再写死为唯一来源） */
+const DEFAULT_CATEGORIES = ['pcs', 'inverter', 'meter', 'charger']
+const categoryOptions = computed(() => {
+  const all = (tableRows.value || []).map((p) => p.category).filter(Boolean)
+  return [...new Set([...all, ...DEFAULT_CATEGORIES])]
+})
+
+/** 缓存全量产品列表：品类字典与分页共用 */
+const tableRows = ref<ProductTemplate[]>([])
+
 /** 产品模板为小表（非分页接口），整表返回后本地交给 ProTable 管理分页壳 */
 async function loadProducts(params: { page: number; size: number }) {
   const all = (await listProducts()) || []
+  tableRows.value = all
   const from = (params.page - 1) * params.size
   return { records: all.slice(from, from + params.size), total: all.length }
+}
+
+function openProductDialog(row?: ProductTemplate) {
+  productForm.value = row
+    ? { ...row }
+    : { id: undefined, category: '', name: '', manufacturer: '', model: '', thingModelJson: '', status: 1 }
+  productVisible.value = true
+}
+
+async function onSaveProduct() {
+  const f = productForm.value
+  if (!f.category?.trim() || !f.name?.trim()) {
+    ElMessage.warning('品类与产品名称不能为空')
+    return
+  }
+  savingProduct.value = true
+  try {
+    if (f.id) await updateProduct(f.id, f)
+    else await createProduct(f)
+    ElMessage.success('保存成功')
+    productVisible.value = false
+    tableRef.value?.reload()
+  } finally {
+    savingProduct.value = false
+  }
+}
+
+async function onDeleteProduct(row: ProductTemplate) {
+  await ElMessageBox.confirm(`确认删除产品「${row.name}」？已接入该产品的设备不受影响，但无法再按此模板接入新设备。`, '提示', {
+    type: 'warning'
+  })
+  await deleteProduct(row.id)
+  ElMessage.success('已删除')
+  tableRef.value?.reload()
 }
 
 async function openThingModel(row: ProductTemplate) {
