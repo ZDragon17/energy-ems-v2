@@ -1,7 +1,7 @@
 # 技术债账本
 
 > PLAN 纪律：每期结束更新本文件，标注已还 / 新增 / 延期项。
-> 更新时间：2026-11-01（蜂群复审补强批次）
+> 更新时间：2026-11-02（死代码清理批次）
 
 ## 本期已还
 
@@ -10,6 +10,9 @@
 | Dashboard 24h 曲线对原表整窗聚合 | M1 现状盘点 | `hourlyAgg` 路由到 `hourly_telemetry_agg` 聚合层（da22154） |
 | Modbus 解码器无 CRC 校验、伪造空 SN | M2.1 代码盘点 | `ModbusRtuCodec`：CRC-16 前置 + DeviceContext 供身份（c5b6585） |
 | 旧协议 SPI「有接口无链路」（dispatcher 无人调用） | M2.1 代码盘点 | 入站链路真实接入 `ProtocolRegistry` 路由；旧链路保留待清理（c5b6585） |
+| 旧 `ProtocolDispatcher` 死代码 | M2 批次记录（零引用确认后删除） | 补强批次删除（ProtocolSpiIT 历史对比使命完成） |
+| 旧 `ProtocolDecoder` 实现类（MqttProtocolDecoder/ModbusProtocolDecoder）+ `ProtocolDecoder` 接口 | 本期已还 | 死代码清理批次（2026-11-02）：生产链路走 `ProtocolRegistry`→`ProtocolCodec`（TelemetryInboundHandler.java:79-92），旧 Decoder 仅被自测试引用，连同 MqttProtocolDecoderTest、ProtocolSpiIT 对比用例一并删除；`TelemetryFrame` 仍被 iot/protocol 新 Codec 复用故保留 |
+| `DeviceShadowService`（iot/shadow/）+ `OtaService`（iot/ota/，含 Firmware/OtaTask/OtaTaskDevice 及三 Mapper） | 本期已还 | 死代码清理批次（2026-11-02）：全仓 grep 仅 DeviceLifecycleIT 自测试引用、无 Controller/调度器调用方；四张空表（device_shadow/firmware/ota_task/ota_task_device，count=0 已实测）由 V16 DROP；DeviceLifecycleIT 保留 API-Key 用例 |
 | 聚合层最近一小时曲线空/旧（注释承诺未实现） | 补强批次 | `hourlyAgg` 刷新盲区原表直查覆盖（staleBoundary 起 2 桶） |
 | BillScheduleService 绕过幂等引擎 | M4 批次记录 | 调度统一切 `BillingJobService`（runDailyBill/runMonthlyBill），调度即留痕可审计（BillingScheduleIT 实证） |
 | 下行命令直连 MqttOutboundGateway 未走 Codec.encode | M2 批次记录 | DeviceCommandService/OtaService 统一 encode 链路，Modbus 下行得合法 CRC 帧（DeviceCommandFlowIT） |
@@ -23,7 +26,6 @@
 
 | 债 | 为什么现在欠 | 触发条件 |
 |---|---|---|
-| 旧 `ProtocolDecoder` 实现类（MqttProtocolDecoder/ModbusProtocolDecoder）仍保留 | ProtocolSpiIT 新旧解码一致性对比仍在引用 | ProtocolSpiIT 稳定跑 2 个里程碑后随对比用例一起退役 |
 | DeviceProtocolCache 与 TelemetryBuffer 两套 SN 缓存并存 | 职责不同（正缓存供路由 / 负缓存防打库），合并反而耦合 | 设备身份服务统一时合并 |
 | 物模型前端可视化编辑器未做 | 后端 API/版本化/校验已闭环，编辑器属 UI 增值项 | 厂商接入真实物模型需求出现时 |
 
@@ -68,6 +70,15 @@
 | 依赖 CVE 扫描为一次性人工审计（OSV 批查） | 无 CI 内自动化扫描（NVD 全量镜像在网络受限环境不稳定） | CI 接入 OWASP dependency-check 或定期（季度）重跑人工审计 |
 
 ## 延期（YAGNI 显式推迟，非遗忘）
+
+### 死代码清理批次保留项（2026-11-02，明确不删只登记）
+
+| 项 | 保留原因 | 决策时点 |
+|---|---|---|
+| manual_meter 全链路（BillingController /manual-meter + ManualMeterService/ManualMeter/Mapper） | Controller javadoc 曾声称"人工电量直接参与计费"，但计费引擎（TelemetryTariffComputeServiceImpl）只从 device_telemetry 的 importKwh 聚合电量，不读 manual_meter，javadoc 已改为如实描述"当前不参与计费"。接计费属金额口径变更（卡点 1），是否接线（人工抄表并入账单）还是整链路删除，须 Wave C 业务对账后决定，清理批次不擅自取舍 | Wave C 业务对账 |
+| mobile/ 目录（前端移动端 App 壳） | 部分 API 指向不存在的后端接口，属纯壳；但整 App 删除超出本次清理范围（涉及前端工程与产品决策），整目录登记待定 | 移动端专项评估 |
+| MQTT 设备鉴权依赖 broker ACL（应用层无法校验） | 后端是 EMQX 唯一订阅端，入站消息只带 topic+payload，拿不到发布设备的连接身份（username/clientId 在 broker 连接态）；未配 ACL 时越权设备可伪造他机 SN 遥测。已在 MqttConfig javadoc 如实注明，HTTP 链路（device_api_key）已校验不受影响 | 部署 EMQX 时配 HTTP 认证回调 /api/device-auth/verify + 每客户端仅可发 energy/{自己sn}/telemetry 的 ACL |
+| RLS 策略已摘除（V17） | V8 的 app.current_site_id 会话变量全库从未设置，策略从未过滤过任何行，属虚假安全感；多租户隔离实际由应用层 TenantContext 承担（fail-closed）。site_id 列/触发器/索引保留 | 若未来要数据库层隔离：先设计会话变量协议（TenantContext 是站点集合，单值变量对不上）再重建 |
 
 | 项 | 推迟理由 |
 |---|---|

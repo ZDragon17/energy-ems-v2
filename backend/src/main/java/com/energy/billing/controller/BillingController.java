@@ -134,7 +134,9 @@ public class BillingController {
     }
 
     /**
-     * 录入手工抄表（管理员：人工电量直接参与计费）。
+     * 录入手工抄表（管理员）。
+     * <p>注意：当前计费引擎只从 device_telemetry 的 importKwh 聚合电量，
+     * 人工抄表记录仅作台账留存，不参与计费；接线与否待 Wave C 业务对账后决定。
      *
      * @param req 请求
      * @return 记录

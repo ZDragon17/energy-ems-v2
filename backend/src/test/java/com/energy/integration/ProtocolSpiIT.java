@@ -23,14 +23,13 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * M2.1 协议 SPI 内核回归：
- * 注册中心路由 / 新旧解码一致性（PLAN 风险表要求新旧并行 IT 对比）/
- * Modbus CRC 校验 / 入站链路真实走协议路由落库。
+ * 注册中心路由 / MQTT JSON 解码（单帧与批量）/ Modbus CRC 校验 / 入站链路真实走协议路由落库。
+ * 注：原「新旧解码一致性」对比已随旧 device/decoder 死代码清理移除（见 TECH-DEBT.md）。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -44,10 +43,6 @@ class ProtocolSpiIT extends AbstractIT {
 
     @Autowired
     private ModbusRtuCodec modbusRtuCodec;
-
-    /** 旧 SPI 实现（直接注入具体 Bean；Map 注入按 Bean 名聚合，不按 protocolCode） */
-    @Autowired
-    private com.energy.device.decoder.MqttProtocolDecoder legacyMqttDecoder;
 
     @Autowired
     private TelemetryInboundHandler inboundHandler;
@@ -67,20 +62,17 @@ class ProtocolSpiIT extends AbstractIT {
     }
 
     /**
-     * 新旧 MQTT JSON 解码语义一致（单帧 {sn,metric,value}）。
+     * MQTT JSON 单帧解码（{sn,metric,value}）。
      */
     @Test
-    void mqttDecodeMatchesLegacyDecoder() {
+    void mqttDecodeSingleFrame() {
         byte[] payload = ("{\"sn\":\"" + SN + "\",\"metric\":\"soc\",\"value\":55.5}").getBytes();
-        assertNotNull(legacyMqttDecoder, "旧 MqttProtocolDecoder 应仍在容器中");
+        List<TelemetryFrame> frames = mqttJsonCodec.decode(payload, DeviceContext.of(SN, "mqtt"));
 
-        TelemetryFrame legacyFrame = legacyMqttDecoder.decode(payload);
-        List<TelemetryFrame> newFrames = mqttJsonCodec.decode(payload, DeviceContext.of(SN, "mqtt"));
-
-        assertEquals(1, newFrames.size());
-        assertEquals(legacyFrame.sn(), newFrames.get(0).sn());
-        assertEquals(legacyFrame.metric(), newFrames.get(0).metric());
-        assertEquals(0, legacyFrame.value().compareTo(newFrames.get(0).value()));
+        assertEquals(1, frames.size());
+        assertEquals(SN, frames.get(0).sn());
+        assertEquals("soc", frames.get(0).metric());
+        assertEquals(0, BigDecimal.valueOf(55.5).compareTo(frames.get(0).value()));
     }
 
     /**
