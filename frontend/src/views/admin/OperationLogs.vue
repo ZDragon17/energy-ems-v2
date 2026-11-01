@@ -1,74 +1,32 @@
 <template>
-  <el-card shadow="never">
-    <template #header>操作日志</template>
+  <PageContainer>
+    <template #title>操作日志</template>
+    <template #description>平台操作审计记录</template>
 
-    <el-table :data="list" v-loading="loading" border>
-      <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="username" label="操作人" width="140" />
-      <el-table-column prop="action" label="操作" width="180" />
-      <el-table-column prop="target" label="对象" width="180" />
-      <el-table-column prop="detail" label="详情" min-width="240" show-overflow-tooltip />
-      <el-table-column prop="ip" label="IP" width="140" />
-      <el-table-column prop="createdAt" label="时间" width="180" />
-    </el-table>
-
-    <el-pagination
-      class="pager"
-      v-model:current-page="page"
-      v-model:page-size="pageSize"
-      :total="total"
-      :page-sizes="[10, 20, 50]"
-      layout="total, sizes, prev, pager, next"
-      @size-change="loadData"
-      @current-change="loadData"
-    />
-  </el-card>
+    <ProTable :loader="loadLogs">
+      <el-table-column prop="id" label="ID" width="70" />
+      <el-table-column prop="username" label="操作人" width="120" />
+      <el-table-column prop="action" label="动作" width="130" />
+      <el-table-column prop="target" label="对象" min-width="140" show-overflow-tooltip />
+      <el-table-column prop="detail" label="详情" min-width="220" show-overflow-tooltip />
+      <el-table-column prop="ip" label="IP" width="130" />
+      <el-table-column label="时间" width="160">
+        <template #default="{ row }">{{ fmtTime(row.createdAt, true) }}</template>
+      </el-table-column>
+    </ProTable>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import PageContainer from '@/components/PageContainer.vue'
+import ProTable from '@/components/ProTable.vue'
+import { fmtTime } from '@/utils/format'
 import request from '@/api/request'
 
-interface LogRow {
-  id: number
-  username: string
-  action: string
-  target?: string
-  detail?: string
-  ip?: string
-  createdAt: string
+/** 后端 /api/operation-logs（page/size 参数），返回 MP Page（records） */
+async function loadLogs(params: { page: number; size: number }) {
+  return request.get<unknown, { records?: unknown[]; total: number }>('/operation-logs', {
+    params: { page: params.page, size: params.size }
+  })
 }
-
-const list = ref<LogRow[]>([])
-const total = ref(0)
-const page = ref(1)
-const pageSize = ref(10)
-const loading = ref(false)
-
-async function loadData() {
-  loading.value = true
-  try {
-    // 后端 /api/operation-logs（本夜补齐的 Controller），返回 MP Page（records）
-    const r = await request.get<unknown, { records?: LogRow[]; list?: LogRow[]; total: number }>('/operation-logs', {
-      params: { page: page.value, size: pageSize.value }
-    })
-    list.value = r.records || r.list || []
-    total.value = r.total
-  } catch {
-    list.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(loadData)
 </script>
-
-<style scoped>
-.pager {
-  margin-top: 12px;
-  justify-content: flex-end;
-  display: flex;
-}
-</style>

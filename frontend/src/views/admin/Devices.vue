@@ -1,50 +1,49 @@
 <template>
-  <el-card shadow="never">
-    <template #header>
-      <div class="head">
-        <span>设备管理</span>
-        <el-button type="primary" @click="openDialog()">新建设备</el-button>
-      </div>
+  <PageContainer>
+    <template #title>设备列表</template>
+    <template #description>全部接入设备的运行状态总览</template>
+    <template #actions>
+      <el-button type="primary" @click="openDialog()">新建设备</el-button>
     </template>
 
-    <el-input
-      v-model="keyword"
-      placeholder="搜索设备名"
-      clearable
-      style="width: 240px; margin-bottom: 12px"
-      @change="onSearch"
-    />
+    <ProTable ref="tableRef" :loader="loadDevices">
+      <template #search>
+        <el-input
+          v-model="keyword"
+          placeholder="搜索设备名"
+          clearable
+          style="width: 220px"
+          @change="refresh"
+        />
+        <el-select v-model="siteId" placeholder="全部站点" clearable style="width: 180px" @change="refresh">
+          <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
+        </el-select>
+      </template>
 
-    <el-table :data="list" v-loading="loading" border>
-      <el-table-column prop="id" label="ID" width="80" />
+      <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="设备名称" min-width="160" />
-      <el-table-column prop="type" label="类型" width="120" />
-      <el-table-column prop="siteId" label="站点ID" width="100" />
-      <el-table-column prop="soc" label="SOC(%)" width="100">
-        <template #default="{ row }">{{ row.soc?.toFixed(2) ?? '-' }}</template>
+      <el-table-column prop="type" label="类型" width="110" />
+      <el-table-column label="所属站点" min-width="150" show-overflow-tooltip>
+        <template #default="{ row }">{{ siteName(row.siteId) }}</template>
       </el-table-column>
-      <el-table-column prop="powerKw" label="功率(kW)" width="110">
-        <template #default="{ row }">{{ row.powerKw?.toFixed(2) ?? '-' }}</template>
+      <el-table-column label="SOC(%)" width="90">
+        <template #default="{ row }">{{ row.soc == null ? '--' : fmtNum(row.soc) }}</template>
       </el-table-column>
-      <el-table-column prop="status" label="状态" width="100" />
-      <el-table-column label="操作" width="160">
+      <el-table-column label="功率(kW)" width="100">
+        <template #default="{ row }">{{ row.powerKw == null ? '--' : fmtNum(row.powerKw) }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="100">
+        <template #default="{ row }">
+          <StatusTag :value="row.status" />
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="150" fixed="right">
         <template #default="{ row }">
           <el-button size="small" @click="openDialog(row)">编辑</el-button>
           <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
-    </el-table>
-
-    <el-pagination
-      class="pager"
-      v-model:current-page="page"
-      v-model:page-size="pageSize"
-      :total="total"
-      :page-sizes="[10, 20, 50]"
-      layout="total, sizes, prev, pager, next"
-      @size-change="loadData"
-      @current-change="loadData"
-    />
+    </ProTable>
 
     <el-dialog v-model="dialogVisible" :title="form.id ? '编辑设备' : '新建设备'" width="480px">
       <el-form :model="form" label-width="90px">
@@ -52,10 +51,14 @@
           <el-input v-model="form.name" />
         </el-form-item>
         <el-form-item label="类型">
-          <el-input v-model="form.type" placeholder="如：PCS / BMS / 电表" />
+          <el-select v-model="form.type" placeholder="选择设备类型">
+            <el-option v-for="t in DEVICE_TYPES" :key="t" :label="t" :value="t" />
+          </el-select>
         </el-form-item>
-        <el-form-item label="站点ID">
-          <el-input-number v-model="form.siteId" :min="0" />
+        <el-form-item label="所属站点">
+          <el-select v-model="form.siteId" placeholder="选择站点">
+            <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
+          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -63,49 +66,64 @@
         <el-button type="primary" @click="onSave">保存</el-button>
       </template>
     </el-dialog>
-  </el-card>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import PageContainer from '@/components/PageContainer.vue'
+import ProTable from '@/components/ProTable.vue'
+import StatusTag from '@/components/StatusTag.vue'
+import { fmtNum } from '@/utils/format'
 import { listDevices, createDevice, updateDevice, deleteDevice, type Device } from '@/api/device'
+import { listSites, type Site } from '@/api/site'
 
-const list = ref<Device[]>([])
-const total = ref(0)
-const page = ref(1)
-const pageSize = ref(10)
+const DEVICE_TYPES = ['PCS', 'BMS', '电表', '逆变器', '充电桩', '气象站']
+
+const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
-const loading = ref(false)
+const siteId = ref<number | undefined>()
+const sites = ref<Site[]>([])
 const dialogVisible = ref(false)
-const form = reactive<Partial<Device>>({ name: '', type: '', siteId: undefined })
+const form = reactive<Partial<Device>>({ name: '', type: 'PCS', siteId: undefined })
 
-async function loadData() {
-  loading.value = true
-  try {
-    const r = await listDevices({
-      page: page.value,
-      pageSize: pageSize.value,
-      keyword: keyword.value || undefined
+onMounted(() => {
+  listSites({ pageNum: 1, pageSize: 100 })
+    .then((res) => {
+      sites.value = (res.records ?? res.list ?? []) as Site[]
     })
-    list.value = Array.isArray(r) ? r : r.records || r.list || []
-    total.value = Array.isArray(r) ? r.length : r.total || 0
-  } catch {
-    list.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
+    .catch(() => { /* 筛选下拉空态 */ })
+})
+
+function siteName(siteId?: number): string {
+  return sites.value.find((s) => s.id === siteId)?.name ?? (siteId == null ? '--' : `#${siteId}`)
 }
 
-function onSearch() {
-  page.value = 1
-  loadData()
+async function loadDevices(params: { page: number; size: number }) {
+  const res = await listDevices({
+    page: params.page,
+    pageSize: params.size,
+    siteId: siteId.value || undefined,
+    keyword: keyword.value || undefined
+  })
+  if (Array.isArray(res)) {
+    // 后端该接口非分页实现时返回数组：本地按页切
+    return { records: res as unknown[], total: res.length }
+  }
+  return res as { records?: unknown[]; list?: unknown[]; total?: number }
+}
+
+function refresh() {
+  tableRef.value?.refresh()
 }
 
 function openDialog(row?: Device) {
-  if (row) Object.assign(form, row)
-  else Object.assign(form, { id: undefined, name: '', type: '', siteId: undefined })
+  if (row) {
+    Object.assign(form, row)
+  } else {
+    Object.assign(form, { id: undefined, name: '', type: 'PCS', siteId: undefined })
+  }
   dialogVisible.value = true
 }
 
@@ -114,28 +132,13 @@ async function onSave() {
   else await createDevice(form)
   ElMessage.success('保存成功')
   dialogVisible.value = false
-  loadData()
+  tableRef.value?.reload()
 }
 
 async function onDelete(row: Device) {
   await ElMessageBox.confirm(`确认删除设备「${row.name}」？`, '提示', { type: 'warning' })
   await deleteDevice(row.id)
   ElMessage.success('已删除')
-  loadData()
+  tableRef.value?.reload()
 }
-
-onMounted(loadData)
 </script>
-
-<style scoped>
-.head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.pager {
-  margin-top: 12px;
-  justify-content: flex-end;
-  display: flex;
-}
-</style>

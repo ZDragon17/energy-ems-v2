@@ -1,21 +1,17 @@
 <template>
-  <el-card>
-    <div class="toolbar">
-      <span class="title">产品模板与物模型</span>
-      <el-button type="primary" :icon="Refresh" @click="load">刷新</el-button>
-    </div>
+  <PageContainer>
+    <template #title>产品物模型</template>
+    <template #description>产品模板、物模型版本化发布与 Modbus 寄存器映射</template>
 
-    <el-table v-loading="loading" :data="products" border>
+    <ProTable :loader="loadProducts" :default-page-size="20">
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="产品名称" min-width="140" />
+      <el-table-column prop="name" label="产品名称" min-width="150" />
       <el-table-column prop="category" label="品类" width="110" />
-      <el-table-column prop="manufacturer" label="厂商" min-width="120" />
-      <el-table-column prop="model" label="型号" min-width="120" />
+      <el-table-column prop="manufacturer" label="厂商" min-width="130" />
+      <el-table-column prop="model" label="型号" min-width="130" />
       <el-table-column label="状态" width="90">
         <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'success' : 'info'">
-            {{ row.status === 1 ? '启用' : '停用' }}
-          </el-tag>
+          <StatusTag :value="row.status === 1 ? 'enabled' : 'disabled'" />
         </template>
       </el-table-column>
       <el-table-column label="操作" width="200" fixed="right">
@@ -24,7 +20,7 @@
           <el-button link type="primary" @click="openRegisterMap(row)">寄存器映射</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </ProTable>
 
     <!-- 物模型编辑与版本历史 -->
     <el-dialog v-model="modelVisible" :title="`物模型 - ${current?.name ?? ''}`" width="760px" top="6vh">
@@ -42,15 +38,11 @@
       </div>
       <el-table :data="versions" size="small" border max-height="240">
         <el-table-column prop="versionNo" label="版本" width="70" />
-        <el-table-column prop="createTime" label="发布时间" width="170">
-          <template #default="{ row }">
-            {{ (row.createTime || '').replace('T', ' ').slice(0, 19) }}
-          </template>
+        <el-table-column label="发布时间" width="170">
+          <template #default="{ row }">{{ fmtTime(row.createTime, true) }}</template>
         </el-table-column>
         <el-table-column prop="compatNote" label="兼容性说明" min-width="220">
-          <template #default="{ row }">
-            {{ row.compatNote || '兼容发布' }}
-          </template>
+          <template #default="{ row }">{{ row.compatNote || '兼容发布' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="90">
           <template #default="{ row }">
@@ -99,13 +91,16 @@
         <el-button type="primary" :loading="savingMap" @click="doSaveRegisterMap">保存映射</el-button>
       </div>
     </el-dialog>
-  </el-card>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import PageContainer from '@/components/PageContainer.vue'
+import ProTable from '@/components/ProTable.vue'
+import StatusTag from '@/components/StatusTag.vue'
+import { fmtTime } from '@/utils/format'
 import {
   getRegisterMap,
   listProducts,
@@ -118,8 +113,6 @@ import {
   type ThingModelVersion
 } from '@/api/product'
 
-const loading = ref(false)
-const products = ref<ProductTemplate[]>([])
 const current = ref<ProductTemplate | null>(null)
 
 const modelVisible = ref(false)
@@ -132,15 +125,11 @@ const mapVisible = ref(false)
 const registers = ref<RegisterMap[]>([])
 const savingMap = ref(false)
 
-onMounted(load)
-
-async function load() {
-  loading.value = true
-  try {
-    products.value = (await listProducts()) || []
-  } finally {
-    loading.value = false
-  }
+/** 产品模板为小表（非分页接口），整表返回后本地交给 ProTable 管理分页壳 */
+async function loadProducts(params: { page: number; size: number }) {
+  const all = (await listProducts()) || []
+  const from = (params.page - 1) * params.size
+  return { records: all.slice(from, from + params.size), total: all.length }
 }
 
 async function openThingModel(row: ProductTemplate) {
@@ -192,20 +181,11 @@ async function doSaveRegisterMap() {
 </script>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.title {
-  font-size: 16px;
-  font-weight: 600;
-}
 .model-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 8px;
   margin: 12px 0;
 }
 </style>

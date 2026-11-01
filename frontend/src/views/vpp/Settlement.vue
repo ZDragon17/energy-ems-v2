@@ -1,61 +1,68 @@
 <template>
-  <el-card shadow="never">
-    <template #header>
-      <div class="head">
-        <span>VPP收益结算</span>
-        <el-date-picker
-          v-model="month"
-          type="month"
-          placeholder="选择月份"
-          style="width: 140px"
-        />
-      </div>
-    </template>
+  <PageContainer>
+    <template #title>收益结算</template>
+    <template #description>虚拟电厂月度收益结算（容量补偿 + 电量补偿）</template>
 
-    <el-row :gutter="16" class="summary">
+    <!-- 汇总口径：当前页数据的合计（后端无汇总接口，页面不作全量假汇总） -->
+    <el-row :gutter="16">
       <el-col :span="6">
-        <el-statistic title="容量补偿(元)" :value="summary.capacityFee" />
+        <StatCard label="容量补偿" :value="fmtMoney(summary.capacityFee)" prefix="¥" icon="Coin" tone="brand" />
       </el-col>
       <el-col :span="6">
-        <el-statistic title="电量补偿(元)" :value="summary.energyFee" />
+        <StatCard label="电量补偿" :value="fmtMoney(summary.energyFee)" prefix="¥" icon="Coin" tone="success" />
       </el-col>
       <el-col :span="6">
-        <el-statistic title="合计收益(元)" :value="summary.total" />
+        <StatCard label="合计收益" :value="fmtMoney(summary.total)" prefix="¥" icon="Money" tone="warning" />
       </el-col>
       <el-col :span="6">
-        <el-statistic title="调度次数" :value="summary.dispatchCount" />
+        <StatCard label="本页笔数" :value="summary.count" icon="Document" tone="brand" />
       </el-col>
     </el-row>
 
-    <el-table :data="list" v-loading="loading" border style="margin-top: 20px">
-      <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="siteName" label="站点名称" min-width="160" />
-      <el-table-column prop="capacityFee" label="容量补偿(元)" width="130" />
-      <el-table-column prop="energyFee" label="电量补偿(元)" width="130" />
-      <el-table-column prop="total" label="合计(元)" width="120" />
-      <el-table-column prop="month" label="结算月份" width="110" />
-      <el-table-column prop="status" label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'paid' ? 'success' : 'warning'">
-            {{ row.status === 'paid' ? '已结算' : '待结算' }}
-          </el-tag>
+    <div style="margin-top: 16px">
+      <ProTable ref="tableRef" :loader="loadSettlements">
+        <template #search>
+          <el-date-picker
+            v-model="month"
+            type="month"
+            placeholder="按结算月筛选"
+            clearable
+            style="width: 160px"
+            value-format="YYYY-MM"
+            @change="refresh"
+          />
         </template>
-      </el-table-column>
-    </el-table>
 
-    <el-pagination
-      class="pager"
-      v-model:current-page="page"
-      v-model:page-size="pageSize"
-      :total="total"
-      layout="total, prev, pager, next"
-    />
-  </el-card>
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column prop="siteName" label="站点名称" min-width="180" show-overflow-tooltip />
+        <el-table-column label="容量补偿(元)" width="120">
+          <template #default="{ row }">{{ fmtMoney(row.capacityFee) }}</template>
+        </el-table-column>
+        <el-table-column label="电量补偿(元)" width="120">
+          <template #default="{ row }">{{ fmtMoney(row.energyFee) }}</template>
+        </el-table-column>
+        <el-table-column label="合计(元)" width="110">
+          <template #default="{ row }">{{ fmtMoney(row.total) }}</template>
+        </el-table-column>
+        <el-table-column prop="month" label="结算月份" width="100" />
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <StatusTag :value="row.status === 'paid' ? 'settled' : 'unsettled'" />
+          </template>
+        </el-table-column>
+      </ProTable>
+    </div>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import request, { type PageResult } from '@/api/request'
+import { computed, ref } from 'vue'
+import PageContainer from '@/components/PageContainer.vue'
+import ProTable from '@/components/ProTable.vue'
+import StatCard from '@/components/StatCard.vue'
+import StatusTag from '@/components/StatusTag.vue'
+import { fmtMoney } from '@/utils/format'
+import request from '@/api/request'
 
 interface SettlementItem {
   id: number
@@ -67,52 +74,32 @@ interface SettlementItem {
   status: string
 }
 
-const list = ref<SettlementItem[]>([])
-const total = ref(0)
-const page = ref(1)
-const pageSize = ref(10)
-const loading = ref(false)
+const tableRef = ref<InstanceType<typeof ProTable>>()
 const month = ref('')
+const pageRows = ref<SettlementItem[]>([])
 
-const summary = ref({
-  capacityFee: 0,
-  energyFee: 0,
-  total: 0,
-  dispatchCount: 0
-})
-
-async function loadData() {
-  loading.value = true
-  try {
-    const res = await request.get<unknown, PageResult<SettlementItem>>('/vpp/settlements', { params: { page: page.value, size: pageSize.value } })
-    list.value = res?.records || res?.list || []
-    total.value = res?.total || 0
-  } catch {
-    list.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
+async function loadSettlements(params: { page: number; size: number }) {
+  const res = await request.get<unknown, { records?: SettlementItem[]; list?: SettlementItem[]; total?: number }>(
+    '/vpp/settlements', { params: { page: params.page, size: params.size } }
+  )
+  const rows = (res?.records ?? res?.list ?? []) as SettlementItem[]
+  // 结算月份为客户端过滤（后端列表接口无 month 参数）；汇总卡口径 = 过滤后的当前页
+  const filtered = month.value ? rows.filter((r) => r.month === month.value) : rows
+  pageRows.value = filtered
+  if (month.value) {
+    return { records: filtered, total: filtered.length }
   }
+  return res as { records?: unknown[]; total?: number }
 }
 
-onMounted(() => {
-  loadData()
-})
+const summary = computed(() => ({
+  capacityFee: pageRows.value.reduce((s, r) => s + (r.capacityFee ?? 0), 0),
+  energyFee: pageRows.value.reduce((s, r) => s + (r.energyFee ?? 0), 0),
+  total: pageRows.value.reduce((s, r) => s + (r.total ?? 0), 0),
+  count: pageRows.value.length
+}))
+
+function refresh() {
+  tableRef.value?.refresh()
+}
 </script>
-
-<style scoped>
-.head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.summary {
-  background: #f8f9fa;
-  padding: 16px;
-  border-radius: 4px;
-}
-.pager {
-  margin-top: 16px;
-  justify-content: flex-end;
-}
-</style>
