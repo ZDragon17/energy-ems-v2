@@ -24,6 +24,12 @@
         <sa-token.version>1.39.0</sa-token.version>
         <knife4j.version>4.5.0</knife4j.version>
         <easyexcel.version>3.3.4</easyexcel.version>
+        <!-- CVE 审计（2026-11-01）property 覆盖：Jackson 2.17 线 EOL 且命中 12 条 2026 高危；
+             Tomcat 10.1.31 积累约 69 个 CVE；PG JDBC 42.7.4 命中 3 条；commons-io 经 EasyExcel 传递命中 CVE-2024-47554 -->
+        <jackson-bom.version>2.18.12</jackson-bom.version>
+        <tomcat.version>10.1.61</tomcat.version>
+        <postgresql.version>42.7.14</postgresql.version>
+        <commons-io.version>2.14.0</commons-io.version>
     </properties>
 
     <dependencies>
@@ -110,6 +116,12 @@
             <groupId>com.alibaba</groupId>
             <artifactId>easyexcel</artifactId>
             <version>${easyexcel.version}</version>
+        </dependency>
+        <!-- 钉版覆盖 EasyExcel 传递的 2.11.0（CVE-2024-47554，仅导出场景不可触发，防御性收口） -->
+        <dependency>
+            <groupId>commons-io</groupId>
+            <artifactId>commons-io</artifactId>
+            <version>2.14.0</version>
         </dependency>
 
         <!-- BCrypt（仅用加密工具，不引入完整 security） -->
