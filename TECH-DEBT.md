@@ -52,6 +52,16 @@
 | VppDispatch 月度查询全表捞后在内存过滤月份 | 签约数据量小（运营侧人工录入），SQL 层过滤收益为零 | 签约量上千后改 SQL 条件 |
 | mqtt clientId 多实例互踢未处理（已留 `mqtt.client-id-suffix` 缝） | 单节点部署（ADR-005），多实例才会触发 EMQX 踢线 | 扩多实例时每实例配独立 suffix + 定时任务上 leader 锁 |
 | V13 唯一索引建索引语句未用 CONCURRENTLY | dev 库表空无锁风险；生产执行需按 platform-ops 清单改 CONCURRENTLY | 生产环境执行 V13 前 |
+| 账单任务 >15min 无心跳，stale 接管存在双执行窗口 | 终态回写已加 lock_version CAS 护栏（状态一致性与假终态已堵）；真双执行需"任务实跑 >15min + 恰有并发触发"同时发生，且下游 bill_daily/revenue/bill_monthly 唯一约束兜底金额不重复 | 出现真实 >15min 账单任务后（executor 加周期 touch update_time） |
+| billVersion 分配为无锁 read-max+1，并发"费率变更重算"会撞 jobId（重算请求静默短路） | 重算是人工低频操作，撞键方收到"并发触发"语义 | 重算入口并发化或加站点级 advisory lock 时 |
+| 月账单调度失败无自动重跑（cron 每月 1 日 01:00 一次；assertDailyCoverage 拒绝后需人工补触发） | 日账单调度次日本身会重跑补齐，月账单挂一枪 | 月任务失败告警接出 / 调度加次日重试 |
+| 当月 1 号生成当月月账单覆盖约束退化为零（1 天数据也通过） | requiredEnd=today-1 在月初为上月末，合法但覆盖区间未落字段，前端无从感知只覆盖 1 天 | BillMonthly 增加覆盖区间字段或状态标注 |
+| 无设备 ts 的遥测帧批写失败重投后时间戳平移为重试成功时刻 | 需先发生批写失败才触发；跨自然日边界的帧会进错日窗口 | 计费口径发现 importKwh 逐时偏差时（帧入队时固化 ts） |
+| BillingJobService 只 catch Exception，Error（OOM 等）终态不回写 | Error 后进程通常已不可信，靠 15min stale 接管收敛 | 出现真实 Error 残留时改 catch Throwable + ExceptionUnwrapper |
+| TelemetryBuffer.flush 与账单长任务共池（4 线程），极端重叠时 flush 被挤出靠 20k 队列吸收 | 每月 1 日 00:30/01:00 双账单任务 + 两个 5min fixedRate 恰好同时才占满 | 高频遥测场景给 flush 配独立单线程调度器 |
+| ArchUnit 切片只到一级包（模块内子包互环不监控）；账本锚定行号，环内文件重构需先预期 refreeze | 一级包已覆盖本期全部已知环；refreeze 有显式流程（-Darchunit.freeze.refreeze=true） | 模块内子包开始出现互环苗头时升级切片粒度 |
+| 多租户归属校验专项：TariffSchemeService 与 DeviceLifecycleService.scrap/DeviceCommandService 按裸 id 操作无租户校验；ThingModel tenantId 硬编码 1L；publish 不校验产品存在 | 单租户（白标）阶段无现实危害（安全复审 P2-2 评定）；上线多租户前必须收口 | 多租户/多应用实例上线前专项 |
+| /api/device-auth/verify 匿名无限流 | 密钥空间 62^32 暴力破解不可行，属防御纵深；登录口已有 LoginRateLimiter | verify 暴露公网且有监控告警需求时复用 LoginRateLimiter |
 
 ## 延期（YAGNI 显式推迟，非遗忘）
 

@@ -36,6 +36,7 @@ public class RevenueController {
      * @param req 请求
      * @return 日收益
      */
+    @cn.dev33.satoken.annotation.SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = cn.dev33.satoken.annotation.SaMode.OR)
     @PostMapping("/daily/calculate")
     public Result<RevenueDaily> calculate(@RequestBody RevenueCalculateRequest req) {
         return Result.success(revenueService.calculateDaily(req.getSiteId(), req.getDate()));

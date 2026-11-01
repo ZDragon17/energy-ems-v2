@@ -49,6 +49,7 @@ public class WhiteLabelController {
      * @return 无数据
      */
     @OpLog(module = "白标配置", action = "修改白标")
+    @cn.dev33.satoken.annotation.SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = cn.dev33.satoken.annotation.SaMode.OR)
     @PutMapping("/api/white-label")
     public Result<Void> update(@Valid @RequestBody WhiteLabelUpdateReq req) {
         whiteLabelService.update(req, currentTenantId());

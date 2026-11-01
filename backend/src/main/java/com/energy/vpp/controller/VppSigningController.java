@@ -1,5 +1,7 @@
 package com.energy.vpp.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
 import com.energy.vpp.dto.SigningRequest;
 import com.energy.vpp.entity.VppSigning;
@@ -44,6 +46,7 @@ public class VppSigningController {
      * @param req 请求
      * @return 签约
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping
     public Result<VppSigning> create(@RequestBody SigningRequest req) {
         return Result.success(vppSigningService.create(req));
@@ -56,6 +59,7 @@ public class VppSigningController {
      * @param req 请求
      * @return 签约
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PutMapping("/{id}")
     public Result<VppSigning> update(@PathVariable Long id, @RequestBody SigningRequest req) {
         return Result.success(vppSigningService.update(id, req));
@@ -67,6 +71,7 @@ public class VppSigningController {
      * @param id 签约ID
      * @return 成功
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         vppSigningService.delete(id);

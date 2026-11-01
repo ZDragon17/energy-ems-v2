@@ -21,7 +21,8 @@ public class DeviceApiKey {
 
     private Long deviceId;
 
-    /** SHA-256 哈希，明文不落库 */
+    /** SHA-256 哈希，明文不落库（不回传前端：哈希值无展示用途） */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String keyHash;
 
     /** 展示用尾 4 位 */

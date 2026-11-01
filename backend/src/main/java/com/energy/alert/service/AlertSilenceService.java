@@ -28,7 +28,11 @@ public class AlertSilenceService {
     private static final String KEY_PREFIX = "alert:silence:";
     private static final String INDEX_KEY = "alert:silence:index";
 
+    /** 单次静默上限（分钟）：静默是告警压制手段，超长静默等同关闭安全告警 */
+    private static final int MAX_SILENCE_MINUTES = 7 * 24 * 60;
+
     private final StringRedisTemplate stringRedisTemplate;
+    private final com.energy.alert.mapper.AlertRuleMapper alertRuleMapper;
 
     /**
      * 开启静默。
@@ -43,6 +47,15 @@ public class AlertSilenceService {
         if (minutes <= 0) {
             throw new BusinessException("静默时长必须大于 0 分钟");
         }
+        if (minutes > MAX_SILENCE_MINUTES) {
+            throw new BusinessException("单次静默不能超过 7 天");
+        }
+        // 规则必须存在且站点可见：静默是横向压制告警的入口，不能对任意 id 盲开
+        com.energy.alert.entity.AlertRule rule = alertRuleMapper.selectById(ruleId);
+        if (rule == null) {
+            throw new BusinessException(404, "规则不存在: " + ruleId);
+        }
+        com.energy.common.context.TenantContext.assertSiteVisible(rule.getSiteId());
         String key = KEY_PREFIX + ruleId;
         stringRedisTemplate.opsForValue().set(key, "1", Duration.ofMinutes(minutes));
         stringRedisTemplate.opsForSet().add(INDEX_KEY, String.valueOf(ruleId));

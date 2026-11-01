@@ -101,8 +101,23 @@ public class BillingJobService {
             log.error("billing job failed: {}", jobId, e);
         }
 
-        // 短事务阶段2：终态落库
-        transactionTemplate.executeWithoutResult(tx -> jobMapper.updateById(claimed));
+        // 短事务阶段2：终态落库（CAS 护栏：仅当仍持有本轮认领即 lock_version 未被
+        // stale 接管推进时才写终态；0 行更新 = 已被其他执行者接管，丢弃结果，
+        // 防止长任务执行者的过期终态覆盖接管者的记录）
+        Integer updated = transactionTemplate.execute(tx -> jobMapper.update(null,
+                new LambdaUpdateWrapper<BillingJobRecord>()
+                        .eq(BillingJobRecord::getId, claimed.getId())
+                        .eq(BillingJobRecord::getLockVersion, claimed.getLockVersion())
+                        .eq(BillingJobRecord::getStatus, "running")
+                        .set(BillingJobRecord::getStatus, claimed.getStatus())
+                        .set(BillingJobRecord::getResultSnippet, claimed.getResultSnippet())
+                        .set(BillingJobRecord::getErrorMsg, claimed.getErrorMsg())
+                        .set(BillingJobRecord::getLockVersion, claimed.getLockVersion() + 1)
+                        .set(BillingJobRecord::getUpdateTime, LocalDateTime.now())));
+        if (updated == null || updated == 0) {
+            log.warn("billing job result discarded (已被 stale 接管): {}", jobId);
+            throw new BusinessException("任务已被其他执行者接管, 本轮结果丢弃: " + jobId);
+        }
         if ("failed".equals(claimed.getStatus())) {
             throw new BusinessException("计费任务失败: " + jobId + " - " + claimed.getErrorMsg());
         }
@@ -126,17 +141,21 @@ public class BillingJobService {
                 if (!stale) {
                     throw new BusinessException("任务执行中: " + jobId);
                 }
-                // 崩溃残留（>15min 未更新）→ 乐观锁抢占接管
+                // 崩溃残留（>15min 未更新）→ 乐观锁抢占接管：直接置 running 并刷新
+                // updateTime（复审 P1-1：不落 pending——中间态会绕过 running 防重入闸，
+                // 并发触发者见 pending 落进重试路径造成双执行）
                 boolean took = jobMapper.update(null, new LambdaUpdateWrapper<BillingJobRecord>()
                         .eq(BillingJobRecord::getId, existing.getId())
                         .eq(BillingJobRecord::getLockVersion, existing.getLockVersion())
                         .eq(BillingJobRecord::getStatus, "running")
-                        .set(BillingJobRecord::getStatus, "pending")
+                        .set(BillingJobRecord::getStatus, "running")
+                        .set(BillingJobRecord::getUpdateTime, LocalDateTime.now())
                         .set(BillingJobRecord::getLockVersion, existing.getLockVersion() + 1)) > 0;
                 if (!took) {
                     throw new BusinessException("任务执行中: " + jobId);
                 }
-                existing.setStatus("pending");
+                existing.setStatus("running");
+                existing.setUpdateTime(LocalDateTime.now());
                 existing.setLockVersion(existing.getLockVersion() + 1);
                 return existing;
             }
@@ -144,6 +163,10 @@ public class BillingJobService {
         }
 
         BillingJobRecord job = existing != null ? existing : new BillingJobRecord();
+        if (existing != null) {
+            // failed 复用行重试也要累计次数（此前只在新建分支累计，审计失真）
+            job.setRetryCount(job.getRetryCount() == null ? 1 : job.getRetryCount() + 1);
+        }
         if (job.getId() == null) {
             job.setJobId(jobId);
             job.setJobType(jobType);

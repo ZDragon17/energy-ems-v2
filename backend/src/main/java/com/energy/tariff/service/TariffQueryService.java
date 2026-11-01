@@ -16,6 +16,7 @@ import com.energy.tariff.mapper.TariffStepMapper;
 import com.energy.tariff.mapper.TariffTouPeriodMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -27,7 +28,8 @@ import java.util.List;
  * 费率计算实现：从 DB 装配 {@link TariffPeriod}，按方案 mode 路由计算引擎。
  *
  * <p>账期日口径：历史账单/补算必须走 {@code calculateTou(siteId, onDate, intervals)}
- * —— 按 effective_date &le; onDate 选方案；旧签名仅实时场景使用。</p>
+ * —— 优先消费账期日不可变快照（TariffSnapshotProvider，由 billing 模块提供），
+ * 快照缺失（实时场景）才回退活表按 effective_date &le; onDate 选方案。</p>
  */
 @Slf4j
 @Service
@@ -37,6 +39,7 @@ public class TariffQueryService implements ITariffComputeService {
     private final TariffSchemeMapper schemeMapper;
     private final TariffTouPeriodMapper periodMapper;
     private final TariffStepMapper stepMapper;
+    private final ObjectProvider<TariffSnapshotProvider> snapshotProvider;
 
     @Override
     public TouBillResult calculateTou(Long siteId, List<IntervalEnergy> intervals) {
@@ -45,6 +48,14 @@ public class TariffQueryService implements ITariffComputeService {
 
     @Override
     public TouBillResult calculateTou(Long siteId, LocalDate onDate, List<IntervalEnergy> intervals) {
+        // 快照优先：账单链路（BillDailyService 生成前已建快照）以不可变快照计价，
+        // 运营改活表不再影响历史复算口径（复审 P0-1 修复）
+        TariffSnapshotView snap = snapshotProvider.stream().findFirst()
+                .map(p -> p.findForDate(siteId, onDate)).orElse(null);
+        if (snap != null) {
+            return computeFromSnapshot(snap, intervals);
+        }
+
         TariffScheme scheme = findEffectiveScheme(siteId, onDate);
         if (scheme == null) {
             throw new BusinessException(404, "站点未配置生效费率方案: siteId=" + siteId);
@@ -59,7 +70,7 @@ public class TariffQueryService implements ITariffComputeService {
         String mode = scheme.getMode() == null ? "tou" : scheme.getMode();
         return switch (mode) {
             case "tou" -> {
-                warnCoverageGaps(scheme.getId(), periods);
+                warnCoverageGaps("scheme=" + scheme.getId(), periods);
                 yield new TouTariffEngine().calculate(periods, intervals);
             }
             case "stepped" -> {
@@ -72,13 +83,38 @@ public class TariffQueryService implements ITariffComputeService {
                         .map(s -> new StepPrice(
                                 s.getUpperKwh() == null ? null : s.getUpperKwh().doubleValue(), s.getPrice()))
                         .toList();
-                yield new TouBillResult(0.0, totalKwh, 0.0,
-                        new SteppedTariffEngine().calculate(steps, totalKwh));
+                yield steppedResult("scheme=" + scheme.getId(), steps, totalKwh);
             }
             case "demand" -> throw new BusinessException(
                     "需量计费方案不支持电度电费分时段拆分, 请改用 tou 方案: scheme=" + scheme.getId());
             default -> throw new BusinessException("未知计费模式: " + mode);
         };
+    }
+
+    /** 快照计价路径：与活表路径同构，只是数据源不可变 */
+    private TouBillResult computeFromSnapshot(TariffSnapshotView snap, List<IntervalEnergy> intervals) {
+        String mode = snap.mode() == null ? "tou" : snap.mode();
+        return switch (mode) {
+            case "tou" -> {
+                warnCoverageGaps("snapshot", snap.periods());
+                yield new TouTariffEngine().calculate(snap.periods(), intervals);
+            }
+            case "stepped" -> {
+                double totalKwh = intervals.stream().mapToDouble(IntervalEnergy::kwh).sum();
+                yield steppedResult("snapshot", snap.steps(), totalKwh);
+            }
+            case "demand" -> throw new BusinessException(
+                    "需量计费方案不支持电度电费分时段拆分, 请改用 tou 方案");
+            default -> throw new BusinessException("未知计费模式: " + mode);
+        };
+    }
+
+    /** 阶梯计价 + 无配置告警（静默 0 元电费是对账黑洞） */
+    private TouBillResult steppedResult(String source, List<StepPrice> steps, double totalKwh) {
+        if (steps.isEmpty()) {
+            log.warn("stepped 费率无阶梯配置, 电费按 0 计: {}", source);
+        }
+        return new TouBillResult(0.0, totalKwh, 0.0, new SteppedTariffEngine().calculate(steps, totalKwh));
     }
 
     /**
@@ -122,13 +158,13 @@ public class TariffQueryService implements ITariffComputeService {
     /**
      * TOU 时段 24 小时覆盖检查：时段表未盖满一天的部分按 0 元漏算电费，留 warn 供对账。
      */
-    private void warnCoverageGaps(Long schemeId, List<TariffPeriod> periods) {
+    private void warnCoverageGaps(String source, List<TariffPeriod> periods) {
         long coveredMinutes = periods.stream().mapToLong(p -> {
             Duration d = Duration.between(p.start(), p.end());
             return (d.isNegative() ? d.plusHours(24) : d).toMinutes();
         }).sum();
         if (coveredMinutes < 24 * 60L) {
-            log.warn("TOU 时段未覆盖 24h: scheme={} 覆盖 {} 分钟, 缺口时段电费按 0 计", schemeId, coveredMinutes);
+            log.warn("TOU 时段未覆盖 24h: {} 覆盖 {} 分钟, 缺口时段电费按 0 计", source, coveredMinutes);
         }
     }
 }

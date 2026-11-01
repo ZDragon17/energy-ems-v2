@@ -138,6 +138,16 @@ class DeviceLifecycleIT extends AbstractIT {
      */
     @Test
     void apiKeyLifecycle() {
+        // assertTenantOwns fail-closed（P2-1）：非 web 上下文须显式携带租户身份
+        com.energy.common.context.TenantContext.setTenantId(1L);
+        try {
+            runApiKeyLifecycle();
+        } finally {
+            com.energy.common.context.TenantContext.clear();
+        }
+    }
+
+    private void runApiKeyLifecycle() {
         Long deviceId = 203L; // 种子充电桩 1
         String plain = apiKeyService.issue(deviceId, 1L);
         assertTrue(plain.startsWith("ak_") && plain.length() == 35, "Key 形态 ak_+32");

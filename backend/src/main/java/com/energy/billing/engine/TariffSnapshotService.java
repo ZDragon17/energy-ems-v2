@@ -3,6 +3,8 @@ package com.energy.billing.engine;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.billing.engine.mapper.TariffSnapshotMapper;
 import com.energy.common.exception.BusinessException;
+import com.energy.tariff.engine.StepPrice;
+import com.energy.tariff.engine.TariffPeriod;
 import com.energy.tariff.entity.TariffScheme;
 import com.energy.tariff.entity.TariffStep;
 import com.energy.tariff.entity.TariffTouPeriod;
@@ -11,14 +13,21 @@ import com.energy.tariff.mapper.TariffSchemeMapper;
 import com.energy.tariff.mapper.TariffStepMapper;
 import com.energy.tariff.mapper.TariffTouPeriodMapper;
 import com.energy.tariff.mapper.TariffDemandMapper;
+import com.energy.tariff.service.TariffSnapshotProvider;
+import com.energy.tariff.service.TariffSnapshotView;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -27,11 +36,14 @@ import java.util.List;
  *
  * <p>快照内容：TOU 时段表 + 阶梯表 + 需量参数完整序列化。
  * 查询语义：账期日 D 的账单用「effective_date &le; D 的最新快照」——
- * 与 TariffQueryService.findEffectiveScheme 同口径，但读的是不可变快照。</p>
+ * 与 TariffQueryService.findEffectiveScheme 同口径，但读的是不可变快照。
+ * 计算链经 {@link TariffSnapshotProvider} 消费本服务（快照优先），
+ * 无快照场景（实时）才回退活表。</p>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
-public class TariffSnapshotService {
+public class TariffSnapshotService implements TariffSnapshotProvider {
 
     private final TariffSnapshotMapper snapshotMapper;
     private final TariffSchemeMapper schemeMapper;
@@ -66,7 +78,7 @@ public class TariffSnapshotService {
      */
     @Transactional
     public TariffVersionSnapshot resolveSnapshot(Long siteId, LocalDate onDate) {
-        TariffVersionSnapshot hit = findForDate(siteId, onDate);
+        TariffVersionSnapshot hit = findSnapshotRecord(siteId, onDate);
         if (hit != null) {
             return hit;
         }
@@ -106,19 +118,61 @@ public class TariffSnapshotService {
     }
 
     /**
-     * 账期日适用的快照（快照版 findEffectiveScheme）。
+     * 账期日适用的快照（快照版 findEffectiveScheme）：effective_date &le; onDate
+     * 取最近生效，同日多版本再按 versionNo 取最新——排序口径与
+     * findEffectiveIncludingDefault 严格对齐（仅按 versionNo 会把
+     * 「更晚创建但更早生效」的回溯快照错配给晚账期）。
      *
      * @param siteId 站点
      * @param onDate 账期日
-     * @return 快照；无则 null
+     * @return 快照记录；无则 null
      */
-    public TariffVersionSnapshot findForDate(Long siteId, LocalDate onDate) {
+    private TariffVersionSnapshot findSnapshotRecord(Long siteId, LocalDate onDate) {
         return snapshotMapper.selectOne(
                 new LambdaQueryWrapper<TariffVersionSnapshot>()
                         .eq(TariffVersionSnapshot::getSiteId, siteId)
                         .le(TariffVersionSnapshot::getEffectiveDate, onDate)
+                        .orderByDesc(TariffVersionSnapshot::getEffectiveDate)
                         .orderByDesc(TariffVersionSnapshot::getVersionNo)
                         .last("LIMIT 1"));
+    }
+
+    /**
+     * 计算链消费入口（TariffSnapshotProvider）：账期日快照反序列化为费率视图；
+     * 无快照返回 null，调用方回退活表。
+     */
+    @Override
+    public TariffSnapshotView findForDate(Long siteId, LocalDate onDate) {
+        TariffVersionSnapshot snap = findSnapshotRecord(siteId, onDate);
+        return snap == null ? null : parseSnapshot(snap.getSnapshotJson());
+    }
+
+    /** 快照 JSON → 费率视图（与 serialize 字段一一对应） */
+    private TariffSnapshotView parseSnapshot(String json) {
+        try {
+            JsonNode root = objectMapper.readTree(json);
+            String mode = root.path("mode").asText("tou");
+            List<TariffPeriod> periods = new ArrayList<>();
+            for (JsonNode n : root.path("tou")) {
+                periods.add(new TariffPeriod(n.path("type").asText(),
+                        LocalTime.parse(n.path("start").asText()),
+                        LocalTime.parse(n.path("end").asText()),
+                        new BigDecimal(n.path("price").asText("0"))));
+            }
+            List<StepPrice> steps = new ArrayList<>();
+            for (JsonNode n : root.path("steps")) {
+                JsonNode upper = n.path("upperKwh");
+                steps.add(new StepPrice(
+                        upper.isMissingNode() || upper.isNull() ? null : upper.asDouble(),
+                        new BigDecimal(n.path("price").asText("0"))));
+            }
+            JsonNode demand = root.path("demand");
+            BigDecimal demandPrice = demand.isMissingNode() || demand.path("pricePerKw").isMissingNode()
+                    ? null : new BigDecimal(demand.path("pricePerKw").asText());
+            return new TariffSnapshotView(mode, periods, steps, demandPrice);
+        } catch (Exception e) {
+            throw new BusinessException("费率快照解析失败: " + e.getMessage());
+        }
     }
 
     /** 站点专属方案优先，无则回退 siteId=0 默认方案（与 TariffQueryService 同口径） */

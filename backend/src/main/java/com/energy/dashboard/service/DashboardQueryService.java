@@ -609,12 +609,17 @@ public class DashboardQueryService {
 
     /**
      * 最近数据日（不含未来），无数据回退今天。
+     *
+     * <p>限定近 14 天窗口：无 window 时 MAX(time) 在最大表上全表扫描
+     * （索引 (device_sn, metric, time) 的 metric 中间列挡不住无 sn 前缀查询）；
+     * 遥测常驻写入，14 天无任何数据视为无数据日。</p>
      */
     private LocalDate latestTelemetryDay(String metric) {
         java.sql.Date d = jdbcTemplate.queryForObject(
-                "SELECT MAX(time)::date FROM device_telemetry WHERE metric = ?",
+                "SELECT MAX(time)::date FROM device_telemetry "
+                        + "WHERE metric = ? AND time >= ?",
                 java.sql.Date.class,
-                metric);
+                metric, LocalDate.now().minusDays(14).atStartOfDay());
         return d == null ? LocalDate.now() : d.toLocalDate();
     }
 

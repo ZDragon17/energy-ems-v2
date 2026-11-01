@@ -47,6 +47,8 @@ public class VppSettlementService {
         if (signing == null) {
             throw new BusinessException(404, "VPP 签约不存在");
         }
+        // 结算金额按签约生成：站点必须在可见范围内（防跨站发起结算）
+        com.energy.common.context.TenantContext.assertSiteVisible(signing.getSiteId());
         if (period == null || period.isBlank()) {
             period = YearMonth.now().toString();
         }
@@ -87,7 +89,12 @@ public class VppSettlementService {
         s.setCapacityCompensation(capacityComp);
         s.setEnergyCompensation(energyComp);
         s.setTotal(total);
-        vppSettlementMapper.insert(s);
+        try {
+            vppSettlementMapper.insert(s);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 预检与插入之间被并发结算：唯一索引兜底，输家给业务语义而非裸 500
+            throw new BusinessException("该签约 " + period + " 已被并发结算, 请刷新后查看");
+        }
         return s;
     }
 

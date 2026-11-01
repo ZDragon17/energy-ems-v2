@@ -6,14 +6,14 @@ Cycle detected: Slice billing -> \
   1. Dependencies of Slice billing\
     - Constructor <com.energy.billing.engine.BillingJobService.<init>(com.energy.billing.engine.mapper.BillingJobMapper, com.energy.billing.service.BillDailyService, com.energy.billing.service.BillMonthlyService, com.energy.revenue.service.RevenueService, com.energy.billing.engine.BillingPeriodService, org.springframework.transaction.support.TransactionTemplate)> has parameter of type <com.energy.revenue.service.RevenueService> in (BillingJobService.java:0)\
     - Field <com.energy.billing.engine.BillingJobService.revenueService> has type <com.energy.revenue.service.RevenueService> in (BillingJobService.java:0)\
-    - Method <com.energy.billing.engine.BillingJobService.runDailyRevenue(java.lang.Long, java.time.LocalDate, int)> calls method <com.energy.revenue.service.RevenueService.calculateDaily(java.lang.Long, java.time.LocalDate)> in (BillingJobService.java:184)\
-    - Method <com.energy.billing.engine.BillingJobService.runDailyRevenue(java.lang.Long, java.time.LocalDate, int)> calls method <com.energy.revenue.entity.RevenueDaily.getTotal()> in (BillingJobService.java:185)\
+    - Method <com.energy.billing.engine.BillingJobService.runDailyRevenue(java.lang.Long, java.time.LocalDate, int)> calls method <com.energy.revenue.service.RevenueService.calculateDaily(java.lang.Long, java.time.LocalDate)> in (BillingJobService.java:207)\
+    - Method <com.energy.billing.engine.BillingJobService.runDailyRevenue(java.lang.Long, java.time.LocalDate, int)> calls method <com.energy.revenue.entity.RevenueDaily.getTotal()> in (BillingJobService.java:208)\
   2. Dependencies of Slice revenue\
     - Constructor <com.energy.revenue.controller.RevenueController.<init>(com.energy.revenue.service.RevenueService, com.energy.dashboard.service.DashboardQueryService)> has parameter of type <com.energy.dashboard.service.DashboardQueryService> in (RevenueController.java:0)\
     - Field <com.energy.revenue.controller.RevenueController.dashboardQueryService> has type <com.energy.dashboard.service.DashboardQueryService> in (RevenueController.java:0)\
-    - Method <com.energy.revenue.controller.RevenueController.overview()> calls method <com.energy.dashboard.service.DashboardQueryService.overview()> in (RevenueController.java:83)\
-    - Method <com.energy.revenue.controller.RevenueController.powerCurve()> calls method <com.energy.dashboard.service.DashboardQueryService.powerCurve()> in (RevenueController.java:93)\
-    - Method <com.energy.revenue.controller.RevenueController.energyComposition()> calls method <com.energy.dashboard.service.DashboardQueryService.energyComposition()> in (RevenueController.java:103)\
+    - Method <com.energy.revenue.controller.RevenueController.overview()> calls method <com.energy.dashboard.service.DashboardQueryService.overview()> in (RevenueController.java:84)\
+    - Method <com.energy.revenue.controller.RevenueController.powerCurve()> calls method <com.energy.dashboard.service.DashboardQueryService.powerCurve()> in (RevenueController.java:94)\
+    - Method <com.energy.revenue.controller.RevenueController.energyComposition()> calls method <com.energy.dashboard.service.DashboardQueryService.energyComposition()> in (RevenueController.java:104)\
   3. Dependencies of Slice dashboard\
     - Constructor <com.energy.dashboard.service.DashboardQueryService.<init>(org.springframework.jdbc.core.JdbcTemplate, com.energy.device.mapper.DeviceInstanceMapper, com.energy.device.mapper.ProductTemplateMapper, com.energy.tariff.mapper.TariffTouPeriodMapper, com.energy.tariff.service.TariffQueryService)> has parameter of type <com.energy.device.mapper.DeviceInstanceMapper> in (DashboardQueryService.java:0)\
     - Constructor <com.energy.dashboard.service.DashboardQueryService.<init>(org.springframework.jdbc.core.JdbcTemplate, com.energy.device.mapper.DeviceInstanceMapper, com.energy.device.mapper.ProductTemplateMapper, com.energy.tariff.mapper.TariffTouPeriodMapper, com.energy.tariff.service.TariffQueryService)> has parameter of type <com.energy.device.mapper.ProductTemplateMapper> in (DashboardQueryService.java:0)\
@@ -27,20 +27,20 @@ Cycle detected: Slice billing -> \
     - Method <com.energy.dashboard.service.DashboardQueryService.chargerList()> calls method <com.energy.device.entity.DeviceInstance.getSn()> in (DashboardQueryService.java:516)\
     - Method <com.energy.dashboard.service.DashboardQueryService.chargerList()> calls method <com.energy.device.entity.DeviceInstance.getId()> in (DashboardQueryService.java:518)\
     - Method <com.energy.dashboard.service.DashboardQueryService.chargerList()> calls method <com.energy.device.entity.DeviceInstance.getName()> in (DashboardQueryService.java:519)\
-    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> calls method <com.energy.device.mapper.ProductTemplateMapper.selectList(com.baomidou.mybatisplus.core.conditions.Wrapper)> in (DashboardQueryService.java:686)\
-    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.ProductTemplate.getCategory()> in (DashboardQueryService.java:686)\
-    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.DeviceInstance.getProductId()> in (DashboardQueryService.java:691)\
-    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.ProductTemplate.getId()> in (DashboardQueryService.java:692)\
-    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.DeviceInstance.getSiteId()> in (DashboardQueryService.java:694)\
-    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.DeviceInstance.getSiteId()> in (DashboardQueryService.java:704)\
-    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> calls method <com.energy.device.mapper.DeviceInstanceMapper.selectList(com.baomidou.mybatisplus.core.conditions.Wrapper)> in (DashboardQueryService.java:706)\
-    - Method <com.energy.dashboard.service.DashboardQueryService.snsByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.DeviceInstance.getSn()> in (DashboardQueryService.java:713)\
+    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> calls method <com.energy.device.mapper.ProductTemplateMapper.selectList(com.baomidou.mybatisplus.core.conditions.Wrapper)> in (DashboardQueryService.java:691)\
+    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.ProductTemplate.getCategory()> in (DashboardQueryService.java:691)\
+    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.DeviceInstance.getProductId()> in (DashboardQueryService.java:696)\
+    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.ProductTemplate.getId()> in (DashboardQueryService.java:697)\
+    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.DeviceInstance.getSiteId()> in (DashboardQueryService.java:699)\
+    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.DeviceInstance.getSiteId()> in (DashboardQueryService.java:709)\
+    - Method <com.energy.dashboard.service.DashboardQueryService.devicesByCategory(java.lang.String, java.lang.Long)> calls method <com.energy.device.mapper.DeviceInstanceMapper.selectList(com.baomidou.mybatisplus.core.conditions.Wrapper)> in (DashboardQueryService.java:711)\
+    - Method <com.energy.dashboard.service.DashboardQueryService.snsByCategory(java.lang.String, java.lang.Long)> references method <com.energy.device.entity.DeviceInstance.getSn()> in (DashboardQueryService.java:718)\
   4. Dependencies of Slice device\
     - Class <com.energy.device.service.TelemetryTariffComputeServiceImpl> implements interface <com.energy.billing.service.ITariffComputeService> in (TelemetryTariffComputeServiceImpl.java:0)\
     - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.compute(java.lang.Long, java.time.LocalDate)> has return type <com.energy.billing.service.TouComputeResult> in (TelemetryTariffComputeServiceImpl.java:0)\
-    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.compute(java.lang.Long, java.time.LocalDate)> calls constructor <com.energy.billing.service.TouComputeResult.<init>(double, double, double, java.math.BigDecimal, double, java.math.BigDecimal)> in (TelemetryTariffComputeServiceImpl.java:77)\
-    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.queryDemandPrice(java.lang.Long, java.time.LocalDate)> gets field <com.energy.billing.service.TouComputeResult.DEFAULT_DEMAND_PRICE> in (TelemetryTariffComputeServiceImpl.java:88)\
-    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.queryDemandPrice(java.lang.Long, java.time.LocalDate)> gets field <com.energy.billing.service.TouComputeResult.DEFAULT_DEMAND_PRICE> in (TelemetryTariffComputeServiceImpl.java:93)
+    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.compute(java.lang.Long, java.time.LocalDate)> calls constructor <com.energy.billing.service.TouComputeResult.<init>(double, double, double, java.math.BigDecimal, double, java.math.BigDecimal)> in (TelemetryTariffComputeServiceImpl.java:78)\
+    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.queryDemandPrice(java.lang.Long, java.time.LocalDate)> gets field <com.energy.billing.service.TouComputeResult.DEFAULT_DEMAND_PRICE> in (TelemetryTariffComputeServiceImpl.java:94)\
+    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.queryDemandPrice(java.lang.Long, java.time.LocalDate)> gets field <com.energy.billing.service.TouComputeResult.DEFAULT_DEMAND_PRICE> in (TelemetryTariffComputeServiceImpl.java:99)
 Cycle detected: Slice billing -> \
                 Slice revenue -> \
                 Slice device -> \
@@ -48,8 +48,8 @@ Cycle detected: Slice billing -> \
   1. Dependencies of Slice billing\
     - Constructor <com.energy.billing.engine.BillingJobService.<init>(com.energy.billing.engine.mapper.BillingJobMapper, com.energy.billing.service.BillDailyService, com.energy.billing.service.BillMonthlyService, com.energy.revenue.service.RevenueService, com.energy.billing.engine.BillingPeriodService, org.springframework.transaction.support.TransactionTemplate)> has parameter of type <com.energy.revenue.service.RevenueService> in (BillingJobService.java:0)\
     - Field <com.energy.billing.engine.BillingJobService.revenueService> has type <com.energy.revenue.service.RevenueService> in (BillingJobService.java:0)\
-    - Method <com.energy.billing.engine.BillingJobService.runDailyRevenue(java.lang.Long, java.time.LocalDate, int)> calls method <com.energy.revenue.service.RevenueService.calculateDaily(java.lang.Long, java.time.LocalDate)> in (BillingJobService.java:184)\
-    - Method <com.energy.billing.engine.BillingJobService.runDailyRevenue(java.lang.Long, java.time.LocalDate, int)> calls method <com.energy.revenue.entity.RevenueDaily.getTotal()> in (BillingJobService.java:185)\
+    - Method <com.energy.billing.engine.BillingJobService.runDailyRevenue(java.lang.Long, java.time.LocalDate, int)> calls method <com.energy.revenue.service.RevenueService.calculateDaily(java.lang.Long, java.time.LocalDate)> in (BillingJobService.java:207)\
+    - Method <com.energy.billing.engine.BillingJobService.runDailyRevenue(java.lang.Long, java.time.LocalDate, int)> calls method <com.energy.revenue.entity.RevenueDaily.getTotal()> in (BillingJobService.java:208)\
   2. Dependencies of Slice revenue\
     - Constructor <com.energy.revenue.service.TelemetryRevenueInputAssembler.<init>(org.springframework.jdbc.core.JdbcTemplate, com.energy.device.mapper.DeviceInstanceMapper, com.energy.device.mapper.ProductTemplateMapper, com.energy.tariff.service.TariffQueryService, com.energy.tariff.mapper.TariffTouPeriodMapper)> has parameter of type <com.energy.device.mapper.DeviceInstanceMapper> in (TelemetryRevenueInputAssembler.java:0)\
     - Constructor <com.energy.revenue.service.TelemetryRevenueInputAssembler.<init>(org.springframework.jdbc.core.JdbcTemplate, com.energy.device.mapper.DeviceInstanceMapper, com.energy.device.mapper.ProductTemplateMapper, com.energy.tariff.service.TariffQueryService, com.energy.tariff.mapper.TariffTouPeriodMapper)> has parameter of type <com.energy.device.mapper.ProductTemplateMapper> in (TelemetryRevenueInputAssembler.java:0)\
@@ -58,9 +58,9 @@ Cycle detected: Slice billing -> \
   3. Dependencies of Slice device\
     - Class <com.energy.device.service.TelemetryTariffComputeServiceImpl> implements interface <com.energy.billing.service.ITariffComputeService> in (TelemetryTariffComputeServiceImpl.java:0)\
     - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.compute(java.lang.Long, java.time.LocalDate)> has return type <com.energy.billing.service.TouComputeResult> in (TelemetryTariffComputeServiceImpl.java:0)\
-    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.compute(java.lang.Long, java.time.LocalDate)> calls constructor <com.energy.billing.service.TouComputeResult.<init>(double, double, double, java.math.BigDecimal, double, java.math.BigDecimal)> in (TelemetryTariffComputeServiceImpl.java:77)\
-    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.queryDemandPrice(java.lang.Long, java.time.LocalDate)> gets field <com.energy.billing.service.TouComputeResult.DEFAULT_DEMAND_PRICE> in (TelemetryTariffComputeServiceImpl.java:88)\
-    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.queryDemandPrice(java.lang.Long, java.time.LocalDate)> gets field <com.energy.billing.service.TouComputeResult.DEFAULT_DEMAND_PRICE> in (TelemetryTariffComputeServiceImpl.java:93)
+    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.compute(java.lang.Long, java.time.LocalDate)> calls constructor <com.energy.billing.service.TouComputeResult.<init>(double, double, double, java.math.BigDecimal, double, java.math.BigDecimal)> in (TelemetryTariffComputeServiceImpl.java:78)\
+    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.queryDemandPrice(java.lang.Long, java.time.LocalDate)> gets field <com.energy.billing.service.TouComputeResult.DEFAULT_DEMAND_PRICE> in (TelemetryTariffComputeServiceImpl.java:94)\
+    - Method <com.energy.device.service.TelemetryTariffComputeServiceImpl.queryDemandPrice(java.lang.Long, java.time.LocalDate)> gets field <com.energy.billing.service.TouComputeResult.DEFAULT_DEMAND_PRICE> in (TelemetryTariffComputeServiceImpl.java:99)
 Cycle detected: Slice common -> \
                 Slice system -> \
                 Slice common\
@@ -162,7 +162,7 @@ Cycle detected: Slice device -> \
     - Method <com.energy.iot.protocol.ProtocolCodec.decode([B, com.energy.iot.protocol.DeviceContext)> has generic return type <java.util.List<com.energy.device.decoder.TelemetryFrame>> with type argument depending on <com.energy.device.decoder.TelemetryFrame> in (ProtocolCodec.java:0)\
     - Method <com.energy.iot.mqtt.DeviceProtocolCache.$deserializeLambda$(java.lang.invoke.SerializedLambda)> references method <com.energy.device.entity.DeviceInstance.getSn()> in (DeviceProtocolCache.java:24)\
     - Method <com.energy.iot.ota.OtaService.$deserializeLambda$(java.lang.invoke.SerializedLambda)> references method <com.energy.device.entity.DeviceInstance.getDeleted()> in (OtaService.java:30)\
-    (43 further dependencies have been omitted...)
+    (45 further dependencies have been omitted...)
 Cycle detected: Slice site -> \
                 Slice system -> \
                 Slice site\

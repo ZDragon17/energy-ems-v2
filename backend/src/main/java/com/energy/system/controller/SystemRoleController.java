@@ -24,9 +24,12 @@ import java.util.List;
 
 /**
  * 角色管理接口：CRUD + 分配菜单。
+ *
+ * <p>仅 SUPER_ADMIN：租户 admin 可经「创建角色 + 分配菜单」自授 SUPER_ADMIN，
+ * 角色管理是提权面，不能下放（复审 P2-3）。</p>
  */
 @RestController
-@SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+@SaCheckRole("SUPER_ADMIN")
 @RequestMapping("/api/system/roles")
 public class SystemRoleController {
 

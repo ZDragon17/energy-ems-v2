@@ -46,6 +46,7 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
     private final ProductTemplateMapper productTemplateMapper;
     private final com.energy.tariff.service.ITariffComputeService tariffComputeService;
     private final com.energy.tariff.service.TariffQueryService tariffQueryService;
+    private final org.springframework.beans.factory.ObjectProvider<com.energy.tariff.service.TariffSnapshotProvider> snapshotProvider;
 
     @Override
     public TouComputeResult compute(Long siteId, LocalDate date) {
@@ -79,10 +80,15 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
     }
 
     /**
-     * 需量电价：tariff_demand 表 max 类型价（账期日口径，与电度电费同方案），
-     * 无记录回退默认 38 元/kW。
+     * 需量电价：优先快照（与电度电费同快照，口径一致），无快照回退
+     * tariff_demand 活表 max 类型价；均无则回退默认 38 元/kW。
      */
     private BigDecimal queryDemandPrice(Long siteId, LocalDate date) {
+        var snap = snapshotProvider.stream().findFirst()
+                .map(p -> p.findForDate(siteId, date)).orElse(null);
+        if (snap != null && snap.demandPricePerKw() != null) {
+            return snap.demandPricePerKw();
+        }
         var scheme = tariffQueryService.findEffectiveScheme(siteId, date);
         if (scheme == null) {
             return TouComputeResult.DEFAULT_DEMAND_PRICE;

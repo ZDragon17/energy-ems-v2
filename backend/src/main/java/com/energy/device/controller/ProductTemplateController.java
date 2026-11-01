@@ -45,20 +45,23 @@ public class ProductTemplateController {
         return Result.success(productTemplateService.getById(id));
     }
 
-    /** 新建 */
+    /** 新建（管理员：产品模板驱动协议编解码面） */
+    @cn.dev33.satoken.annotation.SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = cn.dev33.satoken.annotation.SaMode.OR)
     @PostMapping
     public Result<ProductTemplate> create(@Valid @RequestBody ProductTemplateRequest req) {
         return Result.success(productTemplateService.create(req));
     }
 
-    /** 更新 */
+    /** 更新（管理员） */
+    @cn.dev33.satoken.annotation.SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = cn.dev33.satoken.annotation.SaMode.OR)
     @PutMapping("/{id}")
     public Result<ProductTemplate> update(@PathVariable Long id,
                                          @Valid @RequestBody ProductTemplateRequest req) {
         return Result.success(productTemplateService.update(id, req));
     }
 
-    /** 删除 */
+    /** 删除（管理员） */
+    @cn.dev33.satoken.annotation.SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = cn.dev33.satoken.annotation.SaMode.OR)
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         productTemplateService.delete(id);

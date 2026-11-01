@@ -30,6 +30,9 @@ public class ThresholdNode implements AlertRuleNode {
     /** 规则缓存 TTL（毫秒）：规则变更最迟 60 秒生效 */
     private static final long RULE_CACHE_TTL_MS = 60_000L;
 
+    /** 规则缓存条目上限：超过整体失效（防恶意 metric 字符串撑爆内存） */
+    private static final int RULE_CACHE_MAX_ENTRIES = 512;
+
     private final AlertRuleMapper alertRuleMapper;
 
     /** metric → 启用规则缓存（内存按 device/site 过滤，避免逐帧不同条件各查一次） */
@@ -64,11 +67,16 @@ public class ThresholdNode implements AlertRuleNode {
         return false;
     }
 
-    /** 取该 metric 的启用规则（60 秒缓存；过期后重查回填） */
+    /** 取该 metric 的启用规则（60 秒缓存；过期后重查回填；超阈值整体清空防无界增长） */
     private List<AlertRule> rulesFor(String metric) {
         CachedRules cached = ruleCache.get(metric);
         if (cached != null && System.currentTimeMillis() - cached.cachedAt() < RULE_CACHE_TTL_MS) {
             return cached.rules();
+        }
+        // 防御：metric 来自设备上报（已限长），但缓存 key 仍可能随非法指标无限增长——
+        // 超过上限整体失效重查，宁可多查几次库也不内存泄漏
+        if (ruleCache.size() > RULE_CACHE_MAX_ENTRIES) {
+            ruleCache.clear();
         }
         List<AlertRule> rules = alertRuleMapper.selectList(new LambdaQueryWrapper<AlertRule>()
                 .eq(AlertRule::getEnabled, 1)

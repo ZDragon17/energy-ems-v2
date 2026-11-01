@@ -63,7 +63,7 @@ class TelemetryAlertFlowIT extends AbstractIT {
                 "INSERT INTO alert_rule (id, tenant_id, site_id, device_id, metric, op, threshold, level, message_tpl, enabled) "
                         + "VALUES (9000, 1, NULL, NULL, 'temperature', 'gt', 80, 'urgent', '电芯高温告警：{metric}={value}', 1)");
 
-        // 登录拿 token
+        // 登录拿 token（其余受保护接口用）；遥测上报改走设备 API-Key（P1-3 语义）
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         ResponseEntity<Map> resp = restTemplate.exchange(
@@ -73,7 +73,16 @@ class TelemetryAlertFlowIT extends AbstractIT {
         Map<String, Object> data = (Map<String, Object>) resp.getBody().get("data");
         this.token = (String) data.get("token");
         assertNotNull(token, "预置登录失败");
+
+        // 为测试设备签发 API-Key（HTTP 遥测直连必须持设备密钥且归属上报 SN）
+        this.deviceKey = apiKeyService.issueForDevice(TEST_DEVICE_ID);
     }
+
+    @Autowired
+    private com.energy.iot.auth.DeviceApiKeyService apiKeyService;
+
+    /** 测试设备的明文 API-Key（设备身份，替代用户 token 上报遥测） */
+    private String deviceKey;
 
     /**
      * 上报 95℃ 温度 → device_telemetry 有记录 → alert_record 自动产生 urgent 告警。
@@ -83,7 +92,7 @@ class TelemetryAlertFlowIT extends AbstractIT {
         // 1. 上报遥测（告警链由 report() 自动触发，无需手动评估）
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
-        h.set("Authorization", "Bearer " + token);
+        h.set("Authorization", "Bearer " + deviceKey);
         String body = "{\"sn\":\"" + TEST_SN + "\",\"metric\":\"temperature\",\"value\":95}";
         ResponseEntity<Map> resp = restTemplate.exchange(
                 "/api/devices/telemetry", HttpMethod.POST,

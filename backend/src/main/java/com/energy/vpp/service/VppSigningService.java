@@ -30,6 +30,8 @@ public class VppSigningService {
         if (req.getSiteId() == null || req.getAdjustableKw() == null) {
             throw new BusinessException("siteId / adjustableKw 不能为空");
         }
+        // 可调容量直接驱动结算金额，站点必须在对端可见范围内
+        TenantContext.assertSiteVisible(req.getSiteId());
         VppSigning s = new VppSigning();
         s.setTenantId(currentTenantId());
         s.setSiteId(req.getSiteId());
@@ -50,6 +52,8 @@ public class VppSigningService {
      */
     public VppSigning update(Long id, SigningRequest req) {
         VppSigning s = mustGet(id);
+        // 签约可枚举遍历改金额：更新前校验站点可见性（横向越权防线）
+        TenantContext.assertSiteVisible(s.getSiteId());
         s.setSiteId(req.getSiteId());
         s.setAdjustableKw(req.getAdjustableKw());
         s.setStartDate(req.getStartDate());
@@ -67,6 +71,8 @@ public class VppSigningService {
      * @param id 签约ID
      */
     public void delete(Long id) {
+        VppSigning s = mustGet(id);
+        TenantContext.assertSiteVisible(s.getSiteId());
         vppSigningMapper.deleteById(id);
     }
 

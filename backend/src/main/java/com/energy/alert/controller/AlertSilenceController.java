@@ -1,5 +1,7 @@
 package com.energy.alert.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.energy.alert.dto.SilenceRequest;
 import com.energy.alert.service.AlertSilenceService;
 import com.energy.common.result.Result;
@@ -28,6 +30,7 @@ public class AlertSilenceController {
      * @param req {ruleId, minutes}
      * @return 成功
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping
     public Result<Void> silence(@RequestBody SilenceRequest req) {
         alertSilenceService.silence(req.getRuleId(), req.getMinutes() == null ? 0 : req.getMinutes());

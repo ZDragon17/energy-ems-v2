@@ -87,10 +87,24 @@ public class DeviceInstanceController {
         return Result.success(deviceCommandService.sendCommand(id, req));
     }
 
-    /** 数据上报入口（后续被 MQTT 订阅器调用） */
+    /**
+     * 数据上报入口（HTTP 直连：设备凭 API-Key 认证，非用户登录态；
+     * MQTT 订阅路径不经此端点）。
+     */
     @PostMapping("/telemetry")
-    public Result<Void> report(@Valid @RequestBody TelemetryReportRequest req) {
-        telemetryService.report(req);
+    public Result<Void> report(@org.springframework.web.bind.annotation.RequestHeader(
+                                       value = org.springframework.http.HttpHeaders.AUTHORIZATION,
+                                       required = false) String authorization,
+                               @Valid @RequestBody TelemetryReportRequest req) {
+        telemetryService.report(req, bearerKey(authorization));
         return Result.success();
+    }
+
+    /** 提取 Bearer 密钥（设备 API-Key 直传，非 Sa-Token 会话） */
+    private String bearerKey(String authorization) {
+        if (authorization != null && authorization.startsWith("Bearer ")) {
+            return authorization.substring("Bearer ".length());
+        }
+        return null;
     }
 }

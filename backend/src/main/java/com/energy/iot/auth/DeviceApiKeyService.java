@@ -26,7 +26,7 @@ import java.util.HexFormat;
  */
 @Service
 @RequiredArgsConstructor
-public class DeviceApiKeyService {
+public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerifier {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -79,8 +79,7 @@ public class DeviceApiKeyService {
      * @param plainKey 明文 Key
      * @return 命中的 Key 实体；无效返回 null
      */
-    public DeviceApiKey verify(String plainKey) {
-        if (plainKey == null || !plainKey.startsWith("ak_")) {
+    public DeviceApiKey verify(String plainKey) {        if (plainKey == null || !plainKey.startsWith("ak_")) {
             return null;
         }
         DeviceApiKey key = apiKeyMapper.selectOne(
@@ -101,6 +100,20 @@ public class DeviceApiKeyService {
             // 认证路径上不因审计字段失败而拒绝设备
         }
         return key;
+    }
+
+    /**
+     * HTTP 遥测直连口校验（DeviceKeyVerifier）：Key 有效且归属当前 SN——
+     * 防"持 A 设备 Key 伪装 B 设备上报"。
+     */
+    @Override
+    public boolean verifyForSn(String plainKey, String sn) {
+        DeviceApiKey key = verify(plainKey);
+        if (key == null || sn == null) {
+            return false;
+        }
+        DeviceInstance device = deviceInstanceMapper.selectById(key.getDeviceId());
+        return device != null && sn.equals(device.getSn());
     }
 
     /**
@@ -149,15 +162,15 @@ public class DeviceApiKeyService {
         assertTenantOwns(device.getTenantId(), "设备 " + deviceId);
     }
 
-    /** 资源归属校验：非 SUPER_ADMIN 只能操作本租户资源（非 web 调用链无操作人，跳过——接口层已卡权限） */
+    /** 资源归属校验：非 SUPER_ADMIN 只能操作本租户资源（fail-closed：无登录态且无租户上下文即拒绝） */
     private void assertTenantOwns(Long ownerTenantId, String what) {
         try {
             if (StpUtil.hasRole("SUPER_ADMIN")) {
                 return;
             }
         } catch (NotWebContextException e) {
-            // 定时任务/集成测试等非 web 调用链没有登录态可比对
-            return;
+            // 非 web 调用链（内部任务/集成测试）没有角色判定，落到下方租户一致性校验——
+            // 不直接放行：内部调用须显式携带 TenantContext 才能通过（复审 P2-1）
         }
         Long current = TenantContext.getTenantId();
         if (current == null || !current.equals(ownerTenantId)) {

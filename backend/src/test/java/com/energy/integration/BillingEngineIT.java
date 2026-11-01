@@ -138,9 +138,10 @@ class BillingEngineIT extends AbstractIT {
         TariffVersionSnapshot again = snapshotService.snapshotCurrent(SITE_ID);
         assertEquals(snap.getId(), again.getId(), "同方案重复快照应幂等");
 
-        // 按账期日查快照（历史口径）
-        TariffVersionSnapshot forDate = snapshotService.findForDate(SITE_ID, LocalDate.now());
+        // 按账期日查快照（历史口径）：findForDate 现为计费链消费入口，返回费率视图
+        com.energy.tariff.service.TariffSnapshotView forDate = snapshotService.findForDate(SITE_ID, LocalDate.now());
         assertNotNull(forDate, "今日账单应命中快照");
+        assertTrue(!forDate.periods().isEmpty(), "快照视图应含 TOU 时段");
     }
 
     /**

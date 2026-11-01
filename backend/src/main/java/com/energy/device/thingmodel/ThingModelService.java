@@ -50,7 +50,8 @@ public class ThingModelService {
      * @return 解析后的根节点
      */
     public JsonNode validate(String modelJson) {
-        if (modelJson != null && modelJson.length() > MAX_MODEL_JSON_BYTES) {
+        // 按字节判限：String.length() 是 UTF-16 字符数，多字节字符下实际可入 ~1.5MB
+        if (modelJson != null && modelJson.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_MODEL_JSON_BYTES) {
             throw new BusinessException("物模型 JSON 超过 " + MAX_MODEL_JSON_BYTES / 1024 + "KB 上限");
         }
         JsonNode root;
@@ -160,6 +161,13 @@ public class ThingModelService {
             }
             if (m.getRegisterType() == null || m.getRegisterType().isBlank()) {
                 m.setRegisterType("holding");
+            }
+        }
+        // 同一地址重复映射会让解码结果互相覆盖（后者静默胜出），入口直接拒绝
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (ThingRegisterMap m : mappings) {
+            if (!seen.add(m.getRegisterAddr())) {
+                throw new BusinessException("寄存器地址重复映射: " + m.getRegisterAddr() + " (" + m.getMetric() + ")");
             }
         }
         registerMapMapper.delete(new LambdaQueryWrapper<ThingRegisterMap>()

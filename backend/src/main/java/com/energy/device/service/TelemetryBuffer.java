@@ -106,7 +106,10 @@ public class TelemetryBuffer {
             if (droppedCount % 100 == 1) {
                 log.warn("telemetry buffer full, dropped frames total={}", droppedCount);
             }
-            queue.offer(req);
+            // 腾位后的第二次 offer 仍可能被并发入站线程抢走刚腾出的空位，失败即丢并计数
+            if (!queue.offer(req)) {
+                droppedCount++;
+            }
         }
         return true;
     }

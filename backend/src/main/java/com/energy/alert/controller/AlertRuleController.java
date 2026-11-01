@@ -1,5 +1,7 @@
 package com.energy.alert.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.energy.alert.dto.AlertRuleRequest;
 import com.energy.alert.entity.AlertRule;
 import com.energy.alert.service.AlertRuleService;
@@ -44,6 +46,7 @@ public class AlertRuleController {
      * @param req 请求
      * @return 规则
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping
     public Result<AlertRule> create(@RequestBody AlertRuleRequest req) {
         return Result.success(alertRuleService.create(req));
@@ -56,6 +59,7 @@ public class AlertRuleController {
      * @param req 请求
      * @return 规则
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PutMapping("/{id}")
     public Result<AlertRule> update(@PathVariable Long id, @RequestBody AlertRuleRequest req) {
         return Result.success(alertRuleService.update(id, req));
@@ -67,6 +71,7 @@ public class AlertRuleController {
      * @param id 规则ID
      * @return 成功
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         alertRuleService.delete(id);

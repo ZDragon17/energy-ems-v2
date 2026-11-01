@@ -52,6 +52,11 @@ public class BillDailyService {
                 .eq(BillDaily::getSiteId, siteId)
                 .eq(BillDaily::getBillDate, date));
         if (exist != null) {
+            // 先删明细再删头：bill_item 无外键级联，只删头会残留孤儿明细，
+            // 补算/重跑多次后按明细统计会双算（复审 P1-3）
+            billItemMapper.delete(new LambdaQueryWrapper<BillItem>()
+                    .eq(BillItem::getBillType, "daily")
+                    .eq(BillItem::getBillId, exist.getId()));
             billDailyMapper.deleteById(exist.getId());
         }
 
