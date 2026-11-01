@@ -1,121 +1,112 @@
 <template>
-  <div>
-    <el-card shadow="never" style="margin-bottom: 16px">
-      <div class="card-head">
-        <el-radio-group v-model="mode" @change="onModeChange">
+  <PageContainer>
+    <template #title>光储充营收</template>
+    <template #description>充电营收日/月维度统计与明细</template>
+    <template #actions>
+      <el-button type="primary" :icon="Download" :loading="exporting" @click="onExport">导出月度报表</el-button>
+    </template>
+
+    <ChartCard :title="mode === 'day' ? '日营收走势' : '月营收走势'" subtitle="元" :loading="revenue.loading.value" :error="revenue.error.value" :empty="trendEmpty" :option="barOption" height="320px">
+      <template #extra>
+        <el-radio-group v-model="mode" size="small" @change="reload">
           <el-radio-button value="day">日</el-radio-button>
           <el-radio-button value="month">月</el-radio-button>
         </el-radio-group>
-        <el-button type="primary" :icon="Download" @click="onExport">导出月度报表</el-button>
-      </div>
-      <TrendChart :option="barOption" height="320px" />
-    </el-card>
+      </template>
+    </ChartCard>
 
-    <el-card shadow="never">
-      <template #header>营收明细</template>
-      <el-table :data="details" border>
+    <div style="margin-top: 16px">
+      <ProTable :loader="loadDetails" :immediate="false" ref="detailTable">
         <el-table-column prop="date" label="日期" width="140" />
-        <el-table-column prop="kwh" label="充电量(kWh)">
-          <template #default="{ row }">{{ Number(row.kwh).toFixed(2) }}</template>
+        <el-table-column label="充电量(kWh)" width="130">
+          <template #default="{ row }">{{ fmtNum(row.kwh) }}</template>
         </el-table-column>
-        <el-table-column prop="elecFee" label="电费(元)">
-          <template #default="{ row }">{{ Number(row.elecFee).toFixed(2) }}</template>
+        <el-table-column label="电费(元)" width="120">
+          <template #default="{ row }">{{ fmtMoney(row.elecFee) }}</template>
         </el-table-column>
-        <el-table-column prop="serviceFee" label="服务费(元)">
-          <template #default="{ row }">{{ Number(row.serviceFee).toFixed(2) }}</template>
+        <el-table-column label="服务费(元)" width="120">
+          <template #default="{ row }">{{ fmtMoney(row.serviceFee) }}</template>
         </el-table-column>
-        <el-table-column prop="total" label="合计(元)">
-          <template #default="{ row }">{{ Number(row.total).toFixed(2) }}</template>
+        <el-table-column label="合计(元)" width="120">
+          <template #default="{ row }">{{ fmtMoney(row.total) }}</template>
         </el-table-column>
-      </el-table>
-    </el-card>
-  </div>
+      </ProTable>
+    </div>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Download } from '@element-plus/icons-vue'
-import TrendChart from '@/components/TrendChart.vue'
+import PageContainer from '@/components/PageContainer.vue'
+import ChartCard from '@/components/ChartCard.vue'
+import ProTable from '@/components/ProTable.vue'
+import { usePageData } from '@/composables/usePageData'
+import { barChartBase } from '@/utils/chartTheme'
+import { fmtMoney, fmtNum } from '@/utils/format'
 import request from '@/api/request'
 import { exportMonthly } from '@/api/billing'
 
 type Mode = 'day' | 'month'
 
+interface EvcsRevenueData {
+  list: { date: string; kwh: number; elecFee: number; serviceFee: number; total: number }[]
+  dayLabels: string[]
+  dayValues: number[]
+  monthLabels: string[]
+  monthValues: number[]
+}
+
 const mode = ref<Mode>('day')
+const detailTable = ref<InstanceType<typeof ProTable>>()
 
-interface Row {
-  date: string
-  kwh: number
-  elecFee: number
-  serviceFee: number
-  total: number
+const revenue = usePageData<EvcsRevenueData>(() =>
+  request.get<unknown, EvcsRevenueData>('/dashboard/evcs-revenue', { params: { mode: mode.value } })
+)
+
+function reload() {
+  void revenue.reload()
+  detailTable.value?.refresh()
 }
 
-const dayLabels = ref<string[]>([])
-const dayValues = ref<number[]>([])
+// mode 变化时明细跟随重拉（ProTable immediate=false，由这里驱动）
+watch(mode, reload)
 
-const monthLabels = ref(['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'])
-const monthValues = ref<number[]>(new Array(12).fill(0))
+const trendEmpty = computed(() =>
+  mode.value === 'day'
+    ? !(revenue.data.value?.dayValues ?? []).some((v) => v !== 0)
+    : !(revenue.data.value?.monthValues ?? []).some((v) => v !== 0)
+)
 
-const details = ref<Row[]>([])
+const barOption = computed(() =>
+  mode.value === 'day'
+    ? barChartBase(revenue.data.value?.dayLabels ?? [], revenue.data.value?.dayValues ?? [], { name: '营收', unit: ' 元' })
+    : barChartBase(revenue.data.value?.monthLabels ?? [], revenue.data.value?.monthValues ?? [], { name: '营收', unit: ' 元' })
+)
 
-async function loadRevenue() {
-  try {
-    const r = await request.get<unknown, {
-      list: Row[]
-      dayLabels: string[]
-      dayValues: number[]
-      monthLabels: string[]
-      monthValues: number[]
-    }>('/dashboard/evcs-revenue', {
-      params: { mode: mode.value }
-    })
-    if (r?.list?.length) details.value = r.list
-    if (r?.dayLabels?.length) dayLabels.value = r.dayLabels
-    if (r?.dayValues?.length) dayValues.value = r.dayValues
-    if (r?.monthLabels?.length) monthLabels.value = r.monthLabels
-    if (r?.monthValues?.length) monthValues.value = r.monthValues
-  } catch {
-    /* 接口异常时图表与明细保持空态 */
-  }
+/** 明细独立拉取（避免与走势图共用缓存产生 mode 切换竞态） */
+async function loadDetails(params: { page: number; size: number }) {
+  const r = await request.get<unknown, EvcsRevenueData>('/dashboard/evcs-revenue', {
+    params: { mode: mode.value }
+  })
+  const rows = r?.list ?? []
+  const from = (params.page - 1) * params.size
+  return { records: rows.slice(from, from + params.size), total: rows.length }
 }
 
-onMounted(loadRevenue)
-
-function onModeChange() {
-  loadRevenue()
-}
-
-const barOption = computed(() => ({
-  tooltip: { trigger: 'axis' as const, formatter: '{b}: ¥{c}' },
-  grid: { left: 60, right: 30, top: 30, bottom: 30 },
-  xAxis: { type: 'category' as const, data: mode.value === 'day' ? dayLabels.value : monthLabels.value },
-  yAxis: { type: 'value' as const, name: '元' },
-  series: [
-    {
-      type: 'bar' as const,
-      data: mode.value === 'day' ? dayValues.value : monthValues.value,
-      itemStyle: { color: '#409eff' },
-      barWidth: mode.value === 'day' ? 14 : 24
-    }
-  ]
-}))
-
+const exporting = ref(false)
 async function onExport() {
+  exporting.value = true
   try {
     const blob = (await exportMonthly()) as unknown as Blob
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `evcs-monthly-${Date.now()}.xlsx`
+    a.download = `evcs-monthly-${new Date().toISOString().slice(0, 10)}.xlsx`
     a.click()
     URL.revokeObjectURL(url)
-  } catch {
-    /* ignore */
+  } finally {
+    exporting.value = false
   }
 }
 </script>
-
-<style scoped>
-.card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-</style>

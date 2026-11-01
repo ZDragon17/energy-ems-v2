@@ -32,17 +32,22 @@ const STATUS_MAP: Record<string, { text: string; type: 'success' | 'warning' | '
   settled: { text: '已结算', type: 'success' },
   unsettled: { text: '未结算', type: 'warning' },
   signed: { text: '已签约', type: 'success' },
-  unsigned: { text: '未签约', type: 'info' }
+  unsigned: { text: '未签约', type: 'info' },
+  // 数字状态归一（后端 status 常以 1/0 tinyint 返回）
+  '1': { text: '启用', type: 'success' },
+  '0': { text: '停用', type: 'info' }
 }
 
 const props = defineProps<{
-  value: string | null | undefined
+  value: string | number | null | undefined
   /** 未知值时展示的兜底文案（默认原样展示 value） */
   fallbackText?: string
   effect?: 'light' | 'dark' | 'plain'
 }>()
 
-const mapped = computed(() => (props.value ? STATUS_MAP[props.value] : undefined))
-const text = computed(() => mapped.value?.text ?? props.fallbackText ?? props.value ?? '--')
+const mapped = computed(() =>
+  props.value == null ? undefined : STATUS_MAP[String(props.value)]
+)
+const text = computed(() => mapped.value?.text ?? props.fallbackText ?? String(props.value ?? '--'))
 const type = computed(() => mapped.value?.type ?? 'info')
 </script>

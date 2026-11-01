@@ -22,8 +22,8 @@
       <el-table-column prop="nickname" label="昵称" width="150" />
       <el-table-column label="角色" width="110">
         <template #default="{ row }">
-          <el-tag :type="row.role === 'admin' ? 'danger' : 'info'" disable-transitions>
-            {{ row.role === 'admin' ? '管理员' : '普通用户' }}
+          <el-tag :type="isAdminRole(row.role) ? 'danger' : 'info'" disable-transitions>
+            {{ isAdminRole(row.role) ? '管理员' : '普通用户' }}
           </el-tag>
         </template>
       </el-table-column>
@@ -87,6 +87,11 @@ const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
 const dialogVisible = ref(false)
 const form = reactive<Partial<UserRow>>({ username: '', nickname: '', role: 'user', password: '' })
+
+/** 角色值兼容：后端返回 SUPER_ADMIN / admin 两种管理员写法 */
+function isAdminRole(role?: string): boolean {
+  return role === 'admin' || role === 'SUPER_ADMIN'
+}
 
 /** 后端 /api/system/users（pageNum/pageSize/username），返回 MP Page（records） */
 async function loadUsers(params: { page: number; size: number }) {

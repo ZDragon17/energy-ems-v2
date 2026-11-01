@@ -1,110 +1,76 @@
 <template>
-  <div>
+  <PageContainer>
+    <template #title>光储充概览</template>
+    <template #description>充电站 KPI 与功率曲线 · 数据每 60 秒自动刷新</template>
+
     <el-row :gutter="16">
-      <el-col v-for="m in metrics" :key="m.label" :span="6">
-        <MetricCard v-bind="m" />
+      <el-col v-for="m in metricCards" :key="m.label" :span="6">
+        <StatCard v-bind="m" />
       </el-col>
     </el-row>
 
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="16">
-        <el-card shadow="never">
-          <template #header>近 12 小时充电功率曲线 (kW)</template>
-          <TrendChart :option="lineOption" height="360px" />
-        </el-card>
+        <ChartCard title="近 12 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" />
       </el-col>
       <el-col :span="8">
-        <el-card shadow="never">
-          <template #header>收入构成（元）</template>
-          <TrendChart :option="pieOption" height="360px" />
-        </el-card>
+        <ChartCard title="收入构成" subtitle="元" :loading="overview.loading.value" :error="overview.error.value" :empty="revenueEmpty" :option="pieOption" height="340px" />
       </el-col>
     </el-row>
-  </div>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import MetricCard from '@/components/MetricCard.vue'
-import TrendChart from '@/components/TrendChart.vue'
+import { computed } from 'vue'
+import PageContainer from '@/components/PageContainer.vue'
+import StatCard from '@/components/StatCard.vue'
+import ChartCard from '@/components/ChartCard.vue'
+import { usePageData, usePolling } from '@/composables/usePageData'
+import { lineChartBase, pieChartBase } from '@/utils/chartTheme'
+import { fmtMoney, fmtPct } from '@/utils/format'
 import request from '@/api/request'
 
-const todayRevenue = ref(0)
-const todayChargeKwh = ref(0)
-const chargerUtilPct = ref(0)
-const storageSoc = ref(0)
+interface EvcsOverview {
+  todayRevenue: number
+  todayChargeKwh: number
+  chargerUtilPct: number
+  storageSoc: number
+  hours: string[]
+  chargePower: number[]
+  items: { name: string; value: number }[]
+}
 
-const hours = ref(
-  Array.from({ length: 12 }, (_, i) => {
-    const h = new Date().getHours() - 11 + i
-    const hh = ((h + 24) % 24).toString().padStart(2, '0')
-    return `${hh}:00`
-  })
+const overview = usePageData<EvcsOverview>(() =>
+  request.get<unknown, EvcsOverview>('/dashboard/evcs-overview')
 )
-const chargePower = ref<number[]>(new Array(12).fill(0))
 
-const revenuePie = ref<{ name: string; value: number }[]>([])
+usePolling(() => void overview.reload(), 60_000)
 
-onMounted(async () => {
-  try {
-    const r = await request.get<unknown, {
-      todayRevenue: number
-      todayChargeKwh: number
-      chargerUtilPct: number
-      storageSoc: number
-      hours: string[]
-      chargePower: number[]
-      items: { name: string; value: number }[]
-    }>('/dashboard/evcs-overview')
-    if (r) {
-      todayRevenue.value = r.todayRevenue ?? 0
-      todayChargeKwh.value = r.todayChargeKwh ?? 0
-      chargerUtilPct.value = r.chargerUtilPct ?? 0
-      storageSoc.value = r.storageSoc ?? 0
-      if (r.hours?.length) hours.value = r.hours
-      if (r.chargePower?.length) chargePower.value = r.chargePower
-      if (r.items?.length) revenuePie.value = r.items
-    }
-  } catch {
-    /* 接口异常时指标保持 0、图表空态 */
-  }
-})
-
-const metrics = computed(() => [
-  { label: '今日营收', value: todayRevenue.value.toFixed(2), prefix: '¥' },
-  { label: '今日充电量', value: todayChargeKwh.value.toFixed(2), suffix: 'kWh' },
-  { label: '桩利用率', value: chargerUtilPct.value.toFixed(2), suffix: '%' },
-  { label: '储能 SOC', value: storageSoc.value.toFixed(2), suffix: '%' }
+const metricCards = computed(() => [
+  { label: '今日营收', value: fmtMoney(overview.data.value?.todayRevenue), prefix: '¥', icon: 'Money', tone: 'success' as const },
+  { label: '今日充电量', value: overview.data.value?.todayChargeKwh ?? '--', suffix: 'kWh', icon: 'Lightning', tone: 'brand' as const },
+  { label: '桩利用率', value: fmtPct(overview.data.value?.chargerUtilPct), icon: 'Odometer', tone: 'warning' as const },
+  { label: '储能 SOC', value: fmtPct(overview.data.value?.storageSoc), icon: 'Battery', tone: 'brand' as const }
 ])
 
-const lineOption = computed(() => ({
-  tooltip: { trigger: 'axis' as const },
-  legend: { data: ['充电功率'] },
-  grid: { left: 40, right: 20, top: 30, bottom: 30 },
-  xAxis: { type: 'category' as const, data: hours.value },
-  yAxis: { type: 'value' as const, name: 'kW' },
-  series: [
-    {
-      name: '充电功率',
-      type: 'line' as const,
-      smooth: true,
-      data: chargePower.value,
-      areaStyle: { opacity: 0.15 },
-      itemStyle: { color: '#409eff' }
-    }
-  ]
-}))
+const chargeAllZero = computed(() => !(overview.data.value?.chargePower ?? []).some((v) => v !== 0))
+const revenueEmpty = computed(() => !(overview.data.value?.items ?? []).some((d) => d.value > 0))
 
-const pieOption = computed(() => ({
-  tooltip: { trigger: 'item' as const, formatter: '{b}: ¥{c} ({d}%)' },
-  legend: { bottom: 0 },
-  series: [
-    {
-      type: 'pie' as const,
-      radius: ['40%', '65%'],
-      label: { formatter: '{b}\n{d}%' },
-      data: revenuePie.value
-    }
-  ]
-}))
+const lineOption = computed(() =>
+  lineChartBase(
+    overview.data.value?.hours ?? [],
+    [
+      {
+        name: '充电功率',
+        type: 'line',
+        smooth: true,
+        symbol: 'none',
+        data: overview.data.value?.chargePower ?? [],
+        areaStyle: { opacity: 0.15 }
+      }
+    ]
+  )
+)
+
+const pieOption = computed(() => pieChartBase(overview.data.value?.items ?? [], ' 元'))
 </script>
