@@ -37,7 +37,8 @@ export function lineChartBase(hours: string[], series: EChartsOption['series']):
     legend: {
       data: (series as { name?: string }[])
         .map((s) => s.name)
-        .filter((n): n is string => Boolean(n))
+        .filter((n): n is string => Boolean(n)),
+      textStyle: { color: chartAxisLabel() }
     },
     grid: { left: 56, right: 24, top: 40, bottom: 28 },
     xAxis: { type: 'category', data: hours, axisLabel: { color: chartAxisLabel() } },
@@ -55,7 +56,7 @@ export function pieChartBase(data: { name: string; value: number }[], unit = '')
   const nonZero = data.filter((d) => d.value > 0)
   return {
     tooltip: { trigger: 'item', formatter: `{b}: {c}${unit} ({d}%)` },
-    legend: { bottom: 0, type: 'scroll' },
+    legend: { bottom: 0, type: 'scroll', textStyle: { color: chartAxisLabel() } },
     series: [
       {
         type: 'pie',

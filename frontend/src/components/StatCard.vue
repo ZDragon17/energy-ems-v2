@@ -28,7 +28,8 @@ const props = defineProps<{
   value: number | string
   suffix?: string
   prefix?: string
-  icon?: object
+  /** 全局注册的图标组件名（@element-plus/icons-vue）或组件对象 */
+  icon?: object | string
   tone?: 'brand' | 'success' | 'warning' | 'danger'
 }>()
 

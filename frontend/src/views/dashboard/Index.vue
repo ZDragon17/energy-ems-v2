@@ -1,117 +1,158 @@
 <template>
-  <div>
+  <PageContainer>
+    <template #title>首页概览</template>
+    <template #description>站点运行总览 · 数据每 60 秒自动刷新</template>
+
+    <!-- KPI 行 -->
     <el-row :gutter="16">
-      <el-col v-for="m in metrics" :key="m.label" :span="6">
-        <MetricCard v-bind="m" />
+      <el-col v-for="m in metricCards" :key="m.label" :span="6">
+        <StatCard v-bind="m" />
       </el-col>
     </el-row>
 
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="16">
-        <el-card shadow="never">
-          <template #header>近 24 小时功率曲线 (kW)</template>
-          <TrendChart :option="lineOption" height="360px" />
-        </el-card>
+        <ChartCard
+          title="近 24 小时功率曲线"
+          subtitle="kW · 滚动窗口，停报时回退最近数据日"
+          :loading="curve.loading.value"
+          :error="curve.error.value"
+          :empty="curveAllZero"
+          :option="lineOption"
+          height="340px"
+        />
       </el-col>
       <el-col :span="8">
-        <el-card shadow="never">
-          <template #header>峰平谷电量构成 (kWh)</template>
-          <TrendChart :option="pieOption" height="360px" />
-        </el-card>
+        <ChartCard
+          title="峰平谷电量构成"
+          subtitle="kWh"
+          :loading="composition.loading.value"
+          :error="composition.error.value"
+          :empty="compositionEmpty"
+          :option="pieOption"
+          height="340px"
+        />
       </el-col>
     </el-row>
-  </div>
+
+    <el-row :gutter="16" style="margin-top: 16px">
+      <el-col :span="24">
+        <ChartCard
+          title="最近告警"
+          subtitle="仅展示未恢复告警"
+          :loading="alerts.loading.value"
+          :error="alerts.error.value"
+          :empty="recentAlerts.length === 0"
+          :option="{}"
+        >
+          <template #extra>
+            <el-button text type="primary" @click="$router.push('/alert/center')">全部告警</el-button>
+          </template>
+          <el-table :data="recentAlerts" size="large" :show-header="true">
+            <el-table-column label="级别" width="90">
+              <template #default="{ row }">
+                <StatusTag :value="row.level" />
+              </template>
+            </el-table-column>
+            <el-table-column prop="message" label="内容" min-width="320" show-overflow-tooltip />
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }">
+                <StatusTag :value="row.status" />
+              </template>
+            </el-table-column>
+            <el-table-column label="时间" width="140">
+              <template #default="{ row }">{{ fmtTime(row.occurTime) }}</template>
+            </el-table-column>
+          </el-table>
+        </ChartCard>
+      </el-col>
+    </el-row>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import MetricCard from '@/components/MetricCard.vue'
-import TrendChart from '@/components/TrendChart.vue'
+import { computed } from 'vue'
+import PageContainer from '@/components/PageContainer.vue'
+import StatCard from '@/components/StatCard.vue'
+import ChartCard from '@/components/ChartCard.vue'
+import StatusTag from '@/components/StatusTag.vue'
+import { usePageData, usePolling } from '@/composables/usePageData'
+import { lineChartBase, pieChartBase } from '@/utils/chartTheme'
+import { fmtMoney, fmtNum, fmtPct, fmtTime } from '@/utils/format'
 import { getOverview, getPowerCurve, getEnergyComposition } from '@/api/revenue'
-import type { PieItem, PowerCurve } from '@/api/revenue'
+import { listAlerts } from '@/api/alert'
+import type { PowerCurve, PieItem } from '@/api/revenue'
+import type { AlertItem } from '@/api/alert'
 
-const overview = ref({
-  todayRevenue: 0,
-  transformerLoadPct: 0,
-  soc: 0,
-  todayChargeKwh: 0
+/** 60s 轮询（页面隐藏自动暂停），替代旧版一次性加载 */
+const overview = usePageData(() => getOverview())
+const curve = usePageData<PowerCurve>(() => getPowerCurve())
+const composition = usePageData<PieItem[]>(() => getEnergyComposition())
+const alerts = usePageData<AlertItem[]>(async () => {
+  const res = await listAlerts({ page: 1, pageSize: 5 })
+  return (res.records ?? res.list ?? []) as AlertItem[]
 })
 
-const powerCurve = ref<PowerCurve>({
-  hours: Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`),
-  load: [
-    120, 110, 100, 95, 98, 110, 150, 220, 280, 320, 340, 360, 350, 330, 310, 300, 320, 360, 380,
-    340, 280, 220, 180, 150
-  ],
-  pv: [0, 0, 0, 0, 0, 10, 40, 90, 150, 200, 240, 260, 270, 250, 220, 180, 120, 60, 10, 0, 0, 0, 0, 0],
-  grid: [
-    120, 110, 100, 95, 98, 100, 110, 130, 130, 120, 100, 100, 80, 80, 90, 120, 180, 300, 370, 340,
-    280, 220, 180, 150
-  ]
-})
+usePolling(() => {
+  void overview.reload()
+  void curve.reload()
+}, 60_000)
 
-const composition = ref<PieItem[]>([
-  { name: '峰段', value: 1200 },
-  { name: '平段', value: 1800 },
-  { name: '谷段', value: 900 }
+const metricCards = computed(() => [
+  {
+    label: '今日收益',
+    value: fmtMoney(overview.data.value?.todayRevenue),
+    prefix: '¥',
+    icon: 'Coin',
+    tone: 'success' as const
+  },
+  {
+    label: '变压器负荷',
+    value: fmtPct(overview.data.value?.transformerLoadPct),
+    icon: 'Odometer',
+    tone: 'brand' as const
+  },
+  {
+    label: '储能 SOC',
+    value: fmtPct(overview.data.value?.soc),
+    icon: 'Battery',
+    tone: 'warning' as const
+  },
+  {
+    label: '今日充电量',
+    value: fmtNum(overview.data.value?.todayChargeKwh),
+    suffix: 'kWh',
+    icon: 'Lightning',
+    tone: 'brand' as const
+  }
 ])
 
-onMounted(async () => {
-  try {
-    overview.value = await getOverview()
-  } catch {
-    /* use mock */
-  }
-  try {
-    const pc = await getPowerCurve()
-    if (pc?.hours?.length) powerCurve.value = pc
-  } catch {
-    /* use mock */
-  }
-  try {
-    const ec = await getEnergyComposition()
-    if (ec?.length) composition.value = ec
-  } catch {
-    /* use mock */
-  }
+const recentAlerts = computed(() => alerts.data.value ?? [])
+
+const curveAllZero = computed(() => {
+  const pc = curve.data.value
+  if (!pc?.hours?.length) return true
+  return !pc.load.some((v) => v !== 0) && !pc.pv.some((v) => v !== 0) && !pc.grid.some((v) => v !== 0)
 })
 
-const metrics = computed(() => [
-  { label: '今日收益', value: overview.value.todayRevenue.toFixed(2), prefix: '¥' },
-  { label: '变压器负荷', value: overview.value.transformerLoadPct.toFixed(2), suffix: '%' },
-  { label: '储能 SOC', value: overview.value.soc.toFixed(2), suffix: '%' },
-  { label: '今日充电量', value: overview.value.todayChargeKwh.toFixed(2), suffix: 'kWh' }
-])
+const compositionEmpty = computed(
+  () => !(composition.data.value ?? []).some((d) => d.value > 0)
+)
 
-const lineOption = computed(() => ({
-  tooltip: { trigger: 'axis' as const },
-  legend: { data: ['负荷', '光伏', '电网'] },
-  grid: { left: 40, right: 20, top: 30, bottom: 30 },
-  xAxis: { type: 'category' as const, data: powerCurve.value.hours },
-  yAxis: { type: 'value' as const, name: 'kW' },
-  series: [
+const lineOption = computed(() =>
+  lineChartBase(curve.data.value?.hours ?? [], [
     {
       name: '负荷',
-      type: 'line' as const,
+      type: 'line',
       smooth: true,
-      data: powerCurve.value.load,
-      areaStyle: { opacity: 0.15 }
+      symbol: 'none',
+      data: curve.data.value?.load ?? [],
+      areaStyle: { opacity: 0.12 }
     },
-    { name: '光伏', type: 'line' as const, smooth: true, data: powerCurve.value.pv },
-    { name: '电网', type: 'line' as const, smooth: true, data: powerCurve.value.grid }
-  ]
-}))
+    { name: '光伏', type: 'line', smooth: true, symbol: 'none', data: curve.data.value?.pv ?? [] },
+    { name: '电网', type: 'line', smooth: true, symbol: 'none', data: curve.data.value?.grid ?? [] }
+  ])
+)
 
-const pieOption = computed(() => ({
-  tooltip: { trigger: 'item' as const, formatter: '{b}: {c} kWh ({d}%)' },
-  legend: { bottom: 0 },
-  series: [
-    {
-      type: 'pie' as const,
-      radius: ['40%', '65%'],
-      label: { formatter: '{b}\n{d}%' },
-      data: composition.value
-    }
-  ]
-}))
+const pieOption = computed(() => pieChartBase(composition.data.value ?? [], ' kWh'))
 </script>

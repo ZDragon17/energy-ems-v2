@@ -13,10 +13,12 @@
         <el-button size="small" type="primary" @click="$emit('retry')">重试</el-button>
       </el-empty>
     </div>
-    <div v-else-if="!ready" class="chart-state" v-loading="loading" element-loading-text="加载中" />
+    <div v-else-if="loading" class="chart-state" v-loading="loading" element-loading-text="加载中" />
     <div v-else-if="empty" class="chart-state">
       <el-empty :image-size="72" description="暂无数据" />
     </div>
+    <!-- 默认插槽优先：图表卡也可承载表格等自定义内容（如最近告警列表） -->
+    <slot v-else-if="$slots.default" />
     <TrendChart v-else :option="mergedOption" :height="height" />
   </div>
 </template>
@@ -43,8 +45,6 @@ const props = defineProps<{
 }>()
 
 defineEmits<{ retry: [] }>()
-
-const ready = computed(() => !props.loading && !props.error && !props.empty)
 
 const mergedOption = computed<EChartsOption>(() => ({
   color: chartPalette(),

@@ -1,130 +1,107 @@
 <template>
-  <div>
-    <el-card shadow="never" style="margin-bottom: 16px">
-      <div class="card-head">
-        <span>月收益走势（单位：元）</span>
-        <el-button type="primary" :icon="Download" @click="onExport">导出月度报表</el-button>
-      </div>
-      <TrendChart :option="barOption" height="360px" />
-    </el-card>
+  <PageContainer>
+    <template #title>收益报表</template>
+    <template #description>月度收益走势与构成分解 · 数据口径与账单一致</template>
+    <template #actions>
+      <el-button type="primary" :icon="Download" :loading="exporting" @click="onExport">导出月度报表</el-button>
+    </template>
 
     <el-row :gutter="16">
-      <el-col :span="12">
-        <el-card shadow="never">
-          <template #header>收益构成分解</template>
-          <TrendChart :option="pieOption" height="320px" />
-        </el-card>
+      <el-col :span="16">
+        <ChartCard title="月收益走势" subtitle="元" :loading="trend.loading.value" :error="trend.error.value" :empty="trendEmpty" :option="barOption" height="360px" />
       </el-col>
-      <el-col :span="12">
-        <el-card shadow="never">
-          <template #header>本月明细</template>
-          <el-descriptions :column="1" border>
-            <el-descriptions-item label="套利收益">¥ {{ arbitrage.toFixed(2) }}</el-descriptions-item>
-            <el-descriptions-item label="需量管理收益">¥ {{ demand.toFixed(2) }}</el-descriptions-item>
-            <el-descriptions-item label="服务费收入">¥ {{ service.toFixed(2) }}</el-descriptions-item>
-            <el-descriptions-item label="合计">¥ {{ total.toFixed(2) }}</el-descriptions-item>
-          </el-descriptions>
-        </el-card>
+      <el-col :span="8">
+        <ChartCard title="收益构成分解" subtitle="元" :loading="composition.loading.value" :error="composition.error.value" :empty="compositionEmpty" :option="pieOption" height="360px" />
       </el-col>
     </el-row>
-  </div>
+
+    <el-row :gutter="16" style="margin-top: 16px">
+      <el-col :span="24">
+        <div class="detail-card">
+          <div class="detail-head">本月明细</div>
+          <el-descriptions :column="4" border>
+            <el-descriptions-item label="套利收益">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
+            <el-descriptions-item label="需量管理收益">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
+            <el-descriptions-item label="服务费收入">¥ {{ fmtMoney(service) }}</el-descriptions-item>
+            <el-descriptions-item label="合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
+          </el-descriptions>
+        </div>
+      </el-col>
+    </el-row>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Download } from '@element-plus/icons-vue'
-import TrendChart from '@/components/TrendChart.vue'
-import {
-  monthlyRevenue,
-  getRevenueComposition,
-  exportMonthly
-} from '@/api/billing'
+import PageContainer from '@/components/PageContainer.vue'
+import ChartCard from '@/components/ChartCard.vue'
+import { usePageData } from '@/composables/usePageData'
+import { barChartBase, pieChartBase } from '@/utils/chartTheme'
+import { fmtMoney } from '@/utils/format'
+import { getRevenueComposition, exportMonthly } from '@/api/billing'
 import request from '@/api/request'
+import type { RevenueCompositionItem } from '@/api/billing'
 
-const months = ref(['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'])
-const monthValues = ref<number[]>(new Array(12).fill(0))
+const MONTHS = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
 
-const composition = ref<{ name: string; value: number }[]>([])
+/** 月收益走势：revenue_daily 按月聚合 */
+const trend = usePageData<{ month: number; value: number }[]>(() =>
+  request.get<unknown, { month: number; value: number }[]>('/dashboard/revenue-monthly')
+)
+const composition = usePageData<RevenueCompositionItem[]>(() => getRevenueComposition())
 
-onMounted(async () => {
-  // 月收益走势：revenue_daily 按月聚合（后端 dashboard/revenue-monthly）
-  try {
-    const trend = await request.get<unknown, { month: number; value: number }[]>(
-      '/dashboard/revenue-monthly'
-    )
-    if (Array.isArray(trend)) {
-      const values = new Array(12).fill(0)
-      for (const it of trend) {
-        if (it.month >= 1 && it.month <= 12) values[it.month - 1] = it.value
-      }
-      monthValues.value = values
-    }
-  } catch {
-    /* 取不到数据保持全 0 */
+const trendEmpty = computed(() => !(trend.data.value ?? []).some((t) => t.value > 0))
+const compositionEmpty = computed(() => !(composition.data.value ?? []).some((d) => d.value > 0))
+
+const monthValues = computed(() => {
+  const values = new Array(12).fill(0)
+  for (const it of trend.data.value ?? []) {
+    if (it.month >= 1 && it.month <= 12) values[it.month - 1] = it.value
   }
-  try {
-    const r = await monthlyRevenue({})
-    if (r?.items?.length) composition.value = r.items
-  } catch {
-    /* use mock */
-  }
-  try {
-    const c = await getRevenueComposition()
-    if (c?.length) composition.value = c
-  } catch {
-    /* use mock */
-  }
+  return values
 })
 
-const arbitrage = computed(() =>
-  composition.value.find((i) => i.name.includes('套利'))?.value || 0
+const barOption = computed(() =>
+  barChartBase(MONTHS, monthValues.value, { name: '月收益', unit: ' 元', colorIndex: 1 })
 )
-const demand = computed(() => composition.value.find((i) => i.name.includes('需量'))?.value || 0)
-const service = computed(() => composition.value.find((i) => i.name.includes('服务'))?.value || 0)
+
+const compositionData = computed(() => composition.data.value ?? [])
+const arbitrage = computed(() => compositionData.value.find((i) => i.name.includes('套利'))?.value ?? 0)
+const demand = computed(() => compositionData.value.find((i) => i.name.includes('需量'))?.value ?? 0)
+const service = computed(() => compositionData.value.find((i) => i.name.includes('服务'))?.value ?? 0)
 const total = computed(() => arbitrage.value + demand.value + service.value)
 
-const barOption = computed(() => ({
-  tooltip: { trigger: 'axis' as const, formatter: '{b}: ¥{c}' },
-  grid: { left: 60, right: 30, top: 30, bottom: 30 },
-  xAxis: { type: 'category' as const, data: months.value },
-  yAxis: { type: 'value' as const, name: '元' },
-  series: [
-    { type: 'bar' as const, data: monthValues.value, itemStyle: { color: '#67c23a' }, barWidth: 24 }
-  ]
-}))
+const pieOption = computed(() => pieChartBase(compositionData.value, ' 元'))
 
-const pieOption = computed(() => ({
-  tooltip: { trigger: 'item' as const, formatter: '{b}: ¥{c} ({d}%)' },
-  legend: { bottom: 0 },
-  series: [
-    {
-      type: 'pie' as const,
-      radius: ['40%', '65%'],
-      label: { formatter: '{b}\n{d}%' },
-      data: composition.value
-    }
-  ]
-}))
-
+const exporting = ref(false)
 async function onExport() {
+  exporting.value = true
   try {
     const blob = (await exportMonthly()) as unknown as Blob
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `monthly-report-${Date.now()}.xlsx`
+    a.download = `monthly-report-${new Date().toISOString().slice(0, 10)}.xlsx`
     a.click()
     URL.revokeObjectURL(url)
-  } catch {
-    /* ignore */
+  } finally {
+    exporting.value = false
   }
 }
 </script>
 
 <style scoped>
-.card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.detail-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-base);
+  border-radius: var(--card-radius);
+  padding: 16px;
+}
+.detail-head {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 12px;
 }
 </style>

@@ -203,11 +203,24 @@ public class DashboardQueryService {
 
     /**
      * 滚动窗口：起点 = 当前整点 - 24 小时，终点 = 当前整点 + 1 小时。
+     *
+     * <p>数据停报兜底：滚动窗内无数据时回退「最近有数据的水位」重建窗口——
+     * 演示环境种子遥测停在历史时刻时，曲线类接口（功率/充电/标签）不再大面积
+     * 归零。水位锚定 activePower（功率曲线主指标）：全表 max(time) 会被
+     * 无主探测帧（如 anonProbe）等散点指标带偏，窗口盖空主力指标的数据段。</p>
      */
     private LocalDateTime[] trailingWindow() {
         LocalDateTime end = LocalDate.now().atTime(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS))
                 .plusHours(1);
-        return new LocalDateTime[] {end.minusHours(24), end};
+        LocalDateTime[] window = new LocalDateTime[] {end.minusHours(24), end};
+        LocalDateTime latest = jdbcTemplate.queryForObject(
+                "SELECT max(time) FROM device_telemetry WHERE metric = 'activePower'",
+                LocalDateTime.class);
+        if (latest != null && latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).isBefore(window[0])) {
+            LocalDateTime rebased = latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).plusHours(1);
+            return new LocalDateTime[] {rebased.minusHours(24), rebased};
+        }
+        return window;
     }
 
     /**
