@@ -38,6 +38,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { updateStrategy, listDevices, type StrategyMode } from '@/api/device'
+import { listProducts } from '@/api/product'
 
 /**
  * 策略下发面板：储能策略页与光储充-储能管理页共用。
@@ -56,13 +57,22 @@ const current = ref<StrategyMode>('STANDARD_ARBITRAGE')
 const statusText = ref('未下发')
 
 onMounted(() => {
-  listDevices({ page: 1, pageSize: 200 })
-    .then((res) => {
-      const rows = Array.isArray(res)
-        ? res
-        : ((res as { records?: { id: number; name: string; type?: string }[] }).records ?? [])
+  // 设备类型经 productId → 产品模板 category 关联（devices 行本身无 type 字段）
+  Promise.all([
+    listDevices({ page: 1, pageSize: 500 }),
+    listProducts().catch(() => [])
+  ])
+    .then(([devRes, products]) => {
+      const rows = Array.isArray(devRes)
+        ? devRes
+        : ((devRes as { records?: { id: number; name: string; productId?: number }[] }).records ?? [])
+      const pcsProductIds = new Set(
+        (products as { id: number; category: string }[])
+          .filter((p) => p.category === 'pcs')
+          .map((p) => p.id)
+      )
       pcsDevices.value = rows
-        .filter((d) => ['PCS', 'pcs', '储能变流器'].includes(d.type ?? ''))
+        .filter((d) => d.productId != null && pcsProductIds.has(d.productId))
         .map((d) => ({ id: d.id, name: d.name }))
       if (pcsDevices.value.length) deviceId.value = pcsDevices.value[0].id
     })

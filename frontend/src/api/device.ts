@@ -5,6 +5,8 @@ export interface Device {
   id: number
   siteId?: number
   name: string
+  /** 设备类型经 productId → 产品模板 category 关联（devices 行本身无 type） */
+  productId?: number
   type?: string
   status?: string
   soc?: number

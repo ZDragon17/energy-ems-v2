@@ -22,7 +22,9 @@
 
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="设备名称" min-width="160" />
-      <el-table-column prop="type" label="类型" width="110" />
+      <el-table-column label="类型" width="110">
+        <template #default="{ row }">{{ typeOf(row) }}</template>
+      </el-table-column>
       <el-table-column label="所属站点" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">{{ siteName(row.siteId) }}</template>
       </el-table-column>
@@ -78,6 +80,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import { fmtNum } from '@/utils/format'
 import { listDevices, createDevice, updateDevice, deleteDevice, type Device } from '@/api/device'
 import { listSites, type Site } from '@/api/site'
+import { listProducts, type ProductTemplate } from '@/api/product'
 
 const DEVICE_TYPES = ['PCS', 'BMS', '电表', '逆变器', '充电桩', '气象站']
 
@@ -85,6 +88,7 @@ const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
 const siteId = ref<number | undefined>()
 const sites = ref<Site[]>([])
+const productCategory = ref<Record<number, string>>({})
 const dialogVisible = ref(false)
 const form = reactive<Partial<Device>>({ name: '', type: 'PCS', siteId: undefined })
 
@@ -94,7 +98,19 @@ onMounted(() => {
       sites.value = (res.records ?? res.list ?? []) as Site[]
     })
     .catch(() => { /* 筛选下拉空态 */ })
+  // 设备类型经 productId → 产品模板 category 关联（devices 行本身无 type 字段）
+  listProducts()
+    .then((ps: ProductTemplate[]) => {
+      const map: Record<number, string> = {}
+      for (const p of ps) map[p.id] = p.category
+      productCategory.value = map
+    })
+    .catch(() => { /* 类型列降级显示 -- */ })
 })
+
+function typeOf(row: Device): string {
+  return (row.productId != null ? productCategory.value[row.productId] : undefined) ?? row.type ?? '--'
+}
 
 function siteName(siteId?: number): string {
   return sites.value.find((s) => s.id === siteId)?.name ?? (siteId == null ? '--' : `#${siteId}`)
