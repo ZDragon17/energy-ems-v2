@@ -9,9 +9,13 @@ export interface WhiteLabel {
 export interface Site {
   id: number
   name: string
+  /** 站点类型：factory / evcs / home */
+  type?: string
   address?: string
-  capacityKva?: number
-  status?: string
+  /** 变压器容量（后端字段 transformerKva） */
+  transformerKva?: number
+  /** 1=启用 0=停用（后端 Integer） */
+  status?: number
 }
 
 export interface PageResult<T> {

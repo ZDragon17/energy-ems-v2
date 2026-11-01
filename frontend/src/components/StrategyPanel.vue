@@ -59,7 +59,7 @@ const statusText = ref('未下发')
 onMounted(() => {
   // 设备类型经 productId → 产品模板 category 关联（devices 行本身无 type 字段）
   Promise.all([
-    listDevices({ page: 1, pageSize: 500 }),
+    listDevices(),
     listProducts().catch(() => [])
   ])
     .then(([devRes, products]) => {

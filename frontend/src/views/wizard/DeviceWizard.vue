@@ -35,12 +35,27 @@
         </el-row>
         <div class="step-nav">
           <el-button @click="step = 0">上一步</el-button>
-          <el-button type="primary" :disabled="!form.category" @click="step = 2">下一步</el-button>
+          <el-button type="primary" :disabled="!form.category" :loading="productsLoading" @click="enterInfo">
+            下一步
+          </el-button>
         </div>
       </div>
 
       <div v-else-if="step === 2" class="step-block">
         <el-form label-width="100px">
+          <el-form-item label="产品模板" required>
+            <el-select v-model="form.productId" placeholder="请选择产品模板" style="width: 100%" :loading="productsLoading">
+              <el-option
+                v-for="p in products"
+                :key="p.id"
+                :label="`${p.name}${p.model ? ' / ' + p.model : ''}`"
+                :value="p.id"
+              />
+            </el-select>
+            <div v-if="!productsLoading && !products.length" class="prod-hint">
+              该分类下暂无产品模板，请先在「系统管理 → 产品管理」创建
+            </div>
+          </el-form-item>
           <el-form-item label="设备 SN" required>
             <el-input v-model="form.sn" placeholder="如 SN-2026-0001" />
           </el-form-item>
@@ -77,12 +92,15 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import request from '@/api/request'
+import { listProductsByCategory, type ProductTemplate } from '@/api/product'
 import { listSites, type Site } from '@/api/site'
 
 const router = useRouter()
 const step = ref(0)
 const submitting = ref(false)
 const sites = ref<Site[]>([])
+const products = ref<ProductTemplate[]>([])
+const productsLoading = ref(false)
 
 // 产品类型与后端设备分类字典对齐，value 必须是字面量联合而非 string
 type DeviceCategory = 'pcs' | 'inverter' | 'meter' | 'charger'
@@ -97,6 +115,7 @@ const PRODUCTS: Array<{ value: DeviceCategory; label: string; desc: string }> = 
 const form = reactive({
   siteId: undefined as number | undefined,
   category: '' as DeviceCategory | '',
+  productId: undefined as number | undefined,
   sn: '',
   name: '',
   protocol: 'modbus' as 'modbus' | 'mqtt'
@@ -111,16 +130,31 @@ onMounted(async () => {
   }
 })
 
+/** 进入设备信息步：按所选分类拉产品模板（提交需 productId，后端必填校验） */
+async function enterInfo() {
+  productsLoading.value = true
+  form.productId = undefined
+  try {
+    products.value = await listProductsByCategory(form.category as DeviceCategory)
+    step.value = 2
+  } catch {
+    /* error shown by interceptor；停留在分类步可重试 */
+  } finally {
+    productsLoading.value = false
+  }
+}
+
 async function submit() {
-  if (!form.sn || !form.name) {
-    ElMessage.warning('请填写设备 SN 与名称')
+  if (!form.productId || !form.sn || !form.name) {
+    ElMessage.warning('请选择产品模板并填写设备 SN 与名称')
     return
   }
   submitting.value = true
   try {
+    // 后端 DeviceInstanceRequest 必填 productId（设备类型经产品模板 category 关联）
     await request.post('/devices', {
       siteId: form.siteId,
-      category: form.category,
+      productId: form.productId,
       sn: form.sn,
       name: form.name,
       protocol: form.protocol
@@ -173,5 +207,10 @@ function goDevices() {
 .prod-desc {
   color: var(--text-secondary);
   font-size: 12px;
+}
+.prod-hint {
+  color: var(--warning, #d97706);
+  font-size: 12px;
+  margin-top: 4px;
 }
 </style>

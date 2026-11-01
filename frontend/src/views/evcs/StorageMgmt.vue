@@ -5,10 +5,10 @@
 
     <el-row :gutter="16">
       <el-col :span="10">
-        <ChartCard title="储能 SOC" :loading="storage.loading.value" :error="storage.error.value" :option="gaugeOption" height="300px" />
+        <ChartCard title="储能 SOC" :loading="storage.loading.value" :error="storage.error.value" :option="gaugeOption" height="300px" @retry="storage.reload" />
       </el-col>
       <el-col :span="14">
-        <ChartCard title="今日充放电计划" subtitle="kW" :loading="storage.loading.value" :error="storage.error.value" :empty="planEmpty" :option="planOption" height="300px" />
+        <ChartCard title="今日充放电计划" subtitle="kW" :loading="storage.loading.value" :error="storage.error.value" :empty="planEmpty" :option="planOption" height="300px" @retry="storage.reload" />
       </el-col>
     </el-row>
 

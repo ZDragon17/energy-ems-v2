@@ -20,8 +20,8 @@
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="站点名称" min-width="170" />
       <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
-      <el-table-column label="容量(kVA)" width="110">
-        <template #default="{ row }">{{ fmtNum(row.capacityKva) }}</template>
+      <el-table-column label="变压器容量(kVA)" width="140">
+        <template #default="{ row }">{{ fmtNum(row.transformerKva) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="90">
         <template #default="{ row }">
@@ -41,11 +41,19 @@
         <el-form-item label="名称">
           <el-input v-model="form.name" />
         </el-form-item>
+        <el-form-item label="站点类型" required>
+          <!-- 后端 SiteSaveReq @NotBlank：factory / evcs / home -->
+          <el-select v-model="form.type" placeholder="选择站点类型">
+            <el-option label="工商业园区" value="factory" />
+            <el-option label="光储充站" value="evcs" />
+            <el-option label="家庭储能" value="home" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="地址">
           <el-input v-model="form.address" />
         </el-form-item>
-        <el-form-item label="容量(kVA)">
-          <el-input-number v-model="form.capacityKva" :min="0" />
+        <el-form-item label="变压器容量(kVA)">
+          <el-input-number v-model="form.transformerKva" :min="0" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -68,7 +76,7 @@ import { listSites, createSite, updateSite, deleteSite, type Site } from '@/api/
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
 const dialogVisible = ref(false)
-const form = reactive<Partial<Site>>({ name: '', address: '', capacityKva: 0 })
+const form = reactive<Partial<Site>>({ name: '', address: '', transformerKva: 0, status: 1 })
 
 async function loadSites(params: { page: number; size: number }) {
   return listSites({
@@ -86,7 +94,8 @@ function openDialog(row?: Site) {
   if (row) {
     Object.assign(form, row)
   } else {
-    Object.assign(form, { id: undefined, name: '', address: '', capacityKva: 0, status: 'active' })
+    // status 为后端 Integer（1=启用），type 为必填枚举（factory/evcs/home）
+    Object.assign(form, { id: undefined, name: '', type: 'factory', address: '', transformerKva: 0, status: 1 })
   }
   dialogVisible.value = true
 }

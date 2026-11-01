@@ -11,10 +11,10 @@
 
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="16">
-        <ChartCard title="近 12 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" />
+        <ChartCard title="近 12 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" @retry="overview.reload" />
       </el-col>
       <el-col :span="8">
-        <ChartCard title="收入构成" subtitle="元" :loading="overview.loading.value" :error="overview.error.value" :empty="revenueEmpty" :option="pieOption" height="340px" />
+        <ChartCard title="收入构成" subtitle="元" :loading="overview.loading.value" :error="overview.error.value" :empty="revenueEmpty" :option="pieOption" height="340px" @retry="overview.reload" />
       </el-col>
     </el-row>
   </PageContainer>

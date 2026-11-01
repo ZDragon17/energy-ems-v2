@@ -20,6 +20,7 @@
           :empty="curveAllZero"
           :option="lineOption"
           height="340px"
+          @retry="curve.reload"
         />
       </el-col>
       <el-col :span="8">
@@ -31,6 +32,7 @@
           :empty="compositionEmpty"
           :option="pieOption"
           height="340px"
+          @retry="composition.reload"
         />
       </el-col>
     </el-row>
@@ -44,6 +46,7 @@
           :error="alerts.error.value"
           :empty="recentAlerts.length === 0"
           :option="{}"
+          @retry="alerts.reload"
         >
           <template #extra>
             <el-button text type="primary" @click="$router.push('/alert/center')">全部告警</el-button>

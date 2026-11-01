@@ -3,7 +3,10 @@ package com.energy.ai.strategy;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.ai.strategy.mapper.DispatchStrategyMapper;
 import com.energy.ai.strategy.mapper.StrategyEvaluationMapper;
+import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
+import com.energy.device.entity.DeviceInstance;
+import com.energy.device.service.DeviceInstanceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -13,6 +16,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -33,8 +37,42 @@ public class StrategyService {
 
     private final DispatchStrategyMapper strategyMapper;
     private final StrategyEvaluationMapper evaluationMapper;
+    private final DeviceInstanceService deviceInstanceService;
 
     private static final Set<String> VALID_STATUS = Set.of("draft", "canary", "active", "retired");
+
+    /** 策略面板四运行模式（前端 StrategyMode 枚举对齐）；mode 走白名单校验后才可拼入 paramsJson */
+    private static final Map<String, String> MODE_NAMES = Map.of(
+            "STANDARD_ARBITRAGE", "标准套利",
+            "DEMAND_PROTECTION", "需量保护",
+            "BACKUP_POWER", "备用电源",
+            "CHARGE_FIRST", "充电优先");
+
+    /**
+     * 策略下发：对站点级运行模式的一次性全量发布。
+     *
+     * <p>前端面板四模式落 dispatch_strategy（paramsJson 记 mode/deviceId），
+     * 走完整生命周期 draft → canary(99%) → active——下发即全量发布，
+     * 同站旧 active 自动 retired；设备/站点可见性校验前置。</p>
+     *
+     * @param deviceId 目标设备（取其站点）
+     * @param mode     面板运行模式（MODE_NAMES 白名单）
+     * @return 全量发布后的策略版本
+     */
+    @Transactional
+    public DispatchStrategy dispatch(Long deviceId, String mode) {
+        String name = MODE_NAMES.get(mode);
+        if (name == null) {
+            throw new BusinessException("未知策略模式: " + mode);
+        }
+        DeviceInstance device = deviceInstanceService.getById(deviceId);
+        TenantContext.assertSiteVisible(device.getSiteId());
+        // canary 上限 99，下发即全量故经 99% 过渡一步到位（同事务内完成，不落中间态）
+        DispatchStrategy draft = create(device.getSiteId(), name, "rule",
+                "{\"mode\":\"" + mode + "\",\"deviceId\":" + deviceId + "}");
+        toCanary(draft.getId(), 99);
+        return activate(draft.getId());
+    }
 
     /**
      * 创建新版本策略（draft）。

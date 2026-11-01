@@ -20,10 +20,10 @@
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="username" label="账号" width="150" />
       <el-table-column prop="nickname" label="昵称" width="150" />
-      <el-table-column label="角色" width="110">
+      <el-table-column label="角色" min-width="140">
         <template #default="{ row }">
-          <el-tag :type="isAdminRole(row.role) ? 'danger' : 'info'" disable-transitions>
-            {{ isAdminRole(row.role) ? '管理员' : '普通用户' }}
+          <el-tag :type="isAdminRow(row) ? 'danger' : 'info'" disable-transitions>
+            {{ roleNames(row) }}
           </el-tag>
         </template>
       </el-table-column>
@@ -52,9 +52,9 @@
           <el-input v-model="form.password" type="password" show-password />
         </el-form-item>
         <el-form-item label="角色">
-          <el-select v-model="form.role">
-            <el-option label="管理员" value="admin" />
-            <el-option label="普通用户" value="user" />
+          <!-- 后端 UserSaveReq/UserVO 均走 roleIds（Long 列表），无 role 字符串字段 -->
+          <el-select v-model="form.roleIds" multiple placeholder="选择角色" style="width: 100%">
+            <el-option v-for="r in roles" :key="r.id" :label="r.name" :value="r.id" />
           </el-select>
         </el-form-item>
       </el-form>
@@ -67,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
@@ -78,19 +78,46 @@ interface UserRow {
   id: number
   username: string
   nickname?: string
-  role: string
-  status?: string
+  /** 后端 UserVO 只带 roleIds，角色名经字典映射 */
+  roleIds?: number[]
+  status?: number
   password?: string
+}
+
+interface RoleOption {
+  id: number
+  code: string
+  name: string
 }
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
 const dialogVisible = ref(false)
-const form = reactive<Partial<UserRow>>({ username: '', nickname: '', role: 'user', password: '' })
+const roles = ref<RoleOption[]>([])
+const form = reactive<Partial<UserRow>>({ username: '', nickname: '', roleIds: [], password: '' })
 
-/** 角色值兼容：后端返回 SUPER_ADMIN / admin 两种管理员写法 */
-function isAdminRole(role?: string): boolean {
-  return role === 'admin' || role === 'SUPER_ADMIN'
+onMounted(() => {
+  request
+    .get<unknown, { records?: RoleOption[] }>('/system/roles', { params: { pageNum: 1, pageSize: 50 } })
+    .then((res) => {
+      roles.value = res.records ?? []
+    })
+    .catch(() => { /* 角色字典拉取失败时下拉空态 */ })
+})
+
+function isAdminCode(code?: string): boolean {
+  return code === 'SUPER_ADMIN' || code === 'admin'
+}
+
+function isAdminRow(row: UserRow): boolean {
+  return (row.roleIds ?? []).some((id) => isAdminCode(roles.value.find((r) => r.id === id)?.code))
+}
+
+function roleNames(row: UserRow): string {
+  const names = (row.roleIds ?? [])
+    .map((id) => roles.value.find((r) => r.id === id)?.name)
+    .filter((n): n is string => !!n)
+  return names.length ? names.join(' / ') : '未分配'
 }
 
 /** 后端 /api/system/users（pageNum/pageSize/username），返回 MP Page（records） */
@@ -112,14 +139,23 @@ function openDialog(row?: UserRow) {
   if (row) {
     Object.assign(form, row, { password: '' })
   } else {
-    Object.assign(form, { id: undefined, username: '', nickname: '', role: 'user', password: '' })
+    Object.assign(form, { id: undefined, username: '', nickname: '', roleIds: [], password: '' })
   }
   dialogVisible.value = true
 }
 
 async function onSave() {
-  if (form.id) await request.put(`/system/users/${form.id}`, form)
-  else await request.post('/system/users', form)
+  // UserSaveReq 契约：roleIds 列表，不收 role 字符串
+  const payload = {
+    id: form.id,
+    username: form.username,
+    nickname: form.nickname,
+    password: form.password || undefined,
+    status: form.status,
+    roleIds: form.roleIds ?? []
+  }
+  if (form.id) await request.put(`/system/users/${form.id}`, payload)
+  else await request.post('/system/users', payload)
   ElMessage.success('保存成功')
   dialogVisible.value = false
   tableRef.value?.reload()

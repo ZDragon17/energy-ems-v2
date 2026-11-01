@@ -34,6 +34,10 @@ export function listProducts() {
   return request.get<unknown, ProductTemplate[]>('/devices/products')
 }
 
+export function listProductsByCategory(category: string) {
+  return request.get<unknown, ProductTemplate[]>(`/devices/products/category/${category}`)
+}
+
 export function publishThingModel(
   productId: number,
   data: { modelJson: string; force: boolean }

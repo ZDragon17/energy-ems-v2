@@ -69,7 +69,7 @@ const level = ref('')
 const status = ref('')
 
 const deviceNames = ref<Record<number, string>>({})
-listDevices({ page: 1, pageSize: 500 })
+listDevices()
   .then((res) => {
     const rows = (Array.isArray(res) ? res : (res as { records?: { id: number; name: string }[] }).records) ?? []
     const map: Record<number, string> = {}

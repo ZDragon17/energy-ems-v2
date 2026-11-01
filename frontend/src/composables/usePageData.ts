@@ -1,4 +1,4 @@
-import { onUnmounted, ref, type Ref } from 'vue'
+import { onActivated, onDeactivated, onUnmounted, ref, type Ref } from 'vue'
 
 export interface PageDataState<T> {
   data: Ref<T | null>
@@ -35,8 +35,9 @@ export function usePageData<T>(fetcher: () => Promise<T>): PageDataState<T> {
 }
 
 /**
- * 轮询管理：自动清理（组件卸载 / 页面隐藏时暂停），防泄漏。
+ * 轮询管理：自动清理（组件卸载 / 页面隐藏 / keep-alive 切走时暂停），防泄漏。
  * 返回 stop 句柄；intervalMs 下限 3s 防误用打爆后端。
+ * keep-alive 缓存页切走不触发 onUnmounted，必须靠 onDeactivated 暂停轮询。
  */
 export function usePolling(fn: () => void, intervalMs: number) {
   const period = Math.max(intervalMs, 3000)
@@ -66,6 +67,14 @@ export function usePolling(fn: () => void, intervalMs: number) {
 
   document.addEventListener('visibilitychange', onVisibility)
   resume()
+
+  // 非 keep-alive 页面这两个钩子不触发，注册无副作用
+  onActivated(() => {
+    if (!document.hidden) {
+      resume()
+    }
+  })
+  onDeactivated(() => pause())
 
   onUnmounted(() => {
     stopped = true

@@ -5,7 +5,7 @@
 
     <el-row :gutter="16">
       <el-col :span="14">
-        <ChartCard title="各站点用电排名" subtitle="kWh" :loading="ranking.loading.value" :error="ranking.error.value" :empty="rankingEmpty" :option="barOption" height="380px">
+        <ChartCard title="各站点用电排名" subtitle="kWh" :loading="ranking.loading.value" :error="ranking.error.value" :empty="rankingEmpty" :option="barOption" height="380px" @retry="ranking.reload">
           <template #extra>
             <el-radio-group v-model="days" size="small" @change="ranking.reload">
               <el-radio-button :value="7">近 7 天</el-radio-button>
@@ -15,20 +15,20 @@
         </ChartCard>
       </el-col>
       <el-col :span="10">
-        <ChartCard title="峰平谷电量构成" subtitle="kWh" :loading="composition.loading.value" :error="composition.error.value" :empty="compositionEmpty" :option="pieOption" height="380px" />
+        <ChartCard title="峰平谷电量构成" subtitle="kWh" :loading="composition.loading.value" :error="composition.error.value" :empty="compositionEmpty" :option="pieOption" height="380px" @retry="composition.reload" />
       </el-col>
     </el-row>
 
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="24">
-        <ChartCard title="近 24 小时功率曲线" subtitle="kW" :loading="curve.loading.value" :error="curve.error.value" :empty="curveAllZero" :option="lineOption" height="320px" />
+        <ChartCard title="近 24 小时功率曲线" subtitle="kW" :loading="curve.loading.value" :error="curve.error.value" :empty="curveAllZero" :option="lineOption" height="320px" @retry="curve.reload" />
       </el-col>
     </el-row>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import PageContainer from '@/components/PageContainer.vue'
 import ChartCard from '@/components/ChartCard.vue'
 import { usePageData } from '@/composables/usePageData'
@@ -44,11 +44,10 @@ interface RankItem {
 
 const days = ref(7)
 
-/** ranking 依赖 days 参数，reload 显式触发（usePageData 首查带当前 days） */
+/** ranking 依赖 days 参数；@change 在 model 更新后触发，显式 reload 即可（勿再加 watch 造成双发） */
 const ranking = usePageData<RankItem[]>(() =>
   request.get<unknown, RankItem[]>('/dashboard/energy-ranking', { params: { days: days.value } })
 )
-watch(days, () => void ranking.reload())
 
 const composition = usePageData<PieItem[]>(() => getEnergyComposition())
 const curve = usePageData<PowerCurve>(() => getPowerCurve())

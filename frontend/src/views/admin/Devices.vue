@@ -49,13 +49,21 @@
 
     <el-dialog v-model="dialogVisible" :title="form.id ? '编辑设备' : '新建设备'" width="480px">
       <el-form :model="form" label-width="90px">
+        <el-form-item label="产品模板" required>
+          <el-select v-model="form.productId" placeholder="选择产品（决定设备类型）" style="width: 100%">
+            <el-option
+              v-for="p in products"
+              :key="p.id"
+              :label="`${categoryLabel(p.category)} · ${p.name}`"
+              :value="p.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="设备 SN">
+          <el-input v-model="form.sn" placeholder="设备序列号" />
+        </el-form-item>
         <el-form-item label="名称">
           <el-input v-model="form.name" />
-        </el-form-item>
-        <el-form-item label="类型">
-          <el-select v-model="form.type" placeholder="选择设备类型">
-            <el-option v-for="t in DEVICE_TYPES" :key="t" :label="t" :value="t" />
-          </el-select>
         </el-form-item>
         <el-form-item label="所属站点">
           <el-select v-model="form.siteId" placeholder="选择站点">
@@ -82,15 +90,25 @@ import { listDevices, createDevice, updateDevice, deleteDevice, type Device } fr
 import { listSites, type Site } from '@/api/site'
 import { listProducts, type ProductTemplate } from '@/api/product'
 
-const DEVICE_TYPES = ['PCS', 'BMS', '电表', '逆变器', '充电桩', '气象站']
+const CATEGORY_LABELS: Record<string, string> = {
+  pcs: 'PCS',
+  inverter: '逆变器',
+  meter: '电表',
+  charger: '充电桩'
+}
+
+function categoryLabel(category?: string): string {
+  return (category && CATEGORY_LABELS[category]) || category || '--'
+}
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
 const siteId = ref<number | undefined>()
 const sites = ref<Site[]>([])
+const products = ref<ProductTemplate[]>([])
 const productCategory = ref<Record<number, string>>({})
 const dialogVisible = ref(false)
-const form = reactive<Partial<Device>>({ name: '', type: 'PCS', siteId: undefined })
+const form = reactive<Partial<Device>>({ name: '', productId: undefined, sn: '', siteId: undefined })
 
 onMounted(() => {
   listSites({ pageNum: 1, pageSize: 100 })
@@ -98,9 +116,11 @@ onMounted(() => {
       sites.value = (res.records ?? res.list ?? []) as Site[]
     })
     .catch(() => { /* 筛选下拉空态 */ })
-  // 设备类型经 productId → 产品模板 category 关联（devices 行本身无 type 字段）
+  // 设备类型经 productId → 产品模板 category 关联（devices 行本身无 type 字段）；
+  // 产品列表同时供新建/编辑弹窗选择
   listProducts()
     .then((ps: ProductTemplate[]) => {
+      products.value = ps
       const map: Record<number, string> = {}
       for (const p of ps) map[p.id] = p.category
       productCategory.value = map
@@ -109,7 +129,7 @@ onMounted(() => {
 })
 
 function typeOf(row: Device): string {
-  return (row.productId != null ? productCategory.value[row.productId] : undefined) ?? row.type ?? '--'
+  return (row.productId != null ? productCategory.value[row.productId] : undefined) ?? '--'
 }
 
 function siteName(siteId?: number): string {
@@ -118,14 +138,17 @@ function siteName(siteId?: number): string {
 
 async function loadDevices(params: { page: number; size: number }) {
   const res = await listDevices({
-    page: params.page,
-    pageSize: params.size,
-    siteId: siteId.value || undefined,
-    keyword: keyword.value || undefined
+    siteId: siteId.value || undefined
   })
   if (Array.isArray(res)) {
-    // 后端该接口非分页实现时返回数组：本地按页切
-    return { records: res as unknown[], total: res.length }
+    // 后端该接口返回裸数组（仅支持 siteId 过滤，无 keyword/分页参数）：
+    // keyword 客户端过滤 + 客户端切片分页
+    const rows = res as Device[]
+    const hit = keyword.value
+      ? rows.filter((d) => (d.name ?? '').includes(keyword.value) || (d.sn ?? '').includes(keyword.value))
+      : rows
+    const start = (params.page - 1) * params.size
+    return { records: hit.slice(start, start + params.size), total: hit.length }
   }
   return res as { records?: unknown[]; list?: unknown[]; total?: number }
 }
@@ -138,14 +161,25 @@ function openDialog(row?: Device) {
   if (row) {
     Object.assign(form, row)
   } else {
-    Object.assign(form, { id: undefined, name: '', type: 'PCS', siteId: undefined })
+    Object.assign(form, { id: undefined, name: '', productId: undefined, sn: '', siteId: undefined })
   }
   dialogVisible.value = true
 }
 
 async function onSave() {
-  if (form.id) await updateDevice(form.id, form)
-  else await createDevice(form)
+  // 后端 DeviceInstanceRequest：productId 必填，type 字段不存在
+  if (!form.productId) {
+    ElMessage.warning('请选择产品模板')
+    return
+  }
+  const payload = {
+    name: form.name,
+    productId: form.productId,
+    sn: form.sn,
+    siteId: form.siteId
+  }
+  if (form.id) await updateDevice(form.id, payload)
+  else await createDevice(payload)
   ElMessage.success('保存成功')
   dialogVisible.value = false
   tableRef.value?.reload()

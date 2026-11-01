@@ -6,7 +6,7 @@
       <el-button type="primary" :icon="Download" :loading="exporting" @click="onExport">导出月度报表</el-button>
     </template>
 
-    <ChartCard :title="mode === 'day' ? '日营收走势' : '月营收走势'" subtitle="元" :loading="revenue.loading.value" :error="revenue.error.value" :empty="trendEmpty" :option="barOption" height="320px">
+    <ChartCard :title="mode === 'day' ? '日营收走势' : '月营收走势'" subtitle="元" :loading="revenue.loading.value" :error="revenue.error.value" :empty="trendEmpty" :option="barOption" height="320px" @retry="reload">
       <template #extra>
         <el-radio-group v-model="mode" size="small" @change="reload">
           <el-radio-button value="day">日</el-radio-button>

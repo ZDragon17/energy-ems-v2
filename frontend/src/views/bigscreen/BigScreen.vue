@@ -283,8 +283,10 @@ onMounted(() => {
     .catch(() => { /* 用默认标题 */ })
 
   void loadData()
-  usePolling(() => void loadData(), 60_000)
 })
+
+// 轮询注册保持在 setup 顶层（Vue 生命周期钩子须同步注册，嵌套在 onMounted 内属脆弱写法）
+usePolling(() => void loadData(), 60_000)
 
 onBeforeUnmount(() => {
   window.clearInterval(clockTimer)

@@ -213,8 +213,10 @@ public class DashboardQueryService {
         LocalDateTime end = LocalDate.now().atTime(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS))
                 .plusHours(1);
         LocalDateTime[] window = new LocalDateTime[] {end.minusHours(24), end};
+        // 30 天下界防止水位查询退化成全索引扫（与 latestTelemetryDay 的 14 天下界同理）
         LocalDateTime latest = jdbcTemplate.queryForObject(
-                "SELECT max(time) FROM device_telemetry WHERE metric = 'activePower'",
+                "SELECT max(time) FROM device_telemetry WHERE metric = 'activePower'"
+                        + " AND time >= now() - interval '30 days'",
                 LocalDateTime.class);
         if (latest != null && latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).isBefore(window[0])) {
             LocalDateTime rebased = latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).plusHours(1);

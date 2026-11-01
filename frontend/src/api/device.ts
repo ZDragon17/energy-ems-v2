@@ -5,9 +5,9 @@ export interface Device {
   id: number
   siteId?: number
   name: string
-  /** 设备类型经 productId → 产品模板 category 关联（devices 行本身无 type） */
   productId?: number
-  type?: string
+  sn?: string
+  protocol?: string
   status?: string
   soc?: number
   powerKw?: number
@@ -15,12 +15,8 @@ export interface Device {
 
 export type StrategyMode = 'STANDARD_ARBITRAGE' | 'DEMAND_PROTECTION' | 'BACKUP_POWER' | 'CHARGE_FIRST'
 
-export function listDevices(params: {
-  page: number
-  pageSize: number
-  siteId?: number
-  keyword?: string
-}) {
+/** 后端 GET /api/devices 返回裸数组，仅支持 siteId/productId/status 过滤（无分页/关键字） */
+export function listDevices(params: { siteId?: number; productId?: number; status?: string } = {}) {
   return request.get<unknown, Device[] | PageResult<Device>>('/devices', { params })
 }
 
