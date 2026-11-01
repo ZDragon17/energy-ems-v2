@@ -20,3 +20,4 @@ frontend/.playwright-cli/
 # playwright mcp 会话产物
 .playwright-mcp/
 .claude/session-snapshot.md
+ui-audit/
