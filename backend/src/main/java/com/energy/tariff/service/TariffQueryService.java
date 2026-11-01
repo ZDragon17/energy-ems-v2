@@ -53,7 +53,7 @@ public class TariffQueryService implements ITariffComputeService {
         TariffSnapshotView snap = snapshotProvider.stream().findFirst()
                 .map(p -> p.findForDate(siteId, onDate)).orElse(null);
         if (snap != null) {
-            return computeFromSnapshot(snap, intervals);
+            return computeFromSnapshot(siteId, onDate, snap, intervals);
         }
 
         TariffScheme scheme = findEffectiveScheme(siteId, onDate);
@@ -92,11 +92,12 @@ public class TariffQueryService implements ITariffComputeService {
     }
 
     /** 快照计价路径：与活表路径同构，只是数据源不可变 */
-    private TouBillResult computeFromSnapshot(TariffSnapshotView snap, List<IntervalEnergy> intervals) {
+    private TouBillResult computeFromSnapshot(Long siteId, LocalDate onDate,
+                                              TariffSnapshotView snap, List<IntervalEnergy> intervals) {
         String mode = snap.mode() == null ? "tou" : snap.mode();
         return switch (mode) {
             case "tou" -> {
-                warnCoverageGaps("snapshot", snap.periods());
+                warnCoverageGaps("snapshot site=" + siteId + " date=" + onDate, snap.periods());
                 yield new TouTariffEngine().calculate(snap.periods(), intervals);
             }
             case "stepped" -> {

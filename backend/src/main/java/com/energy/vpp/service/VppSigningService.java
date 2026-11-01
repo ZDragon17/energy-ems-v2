@@ -52,8 +52,11 @@ public class VppSigningService {
      */
     public VppSigning update(Long id, SigningRequest req) {
         VppSigning s = mustGet(id);
-        // 签约可枚举遍历改金额：更新前校验站点可见性（横向越权防线）
+        // 旧值校验防行枚举；新值校验防"改挂他租户站点"绕过（复审验证轮 P1）
         TenantContext.assertSiteVisible(s.getSiteId());
+        if (req.getSiteId() != null) {
+            TenantContext.assertSiteVisible(req.getSiteId());
+        }
         s.setSiteId(req.getSiteId());
         s.setAdjustableKw(req.getAdjustableKw());
         s.setStartDate(req.getStartDate());

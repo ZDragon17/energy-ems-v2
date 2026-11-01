@@ -227,9 +227,11 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
                 n.put("price", s.getPrice());
             }
 
+            // 与活表消费口径对齐（TelemetryTariffComputeServiceImpl.queryDemandPrice）：只取 max 型
             List<TariffDemand> demands = demandMapper.selectList(
                     new LambdaQueryWrapper<TariffDemand>()
-                            .eq(TariffDemand::getSchemeId, schemeId));
+                            .eq(TariffDemand::getSchemeId, schemeId)
+                            .eq(TariffDemand::getDemandType, "max"));
             if (!demands.isEmpty()) {
                 TariffDemand d = demands.get(0);
                 ObjectNode dn = root.putObject("demand");

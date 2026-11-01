@@ -162,6 +162,10 @@ public class BillingJobService {
             // failed → 重试：清错误，走新执行路径
         }
 
+        // failed 复用重试必须 CAS 抢占（与 stale 接管同款）：并发触发者同读 failed 行时
+        // 只允许一方置 running 执行，另一方报「任务执行中」（复审验证轮 P2）
+        boolean reusingFailed = existing != null;
+
         BillingJobRecord job = existing != null ? existing : new BillingJobRecord();
         if (existing != null) {
             // failed 复用行重试也要累计次数（此前只在新建分支累计，审计失真）
@@ -190,7 +194,21 @@ public class BillingJobService {
         job.setStatus("running");
         job.setLockVersion(job.getLockVersion() + 1);
         job.setUpdateTime(LocalDateTime.now());
-        jobMapper.updateById(job);
+        if (reusingFailed) {
+            boolean took = jobMapper.update(null, new LambdaUpdateWrapper<BillingJobRecord>()
+                    .eq(BillingJobRecord::getId, job.getId())
+                    .eq(BillingJobRecord::getLockVersion, job.getLockVersion() - 1)
+                    .eq(BillingJobRecord::getStatus, "failed")
+                    .set(BillingJobRecord::getStatus, "running")
+                    .set(BillingJobRecord::getUpdateTime, job.getUpdateTime())
+                    .set(BillingJobRecord::getLockVersion, job.getLockVersion())
+                    .set(BillingJobRecord::getRetryCount, job.getRetryCount())) > 0;
+            if (!took) {
+                throw new BusinessException("任务执行中: " + jobId);
+            }
+        } else {
+            jobMapper.updateById(job);
+        }
         return job;
     }
 

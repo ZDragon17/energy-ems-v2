@@ -49,7 +49,11 @@ public class AlertRuleService {
         if (r == null) {
             throw new BusinessException(404, "规则不存在");
         }
+        // 旧值防行枚举；新值防"改挂他站点"绕过（与 VppSigningService 同族修复）
         TenantContext.assertSiteVisible(r.getSiteId());
+        if (req.getSiteId() != null) {
+            TenantContext.assertSiteVisible(req.getSiteId());
+        }
         apply(r, req);
         alertRuleMapper.updateById(r);
         return r;
