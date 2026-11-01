@@ -28,10 +28,13 @@ function resize() {
 onMounted(() => {
   render()
   window.addEventListener('resize', resize)
+  // 主题切换时重渲染：series/轴色取自 CSS 变量，切主题后需重取
+  window.addEventListener('theme-change', render)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
+  window.removeEventListener('theme-change', render)
   chart?.dispose()
   chart = null
 })

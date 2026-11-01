@@ -1,0 +1,134 @@
+<template>
+  <div class="pro-table">
+    <!-- 筛选区：search 插槽内容变化时由页面显式调 refresh() -->
+    <div v-if="$slots.search" class="pt-search">
+      <slot name="search" />
+    </div>
+
+    <!-- 工具栏 -->
+    <div v-if="$slots.toolbar" class="pt-toolbar">
+      <slot name="toolbar" />
+    </div>
+
+    <el-table
+      v-loading="loading"
+      :data="rows"
+      border
+      stripe
+      :empty-text="error ? '加载失败' : '暂无数据'"
+      @sort-change="onSortChange"
+    >
+      <slot />
+      <template #empty>
+        <el-empty :image-size="64" :description="error || '暂无数据'">
+          <el-button v-if="error" size="small" type="primary" @click="refresh">重试</el-button>
+        </el-empty>
+      </template>
+    </el-table>
+
+    <div class="pt-pager">
+      <el-pagination
+        v-model:current-page="page"
+        v-model:page-size="pageSize"
+        :total="total"
+        :page-sizes="[10, 20, 50]"
+        layout="total, sizes, prev, pager, next, jumper"
+        background
+        @size-change="refresh"
+        @current-change="load"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+
+/**
+ * 列表页标准骨架（B 类单薄问题的核心解法）：
+ * 筛选插槽 + 工具栏插槽 + 表格 + 分页 + loading/error/empty 三态 + 排序。
+ * loader 由页面传入：`(params) => Promise<{records?: T[]; list?: T[]; total?: number}>`，
+ * params 已带 page/size（页码从 1 起），页面对 records/list 双风格无感。
+ */
+const props = withDefaults(
+  defineProps<{
+    loader: (params: { page: number; size: number }) => Promise<{
+      records?: unknown[]
+      list?: unknown[]
+      total?: number
+    }>
+    /** 首次加载是否自动执行（含依赖外部筛选初始值时置 false，由页面调 refresh） */
+    immediate?: boolean
+    defaultPageSize?: number
+  }>(),
+  { immediate: true, defaultPageSize: 10 }
+)
+
+const rows = ref<unknown[]>([])
+const total = ref(0)
+const page = ref(1)
+const pageSize = ref(props.defaultPageSize)
+const loading = ref(false)
+const error = ref('')
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await props.loader({ page: page.value, size: pageSize.value })
+    rows.value = (res.records ?? res.list ?? []) as unknown[]
+    total.value = res.total ?? rows.value.length
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '加载失败'
+    rows.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+/** 回第一页重查（筛选条件变化时用） */
+function refresh() {
+  page.value = 1
+  void load()
+}
+
+function onSortChange({ prop, order }: { prop: string; order: string | null }) {
+  // 排序仅翻传后端参数位（本项目列表接口暂不接 sort，前端本地有序即可）
+  void prop
+  void order
+}
+
+onMounted(() => {
+  if (props.immediate) void load()
+})
+
+defineExpose({ refresh, reload: load })
+</script>
+
+<style scoped>
+.pro-table {
+  background: var(--bg-card);
+  border: 1px solid var(--border-base);
+  border-radius: var(--card-radius);
+  padding: 16px;
+}
+.pt-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pt-pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+</style>

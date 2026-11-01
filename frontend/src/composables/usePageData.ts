@@ -1,0 +1,77 @@
+import { onUnmounted, ref, type Ref } from 'vue'
+
+export interface PageDataState<T> {
+  data: Ref<T | null>
+  loading: Ref<boolean>
+  /** 接口失败置位：页面渲染错误态 + 重试按钮，禁止静默回退 mock */
+  error: Ref<string>
+  reload: () => Promise<void>
+}
+
+/**
+ * 页面级数据加载标准姿势：loading / error / data 三态显式化。
+ * 取代旧页面 `catch { /* use mock *\/ }` 的静默假数据模式（A6 硬伤）。
+ */
+export function usePageData<T>(fetcher: () => Promise<T>): PageDataState<T> {
+  // 手写浅 ref 绕开 UnwrapRef 对泛型 T 的深度解包（T 可能是数组/对象复合类型）
+  const data = ref(null) as Ref<T | null>
+  const loading = ref(false)
+  const error = ref('')
+
+  async function reload() {
+    loading.value = true
+    error.value = ''
+    try {
+      data.value = await fetcher()
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : '加载失败，请稍后重试'
+    } finally {
+      loading.value = false
+    }
+  }
+
+  void reload()
+  return { data, loading, error, reload }
+}
+
+/**
+ * 轮询管理：自动清理（组件卸载 / 页面隐藏时暂停），防泄漏。
+ * 返回 stop 句柄；intervalMs 下限 3s 防误用打爆后端。
+ */
+export function usePolling(fn: () => void, intervalMs: number) {
+  const period = Math.max(intervalMs, 3000)
+  let timer: ReturnType<typeof setInterval> | null = null
+  let stopped = false
+
+  function onVisibility() {
+    if (document.hidden) {
+      pause()
+    } else if (!stopped) {
+      resume()
+    }
+  }
+
+  function resume() {
+    if (timer === null && !stopped) {
+      timer = setInterval(fn, period)
+    }
+  }
+
+  function pause() {
+    if (timer !== null) {
+      clearInterval(timer)
+      timer = null
+    }
+  }
+
+  document.addEventListener('visibilitychange', onVisibility)
+  resume()
+
+  onUnmounted(() => {
+    stopped = true
+    pause()
+    document.removeEventListener('visibilitychange', onVisibility)
+  })
+
+  return { stop: () => { stopped = true; pause() } }
+}

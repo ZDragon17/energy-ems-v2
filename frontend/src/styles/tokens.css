@@ -1,0 +1,91 @@
+/**
+ * 设计 tokens：亮/暗双主题的唯一事实源。
+ * 机制：Element Plus 官方 dark 方案（html.dark + dark/css-vars.css），
+ * 自定义 token 在 :root / html.dark 各给一套取值，组件里只许引用变量不许写死色值。
+ */
+
+:root {
+  /* 品牌主色（联动 Element Plus primary） */
+  --brand-500: #3b82f6;
+  --brand-600: #2563eb;
+  --brand-700: #1d4ed8;
+
+  /* 页面与卡片 */
+  --bg-page: #f5f7fa;
+  --bg-card: #ffffff;
+  --bg-hover: #f0f4f9;
+  --border-base: #e4e7ed;
+
+  /* 文本 */
+  --text-primary: #1f2d3d;
+  --text-secondary: #6b7280;
+  --text-muted: #9ca3af;
+
+  /* 语义色 */
+  --success-500: #16a34a;
+  --warning-500: #d97706;
+  --danger-500: #dc2626;
+  --info-500: #64748b;
+
+  /* 图表系列色（亮色板） */
+  --chart-1: #2563eb;
+  --chart-2: #16a34a;
+  --chart-3: #f59e0b;
+  --chart-4: #8b5cf6;
+  --chart-5: #06b6d4;
+  --chart-6: #ef4444;
+
+  /* 布局 */
+  --header-height: 56px;
+  --page-padding: 16px;
+  --card-radius: 8px;
+  --card-shadow: 0 1px 2px rgb(15 23 42 / 6%);
+
+  /* 联动 Element Plus 变量 */
+  --el-color-primary: var(--brand-600);
+  --el-border-radius-base: 6px;
+}
+
+html.dark {
+  --brand-500: #60a5fa;
+  --brand-600: #3b82f6;
+  --brand-700: #2563eb;
+
+  --bg-page: #0b1220;
+  --bg-card: #111a2c;
+  --bg-hover: #17233a;
+  --border-base: #1f2b40;
+
+  --text-primary: #e5eaf3;
+  --text-secondary: #9ca8bc;
+  --text-muted: #64748b;
+
+  --success-500: #22c55e;
+  --warning-500: #f59e0b;
+  --danger-500: #ef4444;
+  --info-500: #94a3b8;
+
+  --chart-1: #60a5fa;
+  --chart-2: #4ade80;
+  --chart-3: #fbbf24;
+  --chart-4: #a78bfa;
+  --chart-5: #22d3ee;
+  --chart-6: #f87171;
+
+  --card-shadow: none;
+
+  --el-color-primary: var(--brand-600);
+  --el-bg-color: var(--bg-card);
+  --el-bg-color-page: var(--bg-page);
+  --el-border-color: var(--border-base);
+  --el-border-color-light: var(--border-base);
+  --el-border-color-lighter: var(--border-base);
+  --el-fill-color-blank: var(--bg-card);
+  --el-text-color-primary: var(--text-primary);
+  --el-text-color-regular: var(--text-secondary);
+}
+
+/* 主题过渡（仅颜色属性，避免布局抖动） */
+body {
+  transition: background-color 0.2s ease, color 0.2s ease;
+}

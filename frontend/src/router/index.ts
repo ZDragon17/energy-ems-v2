@@ -128,6 +128,13 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '收益结算', icon: 'Money', keepAlive: true }
       }
     ]
+  },
+  // 404 兜底（A5 硬伤：乱敲 URL 白屏）——放在最后捕获所有未匹配路径
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: () => import('@/views/error/NotFound.vue'),
+    meta: { title: '页面不存在' }
   }
 ]
 
@@ -149,6 +156,12 @@ router.beforeEach((to) => {
     return { name: 'Dashboard' }
   }
   return true
+})
+
+// 标签页标题跟随路由（404/登录/各业务页）
+router.afterEach((to) => {
+  const title = to.meta.title as string | undefined
+  document.title = title ? `${title} · 工商业能源管理系统` : '工商业能源管理系统'
 })
 
 export default router
