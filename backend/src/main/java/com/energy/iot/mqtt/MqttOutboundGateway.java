@@ -68,6 +68,9 @@ public class MqttOutboundGateway {
      * 发布已由 {@code ProtocolCodec#encode} 编码的命令报文（M2.1 下行链路：
      * 命令语义经协议层编码，传输层只负责投递，不再感知协议细节）。
      *
+     * <p>发布失败记 error 日志后原样抛出：调用方（命令/OTA）需要据此刻画
+     * 指令状态为 failed，静默吞掉会让调用侧永远等待设备回执。</p>
+     *
      * @param sn      设备序列号
      * @param payload 协议报文（MQTT JSON 或 Modbus 二进制帧）
      */
@@ -76,14 +79,15 @@ public class MqttOutboundGateway {
             log.warn("mqtt sendEncoded skip: sn is blank");
             return;
         }
+        String topic = "energy/" + sn + "/command";
         try {
-            String topic = "energy/" + sn + "/command";
             mqttOutboundChannel.send(MessageBuilder.withPayload(payload)
                     .setHeader(MqttHeaders.TOPIC, topic)
                     .build());
             log.info("mqtt command published: topic={}, bytes={}", topic, payload.length);
         } catch (Exception e) {
             log.error("mqtt sendEncoded failed, sn={}", sn, e);
+            throw new IllegalStateException("MQTT 命令发布失败: " + sn, e);
         }
     }
 }

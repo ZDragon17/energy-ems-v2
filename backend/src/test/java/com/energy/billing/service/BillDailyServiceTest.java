@@ -1,6 +1,7 @@
 package com.energy.billing.service;
 
 import com.energy.billing.entity.BillDaily;
+import com.energy.billing.engine.TariffSnapshotService;
 import com.energy.billing.mapper.BillDailyMapper;
 import com.energy.billing.mapper.BillItemMapper;
 import com.energy.tariff.engine.DemandCalculator;
@@ -41,6 +42,9 @@ class BillDailyServiceTest {
 
     @Mock
     private DemandCalculator demandCalculator;
+
+    @Mock
+    private TariffSnapshotService tariffSnapshotService;
 
     @InjectMocks
     private BillDailyService billDailyService;

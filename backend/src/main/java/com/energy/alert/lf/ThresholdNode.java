@@ -10,13 +10,16 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 阈值匹配节点（责任链第 1 步）。
  *
- * <p>按 metric + enabled=1 查 alert_rule，再按 siteId/deviceId 过滤，
- * 用 op（gt/lt/eq）比对 threshold。命中则把 ruleId/level/message 回填到上下文；
- * 未命中则 shouldRun 返回 false，中断后续节点。</p>
+ * <p>按 metric + enabled=1 查 alert_rule（60 秒缓存，遥测逐帧直查会打爆 DB），
+ * 再按 siteId/deviceId 过滤，用 op（gt/lt/eq）比对 threshold。命中则把
+ * ruleId/level/message 回填到上下文；未命中则 shouldRun 返回 false，中断后续节点。</p>
  */
 @Slf4j
 @Component
@@ -24,7 +27,16 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ThresholdNode implements AlertRuleNode {
 
+    /** 规则缓存 TTL（毫秒）：规则变更最迟 60 秒生效 */
+    private static final long RULE_CACHE_TTL_MS = 60_000L;
+
     private final AlertRuleMapper alertRuleMapper;
+
+    /** metric → 启用规则缓存（内存按 device/site 过滤，避免逐帧不同条件各查一次） */
+    private final Map<String, CachedRules> ruleCache = new ConcurrentHashMap<>();
+
+    private record CachedRules(List<AlertRule> rules, long cachedAt) {
+    }
 
     /**
      * 只有存在命中的启用规则时才继续。
@@ -37,15 +49,10 @@ public class ThresholdNode implements AlertRuleNode {
         if (ctx == null || ctx.getMetric() == null || ctx.getValue() == null) {
             return false;
         }
-        List<AlertRule> rules = alertRuleMapper.selectList(new LambdaQueryWrapper<AlertRule>()
-                .eq(AlertRule::getEnabled, 1)
-                .eq(AlertRule::getMetric, ctx.getMetric())
-                .and(w -> w.isNull(AlertRule::getDeviceId)
-                        .or().eq(ctx.getDeviceId() != null, AlertRule::getDeviceId, ctx.getDeviceId()))
-                .and(w -> w.isNull(AlertRule::getSiteId)
-                        .or().eq(ctx.getSiteId() != null, AlertRule::getSiteId, ctx.getSiteId())));
-
-        for (AlertRule rule : rules) {
+        for (AlertRule rule : rulesFor(ctx.getMetric())) {
+            if (!scopeMatches(rule, ctx)) {
+                continue;
+            }
             if (match(rule, ctx.getValue())) {
                 ctx.setRuleId(rule.getId());
                 ctx.setLevel(rule.getLevel());
@@ -55,6 +62,25 @@ public class ThresholdNode implements AlertRuleNode {
         }
         log.debug("no alert rule matched: metric={}, value={}", ctx.getMetric(), ctx.getValue());
         return false;
+    }
+
+    /** 取该 metric 的启用规则（60 秒缓存；过期后重查回填） */
+    private List<AlertRule> rulesFor(String metric) {
+        CachedRules cached = ruleCache.get(metric);
+        if (cached != null && System.currentTimeMillis() - cached.cachedAt() < RULE_CACHE_TTL_MS) {
+            return cached.rules();
+        }
+        List<AlertRule> rules = alertRuleMapper.selectList(new LambdaQueryWrapper<AlertRule>()
+                .eq(AlertRule::getEnabled, 1)
+                .eq(AlertRule::getMetric, metric));
+        ruleCache.put(metric, new CachedRules(rules, System.currentTimeMillis()));
+        return rules;
+    }
+
+    /** 规则的 device/site 范围过滤：规则未限定（null）视为全量，限定则必须精确匹配 */
+    private boolean scopeMatches(AlertRule rule, AlertContext ctx) {
+        return (rule.getDeviceId() == null || Objects.equals(rule.getDeviceId(), ctx.getDeviceId()))
+                && (rule.getSiteId() == null || Objects.equals(rule.getSiteId(), ctx.getSiteId()));
     }
 
     /**

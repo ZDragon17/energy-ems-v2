@@ -13,4 +13,7 @@ public class MonthlyBillRequest {
 
     /** 账单月份 yyyy-MM */
     private String yyyyMM;
+
+    /** 补算轮次：缺省 1；费率变更重算时显式递增 */
+    private Integer billVersion;
 }

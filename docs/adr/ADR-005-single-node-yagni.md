@@ -19,6 +19,7 @@ PLAN 交付物清单里出现过多项「大厂标配」中间件/架构件。�
 | Spring Cloud Gateway | 单体无路由聚合需求 | 拆服务/多入口 |
 | mTLS/双向证书 | EMQX 侧生产设施项 | 生产部署（platform-ops 清单） |
 | RL/ML 策略 | 冷启动数据不足（<3 个月遥测） | 遥测积累 ≥3 个月 |
+| MQTT 多实例接入（clientId 互踢处理） | 单实例只有一个 MQTT 连接，无互踢；已留 `mqtt.client-id-suffix` 配置缝（每实例配独立后缀即不冲突） | 扩多实例：每实例配 suffix + 定时任务（@Scheduled）需叠加 leader 选举（如 DB advisory lock），避免重复执行 |
 | 虚拟列表/微前端 | 19 页量级无性能压力 | 页面数/数据量级翻倍 |
 | S3/Parquet 冷数据分层 | 演示量级无意义 | 单站千万行级 |
 

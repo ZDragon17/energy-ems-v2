@@ -8,6 +8,11 @@ spring:
     name: energy-ems
   profiles:
     active: dev
+  # 默认单线程调度器：@Scheduled 任务（账单/离线扫描/遥测冲刷）彼此长任务会互相饿死
+  task:
+    scheduling:
+      pool:
+        size: 4
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
@@ -53,6 +58,12 @@ energy:
     # 遥测批量落库：有界队列 + 定时冲刷（队列满丢最旧，QoS0 语义）
     buffer-capacity: 20000
     flush-batch: 500
+
+# MQTT（mqtt.enabled=true 时生效）
+mqtt:
+  enabled: false
+  # 多实例部署时每实例配不同后缀（如 ${HOSTNAME}），防 clientId 相同互踢
+  client-id-suffix: ""
 
 # M4.2 可观测：健康/指标端点（Prometheus 抓取格式；生产经网关限内网）
 management:

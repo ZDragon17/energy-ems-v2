@@ -1,8 +1,13 @@
 package com.energy.iot.auth;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
+import com.energy.device.entity.DeviceInstance;
+import com.energy.device.mapper.DeviceInstanceMapper;
 import com.energy.iot.auth.mapper.DeviceApiKeyMapper;
+import cn.dev33.satoken.exception.NotWebContextException;
+import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +32,7 @@ public class DeviceApiKeyService {
     private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
     private final DeviceApiKeyMapper apiKeyMapper;
+    private final DeviceInstanceMapper deviceInstanceMapper;
 
     /**
      * 为设备签发新 Key（每设备允许多把 active，轮换期新旧并存）。
@@ -50,6 +56,21 @@ public class DeviceApiKeyService {
         key.setExpireAt(LocalDateTime.now().plusYears(2));
         apiKeyMapper.insert(key);
         return plain;
+    }
+
+    /**
+     * 管理端签发入口：Key 归属租户取设备自身租户（此前误用操作人租户，
+     * 跨租户管理员会给设备挂错租户的 Key）。
+     *
+     * @param deviceId 设备ID（先经 assertDeviceOwned 校验归属）
+     * @return 明文 Key
+     */
+    public String issueForDevice(Long deviceId) {
+        DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
+        if (device == null) {
+            throw new BusinessException("设备不存在: " + deviceId);
+        }
+        return issue(deviceId, device.getTenantId());
     }
 
     /**
@@ -83,7 +104,7 @@ public class DeviceApiKeyService {
     }
 
     /**
-     * 吊销 Key。
+     * 吊销 Key（校验 Key 归属当前租户，SUPER_ADMIN 豁免）。
      *
      * @param keyId KeyID
      */
@@ -92,6 +113,7 @@ public class DeviceApiKeyService {
         if (key == null) {
             throw new BusinessException("Key 不存在: " + keyId);
         }
+        assertTenantOwns(key.getTenantId(), "Key " + keyId);
         key.setStatus("revoked");
         key.setUpdateTime(LocalDateTime.now());
         apiKeyMapper.updateById(key);
@@ -108,9 +130,39 @@ public class DeviceApiKeyService {
         if (old == null || !"active".equals(old.getStatus())) {
             throw new BusinessException("旧 Key 不存在或已吊销: " + keyId);
         }
+        assertTenantOwns(old.getTenantId(), "Key " + keyId);
         String plain = issue(old.getDeviceId(), old.getTenantId());
         revoke(keyId);
         return plain;
+    }
+
+    /**
+     * 签发前校验设备归属：防止跨租户对任意 deviceId 签发 Key（拿到明文即可伪造设备上报）。
+     *
+     * @param deviceId 设备ID
+     */
+    public void assertDeviceOwned(Long deviceId) {
+        DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
+        if (device == null) {
+            throw new BusinessException("设备不存在: " + deviceId);
+        }
+        assertTenantOwns(device.getTenantId(), "设备 " + deviceId);
+    }
+
+    /** 资源归属校验：非 SUPER_ADMIN 只能操作本租户资源（非 web 调用链无操作人，跳过——接口层已卡权限） */
+    private void assertTenantOwns(Long ownerTenantId, String what) {
+        try {
+            if (StpUtil.hasRole("SUPER_ADMIN")) {
+                return;
+            }
+        } catch (NotWebContextException e) {
+            // 定时任务/集成测试等非 web 调用链没有登录态可比对
+            return;
+        }
+        Long current = TenantContext.getTenantId();
+        if (current == null || !current.equals(ownerTenantId)) {
+            throw new BusinessException("无权操作非本租户的" + what);
+        }
     }
 
     /**

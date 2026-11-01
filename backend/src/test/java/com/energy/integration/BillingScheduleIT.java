@@ -52,20 +52,33 @@ class BillingScheduleIT extends AbstractIT {
 
     /**
      * 月账单调度：上月全站点汇总，任务逐站点 success。
+     *
+     * <p>月账单完整性校验（assertDailyCoverage）要求整月已过的账期逐日连续覆盖，
+     * 先为每个启用站点造上月全月日账单（仅维度列，金额走列默认 0）。</p>
      */
     @Test
     void monthlyScheduleAggregatesLastMonth() {
         String lastMonth = java.time.YearMonth.now().minusMonths(1).toString();
+        java.time.LocalDate start = java.time.YearMonth.parse(lastMonth).atDay(1);
+        int days = java.time.YearMonth.parse(lastMonth).lengthOfMonth();
+        java.util.List<Long> siteIds = jdbcTemplate.queryForList(
+                "SELECT id FROM site WHERE deleted=0 AND status=1", Long.class);
+        for (Long siteId : siteIds) {
+            for (int i = 0; i < days; i++) {
+                jdbcTemplate.update(
+                        "INSERT INTO bill_daily (site_id, bill_date) VALUES (?, ?) "
+                                + "ON CONFLICT (site_id, bill_date) DO NOTHING",
+                        siteId, start.plusDays(i));
+            }
+        }
 
         scheduleService.generateMonthlyBills();
 
         Integer successJobs = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM billing_job WHERE job_type='monthly_bill' AND period=? AND status='success'",
                 Integer.class, lastMonth);
-        Integer enabledSites = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM site WHERE deleted=0 AND status=1", Integer.class);
         assertNotNull(successJobs);
-        assertEquals(enabledSites, successJobs, "每个启用站点应恰一个月账单任务");
+        assertEquals(siteIds.size(), successJobs, "每个启用站点应恰一个月账单任务");
     }
 
     private Long firstEnabledSiteId() {

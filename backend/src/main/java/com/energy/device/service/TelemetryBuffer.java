@@ -14,10 +14,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +47,7 @@ public class TelemetryBuffer {
     private final DeviceInstanceMapper deviceInstanceMapper;
     private final JdbcTemplate jdbcTemplate;
     private final ChainAlertEvaluator chainAlertEvaluator;
+    private final TransactionTemplate transactionTemplate;
 
     /** 队列容量 */
     @Value("${energy.telemetry.buffer-capacity:20000}")
@@ -57,11 +61,18 @@ public class TelemetryBuffer {
     private static final long DEVICE_CACHE_TTL_MS = 5 * 60 * 1000L;
     /** 未知 SN 负缓存 TTL（毫秒） */
     private static final long NEGATIVE_CACHE_TTL_MS = 30 * 1000L;
+    /** 设备缓存条数上限：超限时主动清理过期项，防止海量伪造 SN 撑爆堆 */
+    private static final int DEVICE_CACHE_MAX = 10_000;
+    /** 同 SN 心跳落库最小间隔：遥测高频帧不需要每帧刷 last_heartbeat */
+    private static final long HEARTBEAT_THROTTLE_MS = 10_000L;
 
     private BlockingQueue<TelemetryReportRequest> queue;
 
     /** SN → 设备缓存（value 为 null 表示负缓存命中） */
     private final Map<String, CachedDevice> deviceCache = new ConcurrentHashMap<>();
+
+    /** SN → 上次心跳落库时间（毫秒），节流用 */
+    private final Map<String, Long> lastHeartbeatWrite = new ConcurrentHashMap<>();
 
     /** 丢弃计数（观测用） */
     private volatile long droppedCount = 0;
@@ -110,42 +121,70 @@ public class TelemetryBuffer {
         if (batch.isEmpty()) {
             return;
         }
-        persistBatch(batch);
+        try {
+            persistBatch(batch);
+        } catch (Exception e) {
+            // 批写失败整批回灌队列尾（下一轮重试）；队列满则按 QoS0 丢弃并计数
+            log.error("telemetry batch persist failed, requeue {} frames", batch.size(), e);
+            int back = 0;
+            for (TelemetryReportRequest req : batch) {
+                if (queue.offer(req)) {
+                    back++;
+                } else {
+                    droppedCount++;
+                }
+            }
+            if (back < batch.size()) {
+                log.warn("requeue full, dropped {} frames on retry", batch.size() - back);
+            }
+        }
     }
 
     /**
-     * 批量落库：INSERT 时序 + 合并刷心跳 + 逐帧告警评估。
+     * 批量落库：INSERT 时序 + 合并刷心跳（节流） + 逐帧告警评估。
+     * DB 写入包在短事务里：时序与心跳要么都进要么都不进（计费 importKwh 依赖此表）。
      *
      * @param batch 遥测帧列表（保序）
      */
     private void persistBatch(List<TelemetryReportRequest> batch) {
         LocalDateTime now = LocalDateTime.now();
-        jdbcTemplate.batchUpdate(
-                "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, ?, ?)",
-                batch, batch.size(), (ps, req) -> {
-                    ps.setTimestamp(1, Timestamp.valueOf(now));
-                    ps.setString(2, req.getSn());
-                    ps.setString(3, req.getMetric());
-                    ps.setBigDecimal(4, req.getValue());
-                });
+        transactionTemplate.executeWithoutResult(tx -> {
+            jdbcTemplate.batchUpdate(
+                    "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, ?, ?)",
+                    batch, batch.size(), (ps, req) -> {
+                        // 优先设备侧时间戳（断网补传的帧不能写成冲刷时刻）
+                        ps.setTimestamp(1, Timestamp.valueOf(parseFrameTime(req.getTs(), now)));
+                        ps.setString(2, req.getSn());
+                        ps.setString(3, req.getMetric());
+                        ps.setBigDecimal(4, req.getValue());
+                    });
 
-        // 心跳合并：同 SN 多帧只刷一次
-        Map<String, LocalDateTime> heartbeats = new LinkedHashMap<>();
-        for (TelemetryReportRequest req : batch) {
-            heartbeats.putIfAbsent(req.getSn(), now);
-        }
-        jdbcTemplate.batchUpdate(
-                "UPDATE device_instance SET last_heartbeat = ?, status = 'online' WHERE sn = ?",
-                new ArrayList<>(heartbeats.entrySet()), heartbeats.size(), (ps, e) -> {
-                    ps.setTimestamp(1, Timestamp.valueOf(e.getValue()));
-                    ps.setString(2, e.getKey());
-                });
+            // 心跳合并：同 SN 多帧只刷一次 + 10s 节流（高频帧场景下 last_heartbeat 无需逐批更新）
+            Map<String, LocalDateTime> heartbeats = new LinkedHashMap<>();
+            for (TelemetryReportRequest req : batch) {
+                Long last = lastHeartbeatWrite.get(req.getSn());
+                if (last != null && System.currentTimeMillis() - last < HEARTBEAT_THROTTLE_MS) {
+                    continue;
+                }
+                if (heartbeats.putIfAbsent(req.getSn(), now) == null) {
+                    lastHeartbeatWrite.put(req.getSn(), System.currentTimeMillis());
+                }
+            }
+            if (!heartbeats.isEmpty()) {
+                jdbcTemplate.batchUpdate(
+                        "UPDATE device_instance SET last_heartbeat = ?, status = 'online' WHERE sn = ?",
+                        new ArrayList<>(heartbeats.entrySet()), heartbeats.size(), (ps, e) -> {
+                            ps.setTimestamp(1, Timestamp.valueOf(e.getValue()));
+                            ps.setString(2, e.getKey());
+                        });
+            }
+        });
 
         // 告警评估：失败不影响落库（链内部已捕获，此处兜底防单帧异常中断整批后续处理）
         for (TelemetryReportRequest req : batch) {
             try {
                 CachedDevice dev = deviceCache.get(req.getSn());
-                if (dev == null) {
+                if (dev == null || dev.id() == null) {
                     continue;
                 }
                 chainAlertEvaluator.evaluate(new TelemetryEvent(
@@ -153,6 +192,27 @@ public class TelemetryBuffer {
             } catch (Exception e) {
                 log.error("alert evaluate failed in flush, sn={}, metric={}", req.getSn(), req.getMetric(), e);
             }
+        }
+    }
+
+    /**
+     * 解析设备侧时间戳：兼容 ISO（yyyy-MM-ddTHH:mm:ss）与空格分隔两种格式；
+     * 非法或缺省回退为服务端接收时间。
+     *
+     * @param ts   设备侧时间字符串（可空）
+     * @param fallback 回退时间
+     * @return 帧时间
+     */
+    private static LocalDateTime parseFrameTime(String ts, LocalDateTime fallback) {
+        if (ts == null || ts.isBlank()) {
+            return fallback;
+        }
+        try {
+            return ts.contains("T")
+                    ? LocalDateTime.parse(ts)
+                    : LocalDateTime.parse(ts, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        } catch (Exception e) {
+            return fallback;
         }
     }
 
@@ -165,7 +225,7 @@ public class TelemetryBuffer {
     private DeviceInstance resolveDevice(String sn) {
         long now = System.currentTimeMillis();
         CachedDevice cached = deviceCache.get(sn);
-        if (cached != null && now - cached.cachedAt() < DEVICE_CACHE_TTL_MS) {
+        if (cached != null && now - cached.cachedAt() < (cached.id() == null ? NEGATIVE_CACHE_TTL_MS : DEVICE_CACHE_TTL_MS)) {
             return cached.id() == null ? null : toInstance(cached);
         }
         DeviceInstance device = deviceInstanceMapper.selectOne(
@@ -175,7 +235,26 @@ public class TelemetryBuffer {
             return null;
         }
         deviceCache.put(sn, new CachedDevice(device.getId(), device.getSiteId(), sn, now));
+        if (deviceCache.size() > DEVICE_CACHE_MAX) {
+            purgeExpiredCache(now);
+        }
         return device;
+    }
+
+    /**
+     * 清理过期缓存项（注册 5 分钟 / 未知 SN 30 秒）与对应心跳节流记录，
+     * 防止海量伪造 SN 把缓存撑爆。
+     */
+    private void purgeExpiredCache(long now) {
+        Iterator<Map.Entry<String, CachedDevice>> it = deviceCache.entrySet().iterator();
+        while (it.hasNext()) {
+            CachedDevice c = it.next().getValue();
+            long ttl = c.id() == null ? NEGATIVE_CACHE_TTL_MS : DEVICE_CACHE_TTL_MS;
+            if (now - c.cachedAt() >= ttl) {
+                it.remove();
+                lastHeartbeatWrite.remove(c.sn());
+            }
+        }
     }
 
     private static DeviceInstance toInstance(CachedDevice c) {

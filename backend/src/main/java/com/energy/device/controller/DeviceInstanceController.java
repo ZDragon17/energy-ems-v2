@@ -1,5 +1,7 @@
 package com.energy.device.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
 import com.energy.device.dto.CommandRequest;
 import com.energy.device.dto.DeviceInstanceRequest;
@@ -49,20 +51,23 @@ public class DeviceInstanceController {
         return Result.success(deviceInstanceService.getById(id));
     }
 
-    /** 新建 */
+    /** 新建（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping
     public Result<DeviceInstance> create(@Valid @RequestBody DeviceInstanceRequest req) {
         return Result.success(deviceInstanceService.create(req));
     }
 
-    /** 更新 */
+    /** 更新（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PutMapping("/{id}")
     public Result<DeviceInstance> update(@PathVariable Long id,
                                          @Valid @RequestBody DeviceInstanceRequest req) {
         return Result.success(deviceInstanceService.update(id, req));
     }
 
-    /** 删除 */
+    /** 删除（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         deviceInstanceService.delete(id);
@@ -75,7 +80,8 @@ public class DeviceInstanceController {
         return Result.success(deviceInstanceService.readRealtimeState(id));
     }
 
-    /** 远程下发命令 */
+    /** 远程下发命令（管理员：物理控制面，任意用户可触发即实体设备风险） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/{id}/command")
     public Result<Long> command(@PathVariable Long id, @Valid @RequestBody CommandRequest req) {
         return Result.success(deviceCommandService.sendCommand(id, req));

@@ -1,5 +1,7 @@
 package com.energy.tariff.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
 import com.energy.tariff.dto.TariffSchemeRequest;
 import com.energy.tariff.dto.TouPeriodRequest;
@@ -47,20 +49,23 @@ public class TariffSchemeController {
         return Result.success(schemeService.getById(id));
     }
 
-    /** 新建 */
+    /** 新建（管理员：费率直接决定计费金额） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/schemes")
     public Result<TariffScheme> create(@Valid @RequestBody TariffSchemeRequest req) {
         return Result.success(schemeService.create(req));
     }
 
-    /** 更新 */
+    /** 更新（管理员：费率直接决定计费金额） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PutMapping("/schemes/{id}")
     public Result<TariffScheme> update(@PathVariable Long id,
                                         @Valid @RequestBody TariffSchemeRequest req) {
         return Result.success(schemeService.update(id, req));
     }
 
-    /** 删除 */
+    /** 删除（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @DeleteMapping("/schemes/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         schemeService.delete(id);
@@ -73,14 +78,16 @@ public class TariffSchemeController {
         return Result.success(schemeService.listPeriods(id));
     }
 
-    /** 新增时段 */
+    /** 新增时段（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/schemes/{id}/periods")
     public Result<TariffTouPeriod> addPeriod(@PathVariable Long id,
                                              @Valid @RequestBody TouPeriodRequest req) {
         return Result.success(schemeService.addPeriod(id, req));
     }
 
-    /** 删除时段 */
+    /** 删除时段（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @DeleteMapping("/schemes/{id}/periods/{periodId}")
     public Result<Void> deletePeriod(@PathVariable Long id, @PathVariable Long periodId) {
         schemeService.deletePeriod(id, periodId);

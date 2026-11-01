@@ -29,6 +29,15 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ThingModelService {
 
+    /** 物模型 JSON 上限：512KB（正常模型远小于此，防超大 payload 打爆 DB 行与解析器） */
+    private static final int MAX_MODEL_JSON_BYTES = 512 * 1024;
+    /** 寄存器映射条数上限：一张表 200 条寄存器已覆盖绝大多数网关 */
+    private static final int MAX_REGISTER_MAP_SIZE = 200;
+    /** Modbus 寄存器地址 16 位上限 */
+    private static final int MAX_REGISTER_ADDR = 65535;
+    /** 缩放系数上限（10 的幂次）：0~6 位小数已覆盖电量/电流类精度需求 */
+    private static final int MAX_SCALE = 6;
+
     private final ThingModelVersionMapper versionMapper;
     private final ThingRegisterMapMapper registerMapMapper;
     private final ObjectMapper objectMapper;
@@ -41,11 +50,15 @@ public class ThingModelService {
      * @return 解析后的根节点
      */
     public JsonNode validate(String modelJson) {
+        if (modelJson != null && modelJson.length() > MAX_MODEL_JSON_BYTES) {
+            throw new BusinessException("物模型 JSON 超过 " + MAX_MODEL_JSON_BYTES / 1024 + "KB 上限");
+        }
         JsonNode root;
         try {
             root = objectMapper.readTree(modelJson == null || modelJson.isBlank() ? "{}" : modelJson);
         } catch (Exception e) {
-            throw new BusinessException("物模型不是合法 JSON: " + e.getMessage());
+            // 不回透 parser 原始 message（可能含内部路径），仅提示修正 JSON
+            throw new BusinessException("物模型不是合法 JSON，请检查语法后重试");
         }
         List<String> errors = new ArrayList<>();
         boolean anySection = false;
@@ -131,15 +144,19 @@ public class ThingModelService {
      */
     @Transactional
     public void saveRegisterMap(Long productId, List<ThingRegisterMap> mappings) {
+        if (mappings.size() > MAX_REGISTER_MAP_SIZE) {
+            throw new BusinessException("寄存器映射超过 " + MAX_REGISTER_MAP_SIZE + " 条上限");
+        }
         for (ThingRegisterMap m : mappings) {
             if (m.getMetric() == null || m.getMetric().isBlank()) {
                 throw new BusinessException("寄存器映射 metric 不能为空");
             }
-            if (m.getRegisterAddr() == null || m.getRegisterAddr() <= 0) {
-                throw new BusinessException("寄存器地址必须为正整数: " + m.getMetric());
+            if (m.getRegisterAddr() == null || m.getRegisterAddr() <= 0
+                    || m.getRegisterAddr() > MAX_REGISTER_ADDR) {
+                throw new BusinessException("寄存器地址须为 1~65535 内的整数: " + m.getMetric());
             }
-            if (m.getScale() == null || m.getScale() < 0) {
-                throw new BusinessException("缩放系数必须 >= 0: " + m.getMetric());
+            if (m.getScale() == null || m.getScale() < 0 || m.getScale() > MAX_SCALE) {
+                throw new BusinessException("缩放系数须为 0~" + MAX_SCALE + " 的整数: " + m.getMetric());
             }
             if (m.getRegisterType() == null || m.getRegisterType().isBlank()) {
                 m.setRegisterType("holding");

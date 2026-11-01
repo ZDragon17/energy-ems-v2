@@ -1,10 +1,14 @@
 package com.energy.billing.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.alibaba.excel.EasyExcel;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.energy.billing.dto.DailyBillRequest;
 import com.energy.billing.dto.ManualMeterRequest;
 import com.energy.billing.dto.MonthlyBillRequest;
+import com.energy.billing.engine.BillingJobRecord;
+import com.energy.billing.engine.BillingJobService;
 import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillMonthly;
 import com.energy.billing.entity.ManualMeter;
@@ -38,16 +42,19 @@ public class BillingController {
     private final BillDailyService billDailyService;
     private final BillMonthlyService billMonthlyService;
     private final ManualMeterService manualMeterService;
+    private final BillingJobService billingJobService;
 
     /**
-     * 生成日账单。
+     * 生成日账单（管理员：走幂等引擎，同 siteId+date+version 重复触发零重复执行）。
      *
-     * @param req 请求
-     * @return 日账单
+     * @param req 请求（billVersion 缺省 1；费率变更重算显式递增）
+     * @return 任务记录
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/daily/generate")
-    public Result<BillDaily> generateDaily(@RequestBody DailyBillRequest req) {
-        return Result.success(billDailyService.generate(req.getSiteId(), req.getDate()));
+    public Result<BillingJobRecord> generateDaily(@RequestBody DailyBillRequest req) {
+        int version = req.getBillVersion() == null ? 1 : req.getBillVersion();
+        return Result.success(billingJobService.runDailyBill(req.getSiteId(), req.getDate(), version));
     }
 
     /**
@@ -70,14 +77,16 @@ public class BillingController {
     }
 
     /**
-     * 生成月账单。
+     * 生成月账单（管理员：走幂等引擎）。
      *
-     * @param req 请求
-     * @return 月账单
+     * @param req 请求（billVersion 缺省 1；费率变更重算显式递增）
+     * @return 任务记录
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/monthly/generate")
-    public Result<BillMonthly> generateMonthly(@RequestBody MonthlyBillRequest req) {
-        return Result.success(billMonthlyService.generate(req.getSiteId(), req.getYyyyMM()));
+    public Result<BillingJobRecord> generateMonthly(@RequestBody MonthlyBillRequest req) {
+        int version = req.getBillVersion() == null ? 1 : req.getBillVersion();
+        return Result.success(billingJobService.runMonthlyBill(req.getSiteId(), req.getYyyyMM(), version));
     }
 
     /**
@@ -125,11 +134,12 @@ public class BillingController {
     }
 
     /**
-     * 录入手工抄表。
+     * 录入手工抄表（管理员：人工电量直接参与计费）。
      *
      * @param req 请求
      * @return 记录
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/manual-meter")
     public Result<ManualMeter> createMeter(@RequestBody ManualMeterRequest req) {
         return Result.success(manualMeterService.create(req));

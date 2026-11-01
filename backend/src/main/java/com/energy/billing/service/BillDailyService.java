@@ -2,6 +2,7 @@ package com.energy.billing.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.energy.billing.engine.TariffSnapshotService;
 import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillItem;
 import com.energy.billing.mapper.BillDailyMapper;
@@ -29,6 +30,7 @@ public class BillDailyService {
     private final BillItemMapper billItemMapper;
     private final ITariffComputeService tariffComputeService;
     private final DemandCalculator demandCalculator;
+    private final TariffSnapshotService tariffSnapshotService;
 
     /**
      * 生成某站点某日的日账单。
@@ -43,6 +45,8 @@ public class BillDailyService {
             throw new BusinessException("siteId 与 date 不能为空");
         }
         TenantContext.assertSiteVisible(siteId);
+        // 快照接线：账单生成即锁定当日费率快照（幂等），后续费率变更不影响历史复算口径
+        tariffSnapshotService.resolveSnapshot(siteId, date);
         // 幂等：已存在则先删后建
         BillDaily exist = billDailyMapper.selectOne(new LambdaQueryWrapper<BillDaily>()
                 .eq(BillDaily::getSiteId, siteId)

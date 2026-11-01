@@ -51,8 +51,12 @@
 
 - [ ] TimescaleDB 生产实例 + 压缩策略生效验证（V5 路径 A）
 - [ ] 数据库应用账号：非超级用户、非表 owner（RLS 生效前提）
+- [ ] V13 索引在生产执行时改 `CREATE INDEX CONCURRENTLY`（迁移文件内建索引为普通式，表大时会锁写；dev/空表无影响）
 - [ ] EMQX：HTTP 认证回调指向 `/api/device-auth/verify`；ACL 按 `energy/{sn}/telemetry` 发布、`energy/{sn}/command` 订阅收紧
+- [ ] EMQX 设备端凭据轮转机制：device_api_key 支持 rotate 接口，生产建立季度轮转 + 泄露即时 revoke 流程
 - [ ] Redis/PG 凭据走环境变量（备份脚本 PGPASSWORD 同）
+- [ ] Swagger/Knife4j 与 actuator 已在 application-prod.yml 关闭/收紧（springdoc 禁用、exposure 仅 health），部署后抽验 `/doc.html`、`/v3/api-docs` 返回 404
+- [ ] nginx 安全头（X-Frame-Options/X-Content-Type-Options/Referrer-Policy）与 2m 上传上限已随 deploy/nginx.conf 生效，`curl -I` 抽验
 - [ ] Prometheus 抓取 + Alertmanager 告警路由配置
 - [ ] 备份任务计划 + 首次恢复演练
 - [ ] M3.3 发票/税务实施前业务签字（卡点 1）

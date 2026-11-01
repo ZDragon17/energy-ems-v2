@@ -51,6 +51,14 @@ public class VppSettlementService {
             period = YearMonth.now().toString();
         }
 
+        // 幂等：同签约同周期已有结算记录直接拒绝（DB 侧 V13 唯一索引兜底并发）
+        Long dup = vppSettlementMapper.selectCount(new LambdaQueryWrapper<VppSettlement>()
+                .eq(VppSettlement::getSigningId, signingId)
+                .eq(VppSettlement::getPeriod, period));
+        if (dup != null && dup > 0) {
+            throw new BusinessException("该签约 " + period + " 已结算, 不可重复发起");
+        }
+
         BigDecimal capacityComp = signing.getAdjustableKw()
                 .multiply(CAPACITY_PRICE_PER_KW)
                 .setScale(2, RoundingMode.HALF_UP);

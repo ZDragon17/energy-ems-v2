@@ -14,9 +14,12 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * SN → 设备身份 正向缓存（M2.1/M2.2）：入站路由用，TTL 5 分钟防设备改配后路由不刷新。
  *
- * <p>与 TelemetryService 侧的「SN 合法性负缓存」职责不同：那边防无效 SN
- * 打库，这边给协议路由供身份（协议 + 产品ID，后者供 Modbus 物模型寄存器
- * 映射消费）。容量上限防 SN 扫描攻击撑爆内存，超限整表清空重载。</p>
+ * <p>与 TelemetryService 侧的「SN 合法性负缓存」职责不同：这边给协议路由供身份
+ * （协议 + 产品ID，后者供 Modbus 物模型寄存器映射消费）。</p>
+ *
+ * <p>容量治理：未注册 SN 短负缓存 30 秒（SN 扫描攻击下每 SN 每 30 秒才打一次库，
+ * 而非逐帧打库）；超限时按过期时间逐条驱逐而非整表 clear（整表清空会让
+ * 热点 SN 瞬间全部回源打库）。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -24,6 +27,8 @@ public class DeviceProtocolCache {
 
     private static final int MAX_ENTRIES = 100_000;
     private static final Duration TTL = Duration.ofMinutes(5);
+    /** 未注册 SN 负缓存 TTL */
+    private static final Duration NEGATIVE_TTL = Duration.ofSeconds(30);
 
     /** 入站路由所需的设备身份最小集 */
     public record DeviceIdentity(String protocol, Long productId) {
@@ -51,27 +56,37 @@ public class DeviceProtocolCache {
      * 查设备身份（协议 + 产品ID）。
      *
      * @param sn 设备序列号
-     * @return 身份；未注册 SN 返回 null（不缓存，下次报文再查）
+     * @return 身份；未注册 SN 返回 null（负缓存 30 秒内不再打库）
      */
     public DeviceIdentity identityOf(String sn) {
         if (sn == null || sn.isBlank()) {
             return null;
         }
+        Instant now = Instant.now();
         Entry hit = cache.get(sn);
         if (hit != null) {
-            return Instant.now().isBefore(hit.expireAt()) ? hit.identity() : null;
+            if (now.isBefore(hit.expireAt())) {
+                return hit.identity();
+            }
+            cache.remove(sn, hit);
         }
         DeviceInstance device = deviceInstanceMapper.selectOne(
                 new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, sn).last("LIMIT 1"));
+        if (cache.size() > MAX_ENTRIES) {
+            evictExpired(now);
+        }
         if (device == null) {
-            // 未注册 SN 不缓存（区别于已注册但协议为 null），下次报文再查
+            // 未注册 SN 短负缓存：扫描流量按 30s/SN 的频率打库，而非逐帧
+            cache.put(sn, new Entry(null, now.plus(NEGATIVE_TTL)));
             return null;
         }
         DeviceIdentity identity = new DeviceIdentity(device.getProtocol(), device.getProductId());
-        if (cache.size() > MAX_ENTRIES) {
-            cache.clear();
-        }
-        cache.put(sn, new Entry(identity, Instant.now().plus(TTL)));
+        cache.put(sn, new Entry(identity, now.plus(TTL)));
         return identity;
+    }
+
+    /** 逐条驱逐过期项（含负缓存项），保住未过期的热点 SN 免于整表回源 */
+    private void evictExpired(Instant now) {
+        cache.entrySet().removeIf(e -> !now.isBefore(e.getValue().expireAt()));
     }
 }

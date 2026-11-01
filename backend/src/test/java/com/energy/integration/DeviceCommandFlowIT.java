@@ -28,7 +28,8 @@ class DeviceCommandFlowIT extends AbstractIT {
     private com.energy.iot.protocol.ModbusRtuCodec modbusCodec;
 
     /**
-     * MQTT 设备下发：编码 → 落 pending 日志；离线拒绝；非法参数 JSON 不留日志。
+     * MQTT 设备下发：编码 → 发布；无 broker 环境发布失败即时置 failed
+     * （不留悬挂 pending，命令生命周期终态可查询）；离线拒绝；非法参数 JSON 不留日志。
      */
     @Test
     void mqttCommandEncodesAndLogs() {
@@ -43,9 +44,9 @@ class DeviceCommandFlowIT extends AbstractIT {
             req.setParams("{\"power\":100}");
             Long logId = commandService.sendCommand(deviceId, req);
             assertNotNull(logId);
-            assertEquals("pending", jdbcTemplate.queryForObject(
+            assertEquals("failed", jdbcTemplate.queryForObject(
                     "SELECT result FROM device_command_log WHERE id=?", String.class, logId),
-                    "下发后日志应为 pending（等待设备回执）");
+                    "IT 环境无 broker，发布失败应即时置 failed 而非悬挂 pending");
 
             // 离线设备拒绝
             jdbcTemplate.update("UPDATE device_instance SET status='offline' WHERE id=?", deviceId);

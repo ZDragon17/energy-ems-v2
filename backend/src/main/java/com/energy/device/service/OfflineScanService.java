@@ -1,6 +1,5 @@
 package com.energy.device.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
@@ -11,7 +10,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 /**
  * 设备离线判定定时任务：每 5 分钟扫描一次。
@@ -35,19 +33,15 @@ public class OfflineScanService {
     @Scheduled(fixedRate = 5 * 60 * 1000L)
     public void scanOffline() {
         LocalDateTime threshold = LocalDateTime.now().minusMinutes((long) offlineCycle * 5);
-        List<DeviceInstance> candidates = deviceInstanceMapper.selectList(
-                new LambdaQueryWrapper<DeviceInstance>()
+        // 单条 UPDATE 带阈值条件：候选查出后设备可能刚好上报心跳，
+        // UPDATE 里复检 last_heartbeat < threshold 防误杀（竞态窗口）
+        int marked = deviceInstanceMapper.update(null,
+                new LambdaUpdateWrapper<DeviceInstance>()
                         .eq(DeviceInstance::getStatus, "online")
-                        .lt(DeviceInstance::getLastHeartbeat, threshold));
-        if (candidates.isEmpty()) {
-            return;
+                        .lt(DeviceInstance::getLastHeartbeat, threshold)
+                        .set(DeviceInstance::getStatus, "offline"));
+        if (marked > 0) {
+            log.info("OfflineScan: marked {} devices offline", marked);
         }
-        for (DeviceInstance d : candidates) {
-            deviceInstanceMapper.update(null,
-                    new LambdaUpdateWrapper<DeviceInstance>()
-                            .eq(DeviceInstance::getId, d.getId())
-                            .set(DeviceInstance::getStatus, "offline"));
-        }
-        log.info("OfflineScan: marked {} devices offline", candidates.size());
     }
 }

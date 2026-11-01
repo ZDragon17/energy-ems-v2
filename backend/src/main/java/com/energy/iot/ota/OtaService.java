@@ -204,28 +204,40 @@ public class OtaService {
     }
 
     private void notifyDevice(Firmware fw, OtaTaskDevice td) {
-        td.setStatus("notified");
         td.setUpdateTime(LocalDateTime.now());
-        taskDeviceMapper.updateById(td);
-        if (mqttOutboundGateway != null) {
-            DeviceInstance device = deviceInstanceMapper.selectById(td.getDeviceId());
-            if (device == null) {
-                log.warn("ota notify skip: device missing, taskId={} deviceId={}", td.getTaskId(), td.getDeviceId());
-                return;
-            }
-            // 统一下行链路：报文经协议层编码（MQTT 设备即 JSON，含 requestId 关联上报）
-            Map<String, Object> params = new HashMap<>();
-            params.put("taskId", td.getTaskId());
-            params.put("version", fw.getVersion());
-            params.put("url", fw.getFileUrl());
-            params.put("md5", fw.getFileMd5());
+        if (mqttOutboundGateway == null) {
+            log.info("mqtt unavailable, ota notify logged only, taskId={} deviceId={}", td.getTaskId(), td.getDeviceId());
+            td.setStatus("notified");
+            taskDeviceMapper.updateById(td);
+            return;
+        }
+        DeviceInstance device = deviceInstanceMapper.selectById(td.getDeviceId());
+        if (device == null) {
+            log.warn("ota notify skip: device missing, taskId={} deviceId={}", td.getTaskId(), td.getDeviceId());
+            return;
+        }
+        // 统一下行链路：报文经协议层编码（MQTT 设备即 JSON，含 requestId 关联上报）
+        Map<String, Object> params = new HashMap<>();
+        params.put("taskId", td.getTaskId());
+        params.put("version", fw.getVersion());
+        params.put("url", fw.getFileUrl());
+        params.put("md5", fw.getFileMd5());
+        try {
             byte[] payload = protocolRegistry.mustGet(device.getProtocol()).encode(
                     new com.energy.iot.protocol.CommandFrame(device.getSn(), "otaNotify", params,
                             "ota-" + td.getTaskId() + "-" + td.getDeviceId(), device.getProductId()));
             mqttOutboundGateway.sendEncoded(device.getSn(), payload);
-        } else {
-            log.info("mqtt unavailable, ota notify logged only, taskId={} deviceId={}", td.getTaskId(), td.getDeviceId());
+        } catch (Exception e) {
+            // 发布失败即时置 failed：先标 notified 会让任务干等一个永不到来的设备回执
+            log.error("ota notify publish failed, taskId={} deviceId={}", td.getTaskId(), td.getDeviceId(), e);
+            td.setStatus("failed");
+            td.setErrorMsg("publish failed: " + e.getMessage());
+            td.setUpdateTime(LocalDateTime.now());
+            taskDeviceMapper.updateById(td);
+            return;
         }
+        td.setStatus("notified");
+        taskDeviceMapper.updateById(td);
     }
 
     private void checkFailRatio(Long taskId) {

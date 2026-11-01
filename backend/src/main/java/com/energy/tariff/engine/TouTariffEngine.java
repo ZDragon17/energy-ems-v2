@@ -1,5 +1,8 @@
 package com.energy.tariff.engine;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
@@ -11,6 +14,8 @@ import java.util.List;
  * 输入一组时段价格与一组区间电量，输出峰/平/谷电量与电度电费。</p>
  */
 public class TouTariffEngine {
+
+    private static final Logger log = LoggerFactory.getLogger(TouTariffEngine.class);
 
     /**
      * 按区间电量命中的时段累加电费。
@@ -24,10 +29,14 @@ public class TouTariffEngine {
         double flat = 0.0;
         double valley = 0.0;
         BigDecimal fee = BigDecimal.ZERO;
+        int unmatched = 0;
+        double unmatchedKwh = 0.0;
 
         for (IntervalEnergy iv : intervals) {
             TariffPeriod hit = match(periods, iv.start());
             if (hit == null) {
+                unmatched++;
+                unmatchedKwh += iv.kwh();
                 continue;
             }
             double kwh = iv.kwh();
@@ -38,15 +47,19 @@ public class TouTariffEngine {
                 default -> flat += kwh;
             }
         }
+        if (unmatched > 0) {
+            // 未命中 = 时段表没盖住的时间，按 0 元计即漏算电费，必须留痕
+            log.warn("TOU period coverage gap: {} intervals ({} kWh) unmatched, billed as 0", unmatched, unmatchedKwh);
+        }
         return new TouBillResult(peak, flat, valley, fee.setScale(2, RoundingMode.HALF_UP));
     }
 
     /**
-     * 命中时刻所属时段；未命中归入平段（兜底）。
+     * 命中时刻所属时段；未命中返回 null（由 calculate 统一计数告警）。
      *
      * @param periods 时段列表
      * @param time    时刻
-     * @return 命中时段
+     * @return 命中时段；未命中 null
      */
     private TariffPeriod match(List<TariffPeriod> periods, java.time.LocalDateTime time) {
         java.time.LocalTime t = time.toLocalTime();
@@ -55,7 +68,6 @@ public class TouTariffEngine {
                 return p;
             }
         }
-        // 未配置的时刻按平段 0 元兜底，避免漏算
-        return new TariffPeriod("flat", t, t, BigDecimal.ZERO);
+        return null;
     }
 }

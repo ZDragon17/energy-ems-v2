@@ -1,5 +1,7 @@
 package com.energy.iot.auth;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import cn.dev33.satoken.stp.StpUtil;
 import com.energy.common.result.Result;
 import lombok.RequiredArgsConstructor;
@@ -41,18 +43,23 @@ public class DeviceAuthController {
     @GetMapping("/devices/{deviceId}/keys")
     public Result<List<DeviceApiKey>> listKeys(@PathVariable Long deviceId) {
         StpUtil.checkLogin();
+        apiKeyService.assertDeviceOwned(deviceId);
         return Result.success(apiKeyService.listByDevice(deviceId));
     }
 
-    /** 签发新 Key */
+    /** 签发新 Key（管理员：拿到明文即可伪造设备上报） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/devices/{deviceId}/keys")
     public Result<Map<String, String>> issue(@PathVariable Long deviceId) {
         StpUtil.checkLogin();
-        String plain = apiKeyService.issue(deviceId, StpUtil.getLoginIdAsLong());
+        // 归属校验前置：跨租户签发 = 拿明文伪造他租户设备上报
+        apiKeyService.assertDeviceOwned(deviceId);
+        String plain = apiKeyService.issueForDevice(deviceId);
         return Result.success(Map.of("key", plain));
     }
 
-    /** 吊销 */
+    /** 吊销（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @DeleteMapping("/keys/{keyId}")
     public Result<Void> revoke(@PathVariable Long keyId) {
         StpUtil.checkLogin();
@@ -60,7 +67,8 @@ public class DeviceAuthController {
         return Result.success();
     }
 
-    /** 轮换：返回新明文，旧 Key 立即失效 */
+    /** 轮换：返回新明文，旧 Key 立即失效（管理员） */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/keys/{keyId}/rotate")
     public Result<Map<String, String>> rotate(@PathVariable Long keyId) {
         StpUtil.checkLogin();

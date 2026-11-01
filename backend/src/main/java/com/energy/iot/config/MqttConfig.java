@@ -44,6 +44,14 @@ public class MqttConfig {
     @Value("${mqtt.client-id:energy-admin}")
     private String clientId;
 
+    /**
+     * clientId 实例后缀：多实例部署时每实例配不同值（如 ${HOSTNAME}），
+     * 否则同一前缀的两个实例会在 EMQX 上互踢导致重连风暴。
+     * 单实例保持空串即与历史行为一致。
+     */
+    @Value("${mqtt.client-id-suffix:}")
+    private String clientIdSuffix;
+
     /** 可选用户名 */
     @Value("${mqtt.username:}")
     private String username;
@@ -108,7 +116,7 @@ public class MqttConfig {
     @Bean
     public MessageProducer mqttInbound(MqttPahoClientFactory factory) {
         MqttPahoMessageDrivenChannelAdapter adapter =
-                new MqttPahoMessageDrivenChannelAdapter(clientId + "-sub", factory, telemetryTopic);
+                new MqttPahoMessageDrivenChannelAdapter(clientId + clientIdSuffix + "-sub", factory, telemetryTopic);
         adapter.setCompletionTimeout(5000);
         adapter.setConverter(new DefaultPahoMessageConverter());
         adapter.setQos(1);
@@ -125,7 +133,7 @@ public class MqttConfig {
     @Bean
     @ServiceActivator(inputChannel = "mqttOutboundChannel")
     public MessageHandler mqttOutbound(MqttPahoClientFactory factory) {
-        MqttPahoMessageHandler handler = new MqttPahoMessageHandler(clientId + "-pub", factory);
+        MqttPahoMessageHandler handler = new MqttPahoMessageHandler(clientId + clientIdSuffix + "-pub", factory);
         handler.setAsync(true);
         handler.setDefaultQos(1);
         handler.setDefaultRetained(false);

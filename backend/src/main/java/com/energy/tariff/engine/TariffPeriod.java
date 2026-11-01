@@ -16,14 +16,21 @@ public record TariffPeriod(String periodType, LocalTime start, LocalTime end, Bi
     /**
      * 判断某时刻是否落在本时段内。
      *
+     * <p>end &gt; start 为同日时段 [start, end)；end &le; start 且非等长为跨天时段
+     * （如 22:00-次日06:00），命中条件为 time &ge; start 或 time &lt; end。</p>
+     *
      * @param time 时刻
      * @return 是否命中
      */
     public boolean contains(LocalTime time) {
-        if (!time.isBefore(start) && time.isBefore(end)) {
-            return true;
+        if (end.isAfter(start)) {
+            return !time.isBefore(start) && time.isBefore(end);
         }
-        // 跨天时段（如 22:00-次日06:00）目前预置方案未使用，留作扩展
-        return false;
+        if (end.equals(start)) {
+            // 零长时段不含任何时刻
+            return false;
+        }
+        // 跨天时段：尾段（start 之后）或头段（次日 end 之前）
+        return !time.isBefore(start) || time.isBefore(end);
     }
 }

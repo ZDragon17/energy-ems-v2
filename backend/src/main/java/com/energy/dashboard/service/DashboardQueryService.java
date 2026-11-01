@@ -694,9 +694,13 @@ public class DashboardQueryService {
             qw.eq(DeviceInstance::getSiteId, siteId);
         }
         // 可见站点过滤（P0 越权修复）：siteId 为 null 的全局聚合此前会跨站点取设备，
-        // 普通用户经 chargers/evcs-revenue 等端点看到非本站数据；null（超管）不过滤
+        // 普通用户经 chargers/evcs-revenue 等端点看到非本站数据；null（超管）不过滤。
+        // 空集合（未绑定任何站点）fail-closed 返回空，与 BillDailyService 等服务口径一致
         Set<Long> visible = TenantContext.getVisibleSiteIds();
-        if (visible != null && !visible.isEmpty()) {
+        if (visible != null) {
+            if (visible.isEmpty()) {
+                return List.of();
+            }
             qw.in(DeviceInstance::getSiteId, visible);
         }
         return deviceInstanceMapper.selectList(qw);
@@ -712,11 +716,18 @@ public class DashboardQueryService {
     /**
      * 可见站点过滤子句（"" = 超管/未设置，不过滤）。
      * 占位符按调用处拼接顺序出现在已有参数之后，须配合 addVisibleSiteParams 使用。
+     *
+     * <p>fail-closed：空集合（已设置但未绑定站点）返回恒假子句而非放开过滤，
+     * 与 DeviceInstanceService/BillDailyService 的 -1L 兜底同口径——
+     * 未绑定站点的账号不应看到任何站点数据。</p>
      */
     private String visibleSitesClause() {
         Set<Long> visible = TenantContext.getVisibleSiteIds();
-        if (visible == null || visible.isEmpty()) {
+        if (visible == null) {
             return "";
+        }
+        if (visible.isEmpty()) {
+            return " AND 1 = 0";
         }
         return " AND site_id IN (" + placeholders(visible.size()) + ")";
     }

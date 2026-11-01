@@ -23,7 +23,8 @@ public class DedupNode implements AlertRuleNode {
     private final AlertRecordMapper alertRecordMapper;
 
     /**
-     * 同规则已有 active 告警则中断。
+     * 同规则+同设备已有 active 告警则中断。
+     * 去重键必须含 deviceId：全局规则下 A 设备的 active 告警不该屏蔽 B 设备的告警。
      *
      * @param ctx 告警上下文
      * @return true 无重复可继续；false 已存在 active 记录
@@ -35,9 +36,11 @@ public class DedupNode implements AlertRuleNode {
         }
         Long cnt = alertRecordMapper.selectCount(new LambdaQueryWrapper<AlertRecord>()
                 .eq(AlertRecord::getRuleId, ctx.getRuleId())
+                .eq(ctx.getDeviceId() != null, AlertRecord::getDeviceId, ctx.getDeviceId())
                 .eq(AlertRecord::getStatus, "active"));
         if (cnt != null && cnt > 0) {
-            log.debug("alert dedup: ruleId={} already active, skip", ctx.getRuleId());
+            log.debug("alert dedup: ruleId={} deviceId={} already active, skip",
+                    ctx.getRuleId(), ctx.getDeviceId());
             return false;
         }
         return true;

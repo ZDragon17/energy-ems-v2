@@ -1,5 +1,7 @@
 package com.energy.device.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.baomidou.mybatisplus.core.toolkit.StringUtils;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.result.Result;
@@ -61,6 +63,7 @@ public class DeviceLifecycleController {
     /**
      * 登记资产档案（采购/安装/维保/巡检/更换）。
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/asset-records")
     public Result<DeviceAssetRecord> addAssetRecord(@PathVariable Long id,
                                                @RequestBody AssetRecordRequest req) {
@@ -73,6 +76,7 @@ public class DeviceLifecycleController {
     /**
      * 报废设备（终态不可逆，需确认调用）。
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/scrap")
     public Result<Void> scrap(@PathVariable Long id, @RequestBody ScrapRequest req) {
         if (req.getReason() == null || req.getReason().isBlank()) {

@@ -13,6 +13,22 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+# 生产关闭 API 文档与监控暴露面
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+knife4j:
+  enable: false
+  production: true
+management:
+  endpoints:
+    web:
+      exposure:
+        # 只保留健康检查，metrics/prometheus 需内网监控侧单独放行
+        include: health
+
 logging:
   level:
     com.energy: info

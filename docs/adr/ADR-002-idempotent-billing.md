@@ -1,6 +1,6 @@
 # ADR-002：补算幂等用 DB 唯一约束 + 乐观锁（不引入 Quartz/Redisson/Seata）
 
-- 状态：已采纳（M3.1 落地，64d819e；调度切换 2026-10-31 批次）
+- 状态：已采纳（M3.1 落地，64d819e；调度切换 2026-10-31 批次；事务边界三段化 2026-11-01 批次）
 - 日期：2026-10-30
 - 决策人：架构演进（PLAN-TOP-TIER M3）
 
@@ -17,7 +17,16 @@ PLAN M3 红线「补算零重复」。PLAN 风险表提到 Redisson 可重入锁
 2. 乐观锁 `lock_version`：崩溃残留 running 记录可被下一触发者抢占接管。
 3. 定时调度（BillScheduleService）与手动补算统一走 `BillingJobService`：
    例行 version=1；费率变更补算显式递增 version 生成新 job_id。
-4. 分布式锁/调度/事务中间件全部不引入——单库 `@Transactional` 即全局事务。
+4. 分布式锁/调度/事务中间件全部不引入——单库即全局事务。
+5. 事务边界为 **TransactionTemplate 三段短事务**（2026-11-01 重构，
+   替代早期单方法 `@Transactional` 版本）：① claim 短事务（INSERT/CAS
+   抢占，命中幂等立即返回）；② 执行器（含账单重算、删建、明细落库）在
+   事务外跑，避免长事务持连接；③ 终态（success/failed）短事务回写。
+   单库场景下执行段内部各自 `@Transactional` 的子调用即局部事务——
+   部分失败由 delete-then-build 重跑自愈，job 记录终态如实反映。
+6. stale 接管语义：running 记录 `update_time` 超过 15 分钟视为僵尸
+   （进程崩溃残留），可被 CAS 接管复用；15 分钟内视为正在执行，拒绝
+   并发触发。
 
 ## 后果
 

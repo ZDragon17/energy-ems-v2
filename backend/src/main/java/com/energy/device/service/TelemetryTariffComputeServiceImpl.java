@@ -58,9 +58,9 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
         // 2. 逐小时 importKwh 增量 → 区间电量
         List<IntervalEnergy> intervals = buildHourlyIntervals(meterSns, dayStart);
 
-        // 3. tariff 模块按 DB 费率方案计算峰平谷与电度电费 + 需量电价
-        TouBillResult bill = tariffComputeService.calculateTou(siteId, intervals);
-        BigDecimal demandPrice = queryDemandPrice(siteId);
+        // 3. tariff 模块按 DB 费率方案计算峰平谷与电度电费 + 需量电价（账期日口径）
+        TouBillResult bill = tariffComputeService.calculateTou(siteId, date, intervals);
+        BigDecimal demandPrice = queryDemandPrice(siteId, date);
 
         // 4. 当日最大需量：activePower 峰值
         double maxDemand = queryMaxMetric(meterSns, "activePower", dayStart, dayEnd);
@@ -79,10 +79,11 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
     }
 
     /**
-     * 需量电价：tariff_demand 表 max 类型价，无记录回退默认 38 元/kW。
+     * 需量电价：tariff_demand 表 max 类型价（账期日口径，与电度电费同方案），
+     * 无记录回退默认 38 元/kW。
      */
-    private BigDecimal queryDemandPrice(Long siteId) {
-        var scheme = tariffQueryService.findEffectiveScheme(siteId);
+    private BigDecimal queryDemandPrice(Long siteId, LocalDate date) {
+        var scheme = tariffQueryService.findEffectiveScheme(siteId, date);
         if (scheme == null) {
             return TouComputeResult.DEFAULT_DEMAND_PRICE;
         }

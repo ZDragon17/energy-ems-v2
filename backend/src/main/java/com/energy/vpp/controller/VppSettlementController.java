@@ -1,5 +1,7 @@
 package com.energy.vpp.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
 import com.energy.vpp.entity.VppSettlement;
 import com.energy.vpp.service.VppSettlementService;
@@ -30,6 +32,7 @@ public class VppSettlementController {
      * @param period    结算周期 yyyy-MM，空则当月
      * @return 结算记录
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/{signingId}")
     public Result<VppSettlement> settle(@PathVariable Long signingId,
                                          @RequestParam(required = false) String period) {

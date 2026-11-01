@@ -1,5 +1,9 @@
 package com.energy.site.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
+import cn.dev33.satoken.stp.StpUtil;
+import com.energy.common.exception.BusinessException;
 import com.energy.common.result.Result;
 import com.energy.site.dto.UserSiteBindReq;
 import com.energy.site.service.IUserSiteService;
@@ -38,6 +42,7 @@ public class UserSiteController {
      * @return 无数据
      */
     @OpLog(module = "站点管理", action = "分配用户站点")
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/api/users/{userId}/sites")
     public Result<Void> bind(@PathVariable Long userId, @Valid @RequestBody UserSiteBindReq req) {
         userSiteService.bind(userId, req.getSiteIds());
@@ -45,13 +50,18 @@ public class UserSiteController {
     }
 
     /**
-     * 查询用户已绑定的站点ID列表。
+     * 查询用户已绑定的站点ID列表（本人或管理员）。
      *
      * @param userId 用户ID
      * @return 站点ID列表
      */
     @GetMapping("/api/users/{userId}/sites")
     public Result<List<Long>> list(@PathVariable Long userId) {
+        // 站点绑定即数据可见范围，非本人查询等同横向越权探查
+        // （getLoginIdAsLong 返回基本型 long，直接 != 比较，Long 侧自动拆箱）
+        if (StpUtil.getLoginIdAsLong() != userId) {
+            StpUtil.checkRoleOr("admin", "SUPER_ADMIN");
+        }
         return Result.success(userSiteService.getSiteIds(userId));
     }
 }

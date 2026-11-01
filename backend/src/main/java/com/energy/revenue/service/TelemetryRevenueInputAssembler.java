@@ -74,8 +74,8 @@ public class TelemetryRevenueInputAssembler {
             log.warn("收益装配：站点无充电桩设备，充电量按 0 计 siteId={} date={}", siteId, date);
         }
 
-        // 3. 价差：站点生效方案的峰/谷电价（无方案回退 0，套利按 0 计）
-        TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId);
+        // 3. 价差：账期日生效方案的峰/谷电价（无方案回退 0，套利按 0 计）
+        TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
         PricePair price = scheme == null
                 ? new PricePair(BigDecimal.ZERO, BigDecimal.ZERO)
                 : queryPeakValleyPrice(scheme.getId());

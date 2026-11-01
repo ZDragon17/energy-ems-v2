@@ -10,7 +10,7 @@ import com.energy.revenue.service.RevenueService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -25,6 +25,10 @@ import java.util.function.Supplier;
  * 直接短路返回（不等待、不重复执行）。失败可 retry（retry_count+1），
  * 费率变更补算显式递增 billVersion 生成新 job_id。</p>
  *
+ * <p>事务语义：job 记录状态迁移走短事务（TransactionTemplate），实际计费动作
+ * 在事务外执行——原 @Transactional 整包包裹下，同类自调用使注解失效且
+ * executor 内的长事务会扩大锁窗口。</p>
+ *
  * <p>Seata/分布式锁不引入：单体部署下 DB 唯一约束 + 乐观锁即足够，
  * Redisson 在无多实例场景是纯负担（YAGNI，PLAN 风险表的红线是
  * 「补算零重复」，本实现以约束保证）。</p>
@@ -34,11 +38,15 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class BillingJobService {
 
+    /** running 状态超过该分钟数视为执行者崩溃残留，可被抢占接管 */
+    private static final int STALE_RUNNING_MINUTES = 15;
+
     private final BillingJobMapper jobMapper;
     private final BillDailyService billDailyService;
     private final BillMonthlyService billMonthlyService;
     private final RevenueService revenueService;
     private final BillingPeriodService periodService;
+    private final TransactionTemplate transactionTemplate;
 
     /**
      * 日账单任务（带账期锁校验：locked 账期禁止补算）。
@@ -68,18 +76,57 @@ public class BillingJobService {
      * @param executor    实际计费动作，返回结果摘要
      * @return 任务记录（含结果）
      */
-    @Transactional
     public BillingJobRecord executeIdempotent(String jobType, Long siteId, String period,
                                               int billVersion, Supplier<String> executor) {
         String jobId = jobType + ":" + siteId + ":" + period + ":" + billVersion;
+
+        // 短事务阶段1：占用判定（成功任务复用返回 null 标记）
+        BillingJobRecord claimed = transactionTemplate.execute(tx ->
+                claim(jobId, jobType, siteId, period, billVersion));
+        if (claimed == null) {
+            // 幂等命中：已完成任务直接复用
+            return jobMapper.selectOne(
+                    new LambdaQueryWrapper<BillingJobRecord>().eq(BillingJobRecord::getJobId, jobId));
+        }
+
+        // 事务外执行实际计费（BillDailyService.generate 等自带事务）
+        try {
+            String snippet = executor.get();
+            claimed.setStatus("success");
+            claimed.setResultSnippet(snippet);
+            claimed.setErrorMsg(null);
+        } catch (Exception e) {
+            claimed.setStatus("failed");
+            claimed.setErrorMsg(e.getMessage());
+            log.error("billing job failed: {}", jobId, e);
+        }
+
+        // 短事务阶段2：终态落库
+        transactionTemplate.executeWithoutResult(tx -> jobMapper.updateById(claimed));
+        if ("failed".equals(claimed.getStatus())) {
+            throw new BusinessException("计费任务失败: " + jobId + " - " + claimed.getErrorMsg());
+        }
+        return claimed;
+    }
+
+    /**
+     * 任务占用：成功任务复用（返回 null）；failed/新建/接管 running → 标记 running 并返回记录。
+     */
+    private BillingJobRecord claim(String jobId, String jobType, Long siteId,
+                                   String period, int billVersion) {
         BillingJobRecord existing = jobMapper.selectOne(
                 new LambdaQueryWrapper<BillingJobRecord>().eq(BillingJobRecord::getJobId, jobId));
         if (existing != null) {
             if ("success".equals(existing.getStatus())) {
-                return existing; // 幂等命中：已完成任务直接复用
+                return null; // 幂等命中
             }
             if ("running".equals(existing.getStatus())) {
-                // 占用中（前序执行崩溃残留）→ 乐观锁抢占接管
+                boolean stale = existing.getUpdateTime() == null
+                        || existing.getUpdateTime().isBefore(LocalDateTime.now().minusMinutes(STALE_RUNNING_MINUTES));
+                if (!stale) {
+                    throw new BusinessException("任务执行中: " + jobId);
+                }
+                // 崩溃残留（>15min 未更新）→ 乐观锁抢占接管
                 boolean took = jobMapper.update(null, new LambdaUpdateWrapper<BillingJobRecord>()
                         .eq(BillingJobRecord::getId, existing.getId())
                         .eq(BillingJobRecord::getLockVersion, existing.getLockVersion())
@@ -89,7 +136,9 @@ public class BillingJobService {
                 if (!took) {
                     throw new BusinessException("任务执行中: " + jobId);
                 }
-                existing = null; // 走新执行路径
+                existing.setStatus("pending");
+                existing.setLockVersion(existing.getLockVersion() + 1);
+                return existing;
             }
             // failed → 重试：清错误，走新执行路径
         }
@@ -102,18 +151,15 @@ public class BillingJobService {
             job.setPeriod(period);
             job.setBillVersion(billVersion);
             job.setTenantId(1L);
-            job.setRetryCount(existing == null ? 0 : existing.getRetryCount() + (existing.getStatus().equals("failed") ? 1 : 0));
+            job.setRetryCount(existing == null ? 0
+                    : (existing.getRetryCount() == null ? 0 : existing.getRetryCount() + 1));
             job.setLockVersion(existing == null || existing.getLockVersion() == null ? 0 : existing.getLockVersion());
             job.setCreateTime(LocalDateTime.now());
             try {
                 jobMapper.insert(job);
             } catch (org.springframework.dao.DuplicateKeyException e) {
-                // 并发插入竞争：另一线程已建任务
-                BillingJobRecord race = jobMapper.selectOne(
-                        new LambdaQueryWrapper<BillingJobRecord>().eq(BillingJobRecord::getJobId, jobId));
-                if (race != null && "success".equals(race.getStatus())) {
-                    return race;
-                }
+                // 并发插入竞争：PG 约束冲突后本事务已 aborted，无法再读，
+                // 直接判并发冲突；对方完成后重试会走幂等命中路径
                 throw new BusinessException("并发触发，任务已被其他执行者占用: " + jobId);
             }
         }
@@ -122,22 +168,6 @@ public class BillingJobService {
         job.setLockVersion(job.getLockVersion() + 1);
         job.setUpdateTime(LocalDateTime.now());
         jobMapper.updateById(job);
-
-        try {
-            String snippet = executor.get();
-            job.setStatus("success");
-            job.setResultSnippet(snippet);
-            job.setErrorMsg(null);
-        } catch (Exception e) {
-            job.setStatus("failed");
-            job.setErrorMsg(e.getMessage());
-            log.error("billing job failed: {}", jobId, e);
-        }
-        job.setUpdateTime(LocalDateTime.now());
-        jobMapper.updateById(job);
-        if ("failed".equals(job.getStatus())) {
-            throw new BusinessException("计费任务失败: " + jobId + " - " + job.getErrorMsg());
-        }
         return job;
     }
 

@@ -57,6 +57,8 @@ public class BillMonthlyService {
                 .ge(BillDaily::getBillDate, start)
                 .le(BillDaily::getBillDate, end));
 
+        assertDailyCoverage(siteId, ym, list);
+
         BigDecimal kwh = BigDecimal.ZERO;
         BigDecimal energy = BigDecimal.ZERO;
         BigDecimal demand = BigDecimal.ZERO;
@@ -86,6 +88,52 @@ public class BillMonthlyService {
         m.setStatus("generated");
         billMonthlyMapper.insert(m);
         return m;
+    }
+
+    /**
+     * 月账单完整性检查：日账单缺口直接拒绝汇总。
+     *
+     * <p>口径：整月已过完（账期月 &lt; 当前月）要求首张日账单为 1 号且逐日连续到月末；
+     * 当月或历史缺首日时，从首张日账单起要求连续覆盖到月末（或到今天）。
+     * 缺口中间日意味着部分电量没进账单，汇总出的月金额会静默偏小。</p>
+     */
+    private void assertDailyCoverage(Long siteId, YearMonth ym, List<BillDaily> dailies) {
+        if (dailies.isEmpty()) {
+            throw new BusinessException("月账单汇总拒绝: 站点 " + siteId + " 在 " + ym + " 无任何日账单");
+        }
+        LocalDate monthStart = ym.atDay(1);
+        LocalDate monthEnd = ym.atEndOfMonth();
+        LocalDate today = LocalDate.now();
+
+        // 排序取首末日
+        List<LocalDate> dates = dailies.stream().map(BillDaily::getBillDate).sorted().toList();
+        LocalDate first = dates.get(0);
+        LocalDate last = dates.get(dates.size() - 1);
+
+        // 完整月判定：账期月已整月过去时，必须从 1 号开始
+        boolean monthFullyPast = ym.isBefore(YearMonth.from(today));
+        if (monthFullyPast && first.isAfter(monthStart)) {
+            throw new BusinessException("月账单汇总拒绝: " + ym + " 缺 " + monthStart
+                    + " 起的日账单（首张为 " + first + "），请先补齐日账单");
+        }
+        // 逐日连续性检查（含重复检测）
+        LocalDate expect = first;
+        for (LocalDate d : dates) {
+            if (d.isBefore(expect)) {
+                throw new BusinessException("月账单汇总拒绝: " + ym + " 存在重复日账单 " + d);
+            }
+            if (d.isAfter(expect)) {
+                throw new BusinessException("月账单汇总拒绝: " + ym + " 日账单存在缺口（" + expect
+                        + " 缺失，发现 " + d + "），请先补齐日账单");
+            }
+            expect = d.plusDays(1);
+        }
+        // 覆盖到月末（或当月覆盖到今天之前一天即视为可汇总）
+        LocalDate requiredEnd = monthFullyPast ? monthEnd : today.minusDays(1);
+        if (last.isBefore(requiredEnd)) {
+            throw new BusinessException("月账单汇总拒绝: " + ym + " 日账单只到 " + last
+                    + "，未覆盖到 " + requiredEnd);
+        }
     }
 
     /**

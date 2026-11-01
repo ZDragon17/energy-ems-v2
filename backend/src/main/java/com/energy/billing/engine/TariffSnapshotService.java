@@ -48,7 +48,33 @@ public class TariffSnapshotService {
      */
     @Transactional
     public TariffVersionSnapshot snapshotCurrent(Long siteId) {
-        TariffScheme scheme = findEffectiveIncludingDefault(siteId);
+        return snapshotScheme(siteId, findEffectiveIncludingDefault(siteId, LocalDate.now()));
+    }
+
+    /**
+     * 账单生成时的快照入口：优先取账期日已有快照；没有则按「账期日生效方案」
+     * 现场补建。幂等：同方案只建一次。
+     *
+     * <p>已知口径边界（TECH-DEBT）：回溯生成快照时 effective_date 取方案自身值，
+     * 若补的是「早于首个快照」的历史账期，快照落库后对所有 &ge; effectiveDate
+     * 的账期可见——费率在快照之后又变过时，本快照不影响那些账期（它们有更晚
+     * 的快照），但更早账期将共享本快照。追溯历史请配合 billVersion 递增。</p>
+     *
+     * @param siteId 站点
+     * @param onDate 账期日
+     * @return 账期日适用快照
+     */
+    @Transactional
+    public TariffVersionSnapshot resolveSnapshot(Long siteId, LocalDate onDate) {
+        TariffVersionSnapshot hit = findForDate(siteId, onDate);
+        if (hit != null) {
+            return hit;
+        }
+        return snapshotScheme(siteId, findEffectiveIncludingDefault(siteId, onDate));
+    }
+
+    /** 建方案快照（幂等：同方案已有快照直接返回） */
+    private TariffVersionSnapshot snapshotScheme(Long siteId, TariffScheme scheme) {
         if (scheme == null) {
             throw new BusinessException(404, "站点无生效费率方案: " + siteId);
         }
@@ -74,7 +100,7 @@ public class TariffSnapshotService {
         snap.setVersionNo(nextVersion);
         snap.setSchemeCode(scheme.getName());
         snap.setEffectiveDate(scheme.getEffectiveDate());
-        snap.setSnapshotJson(serialize(scheme.getId()));
+        snap.setSnapshotJson(serialize(scheme));
         snapshotMapper.insert(snap);
         return snap;
     }
@@ -96,11 +122,11 @@ public class TariffSnapshotService {
     }
 
     /** 站点专属方案优先，无则回退 siteId=0 默认方案（与 TariffQueryService 同口径） */
-    private TariffScheme findEffectiveIncludingDefault(Long siteId) {
+    private TariffScheme findEffectiveIncludingDefault(Long siteId, LocalDate onDate) {
         TariffScheme own = schemeMapper.selectList(
                         new LambdaQueryWrapper<TariffScheme>()
                                 .eq(TariffScheme::getSiteId, siteId)
-                                .le(TariffScheme::getEffectiveDate, LocalDate.now())
+                                .le(TariffScheme::getEffectiveDate, onDate)
                                 .orderByDesc(TariffScheme::getEffectiveDate)
                                 .last("LIMIT 1"))
                 .stream().findFirst().orElse(null);
@@ -110,16 +136,18 @@ public class TariffSnapshotService {
         return schemeMapper.selectList(
                         new LambdaQueryWrapper<TariffScheme>()
                                 .eq(TariffScheme::getSiteId, 0L)
-                                .le(TariffScheme::getEffectiveDate, LocalDate.now())
+                                .le(TariffScheme::getEffectiveDate, onDate)
                                 .orderByDesc(TariffScheme::getEffectiveDate)
                                 .last("LIMIT 1"))
                 .stream().findFirst().orElse(null);
     }
 
-    /** 方案全量序列化：{tou:[...], steps:[...], demand:{...}} */
-    private String serialize(Long schemeId) {
+    /** 方案全量序列化：{mode, tou:[...], steps:[...], demand:{...}} */
+    private String serialize(TariffScheme scheme) {
         try {
             ObjectNode root = objectMapper.createObjectNode();
+            root.put("mode", scheme.getMode() == null ? "tou" : scheme.getMode());
+            Long schemeId = scheme.getId();
 
             List<TariffTouPeriod> tous = touMapper.selectList(
                     new LambdaQueryWrapper<TariffTouPeriod>()

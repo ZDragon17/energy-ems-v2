@@ -18,7 +18,7 @@ import java.util.Map;
  *
  * <p>下行报文由 {@link com.energy.iot.protocol.ProtocolRegistry} 按设备协议编码
  * （M2.1：MQTT 设备发 JSON、Modbus 设备发带 CRC 的二进制帧），传输层只投递。
- * MQTT 发布失败只记 error 日志，不影响 device_command_log 落库主流程。</p>
+ * MQTT 发布失败即时把指令日志置 failed（永久 pending 会让运维误以为设备只是回得慢）。</p>
  */
 @Slf4j
 @Service
@@ -74,19 +74,27 @@ public class DeviceCommandService {
         cmdLog.setOperatorId(com.energy.common.context.TenantContext.getUserId());
         commandLogMapper.insert(cmdLog);
 
-        // 通过 MQTT 真实下发到设备；EMQX 未连时网关内部已 catch，不影响主流程
+        // 通过 MQTT 真实下发到设备；发布失败即时置 failed（logId 已生成，不重抛）
         if (mqttOutboundGateway != null) {
             try {
                 mqttOutboundGateway.sendEncoded(device.getSn(), payload);
             } catch (Exception e) {
-                log.error("mqtt publish command after log failed, deviceId={}, logId={}",
+                log.error("mqtt publish command failed, deviceId={}, logId={}",
                         deviceId, cmdLog.getId(), e);
+                markFailed(cmdLog);
             }
         } else {
             log.warn("mqtt gateway not available, command only logged, deviceId={}, logId={}",
                     deviceId, cmdLog.getId());
+            markFailed(cmdLog);
         }
         return cmdLog.getId();
+    }
+
+    /** 发布不可达时把指令日志置 failed，避免永久 pending */
+    private void markFailed(DeviceCommandLog cmdLog) {
+        cmdLog.setResult("failed");
+        commandLogMapper.updateById(cmdLog);
     }
 
     /** 参数 JSON 字符串 → Map；空串/null 视为无参，非法 JSON 直接拒绝（防下发半截参数） */
