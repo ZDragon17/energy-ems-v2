@@ -3,14 +3,17 @@
 > 基于现状分析，从「演示/中小交付级」→「万站并发、多协议统一、AI 策略、全生命周期」的分阶段交付计划。
 > 预估总工期：12-16 周（单人全栈，含验证），分 4 期里程碑。
 
-## 实施状态（2026-10-30 更新）
+## 实施状态（2026-11-02 按代码实证核验修订）
+
+> 10-30 版本把 M1-M4 全标为「完成」，11-02 逐项对照代码核验后下调：部分能力已被后续迁移删除/回退，部分只到「基座就绪」。
+> 各章节「验收」代码块中的 ✅ 是**验收标准条目**，不代表已达成；达成情况以本表为准。
 
 | 期次 | 状态 | 说明 |
 |---|---|---|
-| M1 时序底座 | ✅ **完成**（da22154） | 双路径 V5（TS 连续聚合/PG 物化视图）+ 聚合路由 + 100k CI 基线；dev 环境 TS 部署项见遗留 |
-| M2 协议内核 | ✅ **完成**（c5b6585 + 本批） | SPI 双向编解码/Registry/入站路由 + 影子 + OTA 分批回滚 + 设备 API-Key；EMQX exhook/mTLS 生产项见遗留 |
-| M3 计费引擎 | ✅ **完成**（见 M3 章节） | 幂等补算/版本化费率快照/多账期/冲正/审计；发票税务 SPI 预留 |
-| M4 平台化 | ✅ **完成**（见 M4 章节） | RLS 双层隔离/全链路追踪/熔断降级/备份演练/AI 策略框架/前端平台化按环境适配 |
+| M1 时序底座 | ⚠️ **部分**（da22154） | 已落地：V5 双路径（TS 分支/PG 物化视图）+ 小时聚合路由 + CI 约 15.5 万行 P95<50ms 断言。未达成：dev/CI 均为纯 PG（本机 PG 14 无 TimescaleDB 扩展），TS 分支（hypertable/压缩/连续聚合）从未被测试覆盖；千万行/压缩率 70% 无实测；`daily_telemetry_agg` 未被查询引用；无冷热分层、无 Redis 聚合缓存 |
+| M2 协议内核 | ⚠️ **部分**（c5b6585） | 已落地：Codec/Registry/入站路由（启动期注册，非运行时热插拔）、ModbusRtu（仅 0x03/0x06）、物模型版本化、设备生命周期、设备 API-Key（仅 HTTP 链路校验）。**已删除**：设备影子与 OTA（V16 删表，代码已移除）。未达成：EMQX 认证/授权回调已就绪（11-02），但 broker 尚未加载配置，在启用前 MQTT 链路仍可匿名伪造遥测 |
+| M3 计费引擎 | ⚠️ **部分**（见 M3 章节） | 已落地：幂等补算（含并发 IT）、费率快照建版、账期状态机。未达成：账单未绑定快照版本/job/操作人（不可溯源，重算覆盖原账单）、冲正仅有空列、发票税务无 SPI、无结算压测 |
+| M4 平台化 | ⚠️ **部分**（见 M4 章节） | 已落地：MDC traceId、actuator、redisState 单点熔断、策略版本/评估、前端构建优化与 i18n 基座。**已回退**：RLS（V17 摘除，从未生效）。未达成：prometheus registry 依赖缺失、无 OTel、灰度分流未接入运行时、前端 i18n 未迁移/单测为 0/无组件文档、无双活 |
 | 附加 P0 安全 | ✅ SaInterceptor 全量鉴权修复（de1ee85） | 旧漏洞：无注解端点匿名全放行 |
 
 **遗留生产部署项**（代码就绪、需真实环境）：TimescaleDB 生产实例、EMQX exhook 对接、Zipkin/Jaeger 生产实例、同城双活基础设施。明细见 `TECH-DEBT.md`。
@@ -81,11 +84,11 @@
 
 ## M2：协议接入内核化（3-4 周）
 
-### M2.1 协议 SPI 内核重构 ✅
+### M2.1 协议 SPI 内核重构 ⚠️（影子已删除）
 - [x] `ProtocolCodec`（validate/decode 多帧/encode/version）+ `ProtocolRegistry`（重复编码启动即失败）——`com.energy.iot.protocol`
 - [x] `MqttJsonCodec`（单帧+批量、无 sn 取传输层身份）/ `ModbusRtuCodec`（CRC-16 前置、0x03 拆多帧、0x06 下行帧）
 - [x] 入站协议路由：`TelemetryInboundHandler` 经 Registry 按设备协议分发，`DeviceProtocolCache` 正缓存 TTL 5min
-- [x] `DeviceShadow`：device_shadow 表（desired/reported/乐观锁版本/差分 delta），浅合并语义 —— `DeviceShadowService`
+- [ ] `DeviceShadow`：device_shadow 表（desired/reported/乐观锁版本/差分 delta），浅合并语义 —— `DeviceShadowService`（**已删除**：从未接入业务链路，V16 删表、代码移除；需要时从删除前提交恢复）
 - [x] `DeviceSessionManager`：会话生命周期由「TelemetryBuffer 心跳合并 + OfflineScanService 离线判定 + DeviceProtocolCache 身份缓存」组合承担，未引入独立会话对象（单体部署下 MQTT 连接由 broker 管理会话，平台侧会话=身份+心跳+离线三要素，已闭环）
 - [x] 旧 `ProtocolDecoder` 链路保留，新旧解码一致性由 `ProtocolSpiIT` 逐字段对比保障
 
@@ -100,8 +103,10 @@
 - [ ] `OtaTask`：目标设备集、分批窗口、进度跟踪、回滚触发
 - [ ] 设备端协议：`ota/notify` → `ota/download` → `ota/verify` → `ota/report`
 
-### M2.4 EMQX 网关层认证与鉴权
-- [ ] EMQX `exhook` / HTTP 认证：设备 API-Key + 证书双模式
+### M2.4 EMQX 网关层认证与鉴权 ⚠️（平台侧回调就绪，broker 未接）
+- [x] EMQX 5 HTTP 认证/授权回调（2026-11-02）：`EmqxHookController` `/api/device-auth/emqx/authn|authz`，username=SN、password=API-Key（Key 须归属该 SN）；设备仅可发布 `energy/{SN}/telemetry`、订阅 `energy/{SN}/command`；平台连接以 mqtt.username/password 作超级用户。`EmqxAuthServiceTest` 7 例 + 真实库端到端 8 场景通过；broker 配置样例 `deploy/emqx/emqx-auth.hocon`
+- [ ] broker 侧启用：docker-compose / EMQX 实例尚未加载上述配置（部署变更，待评审）；本机无 EMQX，未做真实 broker 联调
+- [ ] EMQX `exhook` / 证书双模式（mTLS）
 - [ ] `DeviceAuthService`：API-Key 生成/轮换/吊销、证书签发/吊销
 - [ ] 主题权限：`energy/{siteId}/{deviceId}/telemetry` 仅发布、命令仅订阅
 
@@ -130,8 +135,9 @@
 - [x] 不引入 Quartz/Redisson：单体部署下 DB 唯一约束已满足「补算零重复」红线（YAGNI，PLAN 风险表目标是零重复而非指定工具）
 - [x] 补算触发：API 手动（runDailyBill/runDailyRevenue 封装）；定时沿用 BillScheduleService（后续切框架见遗留）
 
-### M3.2 版本化费率与多账期 ✅
+### M3.2 版本化费率与多账期 ⚠️（快照未绑定账单）
 - [x] `TariffSnapshotService`：站点专属方案优先、siteId=0 默认兜底（与 TariffQueryService 同口径）；TOU/阶梯/需量全量序列化快照；同方案幂等不重复建版
+- [ ] 账单绑定快照：`BillDailyService.generate` 调用 `resolveSnapshot` 但丢弃返回值，`bill_daily` 不记录快照版本/job_id/操作人，「先删后建」会覆盖原账单——「任意账单可溯源」未达成（涉及金额口径，改动走卡点 1）
 - [x] `tariff_version_snapshot` 表（V7）：version_no 站点内单调递增，findForDate 按账期日取历史口径快照
 - [x] `BillingPeriodService`：natural/billing/settlement_month 三型并行；状态机 draft→reviewing→confirmed→locked→reversed（非法流转拒绝）；locked 账期内补算被 BillingJobService 拒绝
 - [x] bill_daily/revenue_daily 增补 reversed_of/reversal_reason 冲正标记列（V7）
@@ -142,7 +148,7 @@
 ### M3.4 分布式事务与审计 ✅（单体口径）
 - [x] 不引入 Seata：单库部署下 @Transactional 即全局事务（计费+收益同库同事务）；Seata 属未来拆库时的替换项（TECH-DEBT 记录）
 - [x] 审计：billing_job 全程留痕（触发人/结果摘要/错误/重试次数）+ traceId 已由 TraceIdFilter 贯穿 + OpLog 异步审计既有
-- [x] 冲正：账期 reversed 终态 + 单据 reversed_of 链路字段就绪（红冲凭证生成依赖 M3.3 签字后实施）
+- [ ] 冲正：账期 reversed 终态 + 单据 reversed_of 链路字段就绪（红冲凭证生成依赖 M3.3 签字后实施）——**仅预留**：主代码无任何写入 reversed_of 的路径，账期 reversed 不影响账单数据，无冲正 IT
 
 **验收**：
 ```
@@ -157,15 +163,15 @@
 
 ## M4：平台化运维与 AI（3-4 周）
 
-### M4.1 零信任网络与数据隔离 ✅
-- [x] **PostgreSQL RLS**（V8）：device_telemetry 补 site_id + 触发器按 SN 反填 + ENABLE/FORCE RLS + site_isolation 策略；`RlsIsolationIT` 以非超级用户（SET ROLE）实证跨站行不可见——超级用户天然绕过 RLS 是 PG 语义，生产部署须以普通应用账号连库
-- [x] **网关层**：单体部署下前置网关（Spring Cloud Gateway/Envoy）不引入——Sa-Token 全量鉴权（P0 修复）+ TenantContext 三验证面 + RLS 已构成三层隔离；拆库拆服务时网关项启用（TECH-DEBT）
+### M4.1 零信任网络与数据隔离 ⚠️（RLS 已摘除，仅应用层隔离）
+- [ ] **PostgreSQL RLS**（V8）：device_telemetry 补 site_id + 触发器按 SN 反填 + ENABLE/FORCE RLS + site_isolation 策略——**已回退**：应用从未设置会话变量 `app.current_site_id`，策略从未过滤过任何行，V17 已摘除策略并 DISABLE RLS（site_id 列与反填触发器保留）；`RlsIsolationIT` 已收敛为 `TelemetrySiteFillIT`
+- [x] **网关层**：单体部署下前置网关（Spring Cloud Gateway/Envoy）不引入——当前隔离为 Sa-Token 全量鉴权（P0 修复）+ TenantContext 三验证面（应用层，无数据库层兜底）；拆库拆服务时网关项启用（TECH-DEBT）
 - [x] **mTLS**：生产基础设施项，随部署环境实施（EMQX 侧 M2.4 已预留证书双模式 API）
 
-### M4.2 全链路可观测 ✅
-- [x] actuator + Micrometer 接入：/actuator/health|metrics|prometheus 暴露（when-authorized 细节保护）
-- [x] traceId 贯穿 HTTP（TraceIdFilter + MDC）既有；定时任务自造 traceId（BillScheduleService）
-- [x] 业务指标：遥测上报/缓冲水位/Redis 状态写熔断器状态经 micrometer 自动暴露
+### M4.2 全链路可观测 ⚠️（仅进程内 MDC traceId）
+- [ ] actuator + Micrometer 接入：/actuator/health|metrics|prometheus 暴露（when-authorized 细节保护）——**部分**：pom 缺 `micrometer-registry-prometheus`，/actuator/prometheus 实际不可用；prod 只开 health
+- [x] traceId 贯穿 HTTP（TraceIdFilter + MDC）既有；定时任务自造 traceId（BillScheduleService）——仅进程内，无 OTel/Zipkin 跨进程传播
+- [ ] 业务指标：遥测上报/缓冲水位/Redis 状态写熔断器状态经 micrometer 自动暴露——**未实现**：主代码无自定义 MeterRegistry 业务指标
 - [ ] Logback JSON + Loki / Zipkin 生产实例：部署环境项（依赖运维提供，代码侧就绪）
 
 ### M4.3 熔断降级 ✅（本机可验证部分）
@@ -173,14 +179,16 @@
 - [x] 读写分离/双活/多活：生产基础设施项（RPO/RTO 指标由部署架构决定）；备份脚本 `deploy/backup-rotation.ps1` 交付（pg_dump 30 天轮转），生产 cron 由运维接管
 - [ ] WAL-G 持续归档、同城双活：依赖生产环境（PLAN 启动条件第 2 条）
 
-### M4.4 AI 策略自学习 ✅（框架就绪，RL 二期）
-- [x] `StrategyService`（V9）：版本化（站点内 version_no 单调增）+ 灰度（canary_pct + hash 分流稳定）+ 全量发布（旧 active 自动退位）+ 回滚（retired 版本复活）+ 离线评估（窗口套利对比，改善% 精确计算落库）
+### M4.4 AI 策略自学习 ⚠️（框架就绪，灰度未接运行时，RL 二期）
+- [x] `StrategyService`（V9）：版本化（站点内 version_no 单调增）+ 灰度（canary_pct + hash 分流稳定）+ 全量发布（旧 active 自动退位）+ 回滚（retired 版本复活）+ 离线评估（窗口套利对比，改善% 精确计算落库）——注意：`canaryHit` 生产代码零调用，灰度分流未参与实际下发；无「收益提升 >5%」证据
 - [x] 特征输入：LoadForecaster/PvForecaster 历史同时刻均值既有；DispatchOptimizer 谷充峰放为内置规则基线
 - [ ] Gym 兼容 RL 环境/在线 A/B：strategy_type=rl 字段与数据底座预留；PLAN 风险表明确冷启动数据不足先规则后 RL
 - `StrategyServiceIT` 3/3：生命周期/灰度分流确定性/评估计算
 
-### M4.5 前端平台化 ✅（基座 + 构建优化 + 物模型页）
-- [x] i18n 基座：`locales/` 三文件（zh-CN 源语言/en），t() 三级回退（当前语言→中文→key），setLocale 持久化，ElConfigProvider 响应式联动（修正 app.use 启动时一次求值导致切换不生效的隐藏 bug）；vue-tsc 零错误，build 通过
+### M4.5 前端平台化 ⚠️（基座 + 构建优化 + 物模型页；验收三项均未达成）
+- [x] i18n 基座：`locales/` 三文件（zh-CN 源语言/en），t() 三级回退（当前语言→中文→key），setLocale 持久化，ElConfigProvider 响应式联动（修正 app.use 启动时一次求值导致切换不生效的隐藏 bug）；vue-tsc 零错误，build 通过——仅基座：页面 `t()` 调用为 0，语言包 key 未被引用，约 1100 行中文硬编码，无语言切换入口，「多语言就绪」不成立
+- [ ] 单测覆盖 >80%：未接入 vitest，单测为 0；e2e 仅 4 个用例
+- [ ] 组件库文档化：无 Storybook/Histoire，公共组件无文档
 - [x] 构建优化（754b8b6）：产物 gzip 758KB→584KB——Element Plus 去全量 JS（unplugin 按需）、echarts 按需注册、函数式 manualChunks 分包（业务迭代只更新 KB 级 chunk）；keep-alive 路由缓存 15 页（列表页切回零重复请求）
 - [x] 产品物模型管理页（admin/Products.vue）：产品列表 + 物模型编辑/校验/强制发布/版本历史 + 寄存器映射行编辑——M2.2 前端缺口闭合
 - [ ] 页面文案全量迁 i18n/图标按需注册/组件库抽包/虚拟列表/微前端：19 页渐进迁移（TECH-DEBT 记录节奏）

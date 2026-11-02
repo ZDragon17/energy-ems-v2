@@ -8,16 +8,16 @@
 |---|---|---|
 | 接口层 | Sa-Token 全量 checkLogin（P0 修复后 `/api/**` 无匿名面）+ RBAC + 显式 `StpUtil.checkLogin` | AnonymousAccessIT 9 端点 |
 | 应用层 | TenantContext 站点过滤贯穿 Service/SQL | SiteIsolationIT / RoleAccessControlIT / SiteAccessControlIT |
-| 数据库层 | device_telemetry RLS（V8）：会话变量 `app.current_site_id` 过滤 + BEFORE INSERT 触发器按 SN 反填 site_id | RlsIsolationIT（SET ROLE 非超级用户实证） |
+| 数据库层 | **当前无 RLS**：V8 策略因应用从未设置 `app.current_site_id` 而从未生效，已由 V17 摘除；仅保留 BEFORE INSERT 触发器按 SN 反填 site_id | TelemetrySiteFillIT（仅断言反填） |
 
-**RLS 生产要点**：
+**RLS 生产要点**（以下为将来重新启用 RLS 时的前提，当前未启用）：
 1. **应用账号必须非超级用户**——PG 超级用户绕过 RLS（连 FORCE 都无效），这是 IT 用 SET ROLE 验证的原因。生产连接串用受限账号，且该账号非表 owner（owner 虽受 FORCE 约束，最小权限原则仍要求分离）。
 2. 会话变量设置：应用层当前未按请求 `SET app.current_site_id`（应用层过滤已闭环，RLS 是兜底层）。启用姿势：Hikari `connection-init-sql` 按租户池化，或 AOP 在事务开启前 `SELECT set_config('app.current_site_id', ?, true)`（事务级，连接归还即失效，无跨请求泄漏）。
 3. 触发器兜底：应用 INSERT 不带 site_id 时自动按 SN 反填，冗余列永不失真。
 
 ## 可观测（M4.2）
 
-- 端点：`/actuator/health|metrics|prometheus`（`show-details: when-authorized`）
+- 端点：`/actuator/health|metrics|prometheus`（`show-details: when-authorized`）——注意：pom 尚未引入 `micrometer-registry-prometheus`，`/actuator/prometheus` 目前不可用；业务侧自定义指标亦未实现（2026-11-02 核验）
 - traceId：TraceIdFilter 每请求生成贯穿 MDC；定时任务（BillSchedule/OfflineScan）自造 traceId
 - 指标：JVM/HTTP/连接池 micrometer 自动；业务侧遥测缓冲水位、redisState 断路器状态自动暴露
 - 生产部署：Prometheus 抓 `/actuator/prometheus`，Grafana 大盘模板随环境配；Zipkin/Jaeger 接入只需补 Micrometer Tracing 依赖 + 端点配置（代码无需改动点）

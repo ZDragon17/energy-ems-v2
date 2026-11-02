@@ -7,7 +7,7 @@
 | 项 | 值 |
 |---|---|
 | 被测服务 | energy-ems-v2 后端，`http://127.0.0.1:8081`（Spring Boot，Tomcat 默认线程池） |
-| 依赖 | PostgreSQL 14.10 本机 :5432（device_telemetry 为 TimescaleDB hypertable）、Redis 本机 :6379 |
+| 依赖 | PostgreSQL 14.10 本机 :5432（**纯 PG，无 TimescaleDB 扩展**，device_telemetry 为普通表 + V5 PG 分支物化视图；原文误记为 hypertable，2026-11-02 核验更正）、Redis 本机 :6379 |
 | 压测端 | Python 3.12.10 + httpx（locust 未安装），与服务端**同机 loopback** |
 | 并发上限 | 50（闭式模型：N 线程 × 固定请求数，非开式泊松到达） |
 | 单场景时长 | 遥测每挡 1200 请求（约 1.2~1.6s/挡），全部场景合计 < 30s，符合 ≤2 分钟/场景约束 |
