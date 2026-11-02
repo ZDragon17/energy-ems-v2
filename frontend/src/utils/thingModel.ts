@@ -259,7 +259,7 @@ export const CATEGORY_TEMPLATES: CategoryTemplate[] = [
     model: {
       properties: [
         { metric: 'activePower', name: '有功功率', unit: 'kW', dataType: 'number', enums: [] },
-        { metric: 'dailyGeneration', name: '日发电量', unit: 'kWh', dataType: 'number', enums: [] },
+        { metric: 'dailyYield', name: '日发电量', unit: 'kWh', dataType: 'number', enums: [] },
         { metric: 'temperature', name: '机内温度', unit: '℃', dataType: 'number', enums: [] }
       ],
       functions: [{ code: 'stop', name: '停机', params: [] }],
