@@ -14,6 +14,12 @@
       <el-table-column label="可调容量(kW)" width="130">
         <template #default="{ row }">{{ fmtNum(row.adjustableKw) }}</template>
       </el-table-column>
+      <el-table-column label="容量单价(元/kW·月)" width="150">
+        <template #default="{ row }">{{ row.capacityPricePerKw == null ? '默认价' : fmtNum(row.capacityPricePerKw) }}</template>
+      </el-table-column>
+      <el-table-column label="电量单价(元/kWh)" width="140">
+        <template #default="{ row }">{{ row.energyPricePerKwh == null ? '默认价' : fmtNum(row.energyPricePerKwh, 4) }}</template>
+      </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
           <StatusTag :value="row.status === 'signed' ? 'signed' : 'unsigned'" />
@@ -43,6 +49,14 @@
         </el-form-item>
         <el-form-item label="可调容量(kW)" required>
           <el-input-number v-model="form.adjustableKw" :min="0" controls-position="right" style="width: 180px" />
+        </el-form-item>
+        <el-form-item label="容量单价">
+          <el-input-number v-model="form.capacityPricePerKw" :min="0" :precision="2" controls-position="right" style="width: 180px" />
+          <div class="price-hint">元/kW·月；留空按历史默认价 15 元/kW·月结算</div>
+        </el-form-item>
+        <el-form-item label="电量单价">
+          <el-input-number v-model="form.energyPricePerKwh" :min="0" :precision="4" controls-position="right" style="width: 180px" />
+          <div class="price-hint">元/kWh；留空按历史默认价 0.5 元/kWh 结算</div>
         </el-form-item>
         <el-form-item label="签约期">
           <el-date-picker
@@ -124,6 +138,8 @@ function openDialog(row?: VppSigning) {
       id: undefined,
       siteId: undefined,
       adjustableKw: undefined,
+      capacityPricePerKw: undefined,
+      energyPricePerKwh: undefined,
       startDate: undefined,
       endDate: undefined,
       status: 'signed'
@@ -166,3 +182,14 @@ async function onDelete(row: VppSigning) {
   tableReload()
 }
 </script>
+
+<style scoped>
+/* 单价输入下方的兜底价说明 */
+.price-hint {
+  width: 100%;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+</style>

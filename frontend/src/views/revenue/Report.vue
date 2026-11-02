@@ -19,11 +19,11 @@
       <el-col :span="24">
         <div class="detail-card">
           <!-- 取最新一期月账单（/billing/composition 按最近账期返回构成） -->
-          <div class="detail-head">本月明细</div>
+          <div class="detail-head">{{ detailTitle }}</div>
           <el-descriptions :column="4" border>
             <el-descriptions-item label="电度电费">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
             <el-descriptions-item label="需量电费">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
-            <el-descriptions-item label="服务费收入（暂未接入）">¥ {{ fmtMoney(service) }}</el-descriptions-item>
+            <el-descriptions-item label="服务费收入">¥ {{ fmtMoney(service) }}</el-descriptions-item>
             <el-descriptions-item label="合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
           </el-descriptions>
         </div>
@@ -68,10 +68,15 @@ const barOption = computed(() =>
 )
 
 const compositionData = computed(() => composition.data.value ?? [])
-// 后端 composition 当前仅有中文名（电度/需量电费支出口径），Wave C 加 code 前沿用 includes 匹配
-const arbitrage = computed(() => compositionData.value.find((i) => i.name.includes('套利'))?.value ?? 0)
-const demand = computed(() => compositionData.value.find((i) => i.name.includes('需量'))?.value ?? 0)
-const service = computed(() => compositionData.value.find((i) => i.name.includes('服务'))?.value ?? 0)
+// 按后端稳定 code 匹配，避免中文显示名改动导致明细卡静默归零
+const arbitrage = computed(() => compositionData.value.find((i) => i.code === 'energyFee')?.value ?? 0)
+const demand = computed(() => compositionData.value.find((i) => i.code === 'demandFee')?.value ?? 0)
+const service = computed(() => compositionData.value.find((i) => i.code === 'serviceFee')?.value ?? 0)
+/** 标题按数据实际账期显示：月初时数据是上月账单，写“本月”会误导 */
+const detailTitle = computed(() => {
+  const month = compositionData.value.find((i) => i.month)?.month
+  return month ? `${month} 明细` : '最近账期明细'
+})
 const total = computed(() => arbitrage.value + demand.value + service.value)
 
 const pieOption = computed(() => pieChartBase(compositionData.value, ' 元'))

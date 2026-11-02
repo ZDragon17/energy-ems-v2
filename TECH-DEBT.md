@@ -69,6 +69,7 @@
 | Knife4j 4.5.0 UI webjar（axios/DOMPurify）有洞 | prod 已禁 springdoc/knife4j，文档页不对外 | 中期迁 springdoc 原生 UI（knife4j-openapi3 4.5.0 后无后续版本） |
 | 依赖 CVE 扫描为一次性人工审计（OSV 批查） | 无 CI 内自动化扫描（NVD 全量镜像在网络受限环境不稳定） | CI 接入 OWASP dependency-check 或定期（季度）重跑人工审计 |
 | Wave C 复审 P2 汇总：chargingPower AVG×1h 隐含"读数覆盖整小时"假设，桩中途停报时段会高估（与宁可少计方向相反）；月均折算用当前月 lengthOfMonth，记录跨月时系数混月；缺日补跑把无遥测日生成 0 电量账单仅 log.warn（设备故障月账单静默偏低，建议暴露到响应）；费率重算日账单后 revenue_daily 不联动重算（composition 服务费与电费口径可能脱节，运营需手动 runDailyRevenue version+1）；月账单补跑整月 31 天单事务长事务窗口偏大；DispatchOptimizer javadoc 与退化计划行为不符 | Wave C 异构复审（group/review）逐项评定 dev 量级可接受，金额差异已在 docs/reconciliation-wave-c.sql 可视化，随卡点 1 签字一并确认 | 对应场景真实出现 / 上生产前专项 |
+| 告警责任链 ThresholdNode 同 metric 多条规则命中第一条即中断，且 rulesFor 的 selectList 无 ORDER BY（顺序取决于 PG 物理行序）；旧 AlertEvaluator 是逐条全触发，语义不一致 | V14 种子的全局 temperature>45 规则会遮蔽设备/站点级精细规则（精细规则可能永远不触发）；dev 现阶段规则少无现实伤害，TelemetryAlertFlowIT 已用独占指标隔离（53212c0） | 上线前必须定产品语义：逐规则全触发+各自去重，或确定性排序（specificity > severity > id） |
 | 物模型编辑器复审 P2-3/P3 汇总：JSON 视图编辑不更新"草稿有未发布修改"标记（输入只改编辑器内部 jsonText，dirty 判定经防抖 emit 或 ref 读内部状态可修）；解析失败行号依赖 V8 position 消息（新 V8 显示"第 ? 行"）；载入历史版本 raw JSON 时 dirty 字符串比较可能误标；force 复选框不随弹窗重开重置；只读快照切模式仍会 flush emit（不落库无害） | 物模型前端异构复审（group/review）评定不阻断发布；P1-1/P2-2/P2-4/P2-5 已在 063c43d 修复 | 编辑器下次迭代 / 用户反馈误导时优先修 P2-3 |
 
 ## 延期（YAGNI 显式推迟，非遗忘）

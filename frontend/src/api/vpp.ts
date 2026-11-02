@@ -8,6 +8,10 @@ export interface VppSigning {
   id: number
   siteId: number
   adjustableKw: number
+  /** 容量补偿单价 元/kW·月；空=历史签约无单价，结算走兜底价 */
+  capacityPricePerKw?: number | null
+  /** 电量补偿单价 元/kWh；空=走兜底价 */
+  energyPricePerKwh?: number | null
   startDate: string
   endDate: string
   status: string
@@ -29,6 +33,12 @@ export interface VppSettlement {
   capacityCompensation: number
   energyCompensation: number
   total: number
+  /** 本次结算所用容量单价 元/kW·月（后端回显，不入库） */
+  capacityPriceUsed?: number | null
+  /** 本次结算所用电量单价 元/kWh */
+  energyPriceUsed?: number | null
+  /** 单价来源：signing=签约价 / fallback=历史默认价 */
+  priceSource?: 'signing' | 'fallback' | null
 }
 
 export function listSignings(siteId?: number) {

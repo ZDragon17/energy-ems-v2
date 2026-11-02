@@ -49,6 +49,19 @@
         <el-table-column label="合计(元)" width="110">
           <template #default="{ row }">{{ fmtMoney(row.total) }}</template>
         </el-table-column>
+        <el-table-column label="容量单价(元/kW·月)" width="150">
+          <template #default="{ row }">{{ fmtNum(row.capacityPriceUsed) }}</template>
+        </el-table-column>
+        <el-table-column label="电量单价(元/kWh)" width="140">
+          <template #default="{ row }">{{ fmtNum(row.energyPriceUsed, 4) }}</template>
+        </el-table-column>
+        <el-table-column label="单价来源" width="100">
+          <template #default="{ row }">
+            <el-tag v-if="row.priceSource === 'fallback'" type="warning">默认价</el-tag>
+            <el-tag v-else-if="row.priceSource === 'signing'" type="success">签约价</el-tag>
+            <span v-else>--</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="period" label="结算月份" width="100" />
       </ProTable>
     </div>
@@ -84,7 +97,7 @@ import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatCard from '@/components/StatCard.vue'
-import { fmtMoney } from '@/utils/format'
+import { fmtMoney, fmtNum } from '@/utils/format'
 import {
   listSettlements,
   listSignings,
