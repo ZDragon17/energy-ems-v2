@@ -125,10 +125,17 @@ public class BillingController {
         java.math.BigDecimal demand = java.math.BigDecimal.ZERO;
         java.time.YearMonth feeMonth = java.time.YearMonth.now();
         if (!months.isEmpty()) {
-            BillMonthly latest = months.get(0);
-            feeMonth = java.time.YearMonth.parse(latest.getBillMonth());
-            energy = latest.getEnergyFee() == null ? energy : latest.getEnergyFee();
-            demand = latest.getDemandFee() == null ? demand : latest.getDemandFee();
+            // list 按账期倒序，同一账期每个站点一行：取最新账期，并对该账期全部可见站点求和。
+            // 不能只取 months.get(0)：那只是某一个站点的账单，会与按站点汇总的服务费口径不一致
+            String latestMonth = months.get(0).getBillMonth();
+            feeMonth = java.time.YearMonth.parse(latestMonth);
+            for (BillMonthly m : months) {
+                if (!latestMonth.equals(m.getBillMonth())) {
+                    continue;
+                }
+                energy = energy.add(m.getEnergyFee() == null ? java.math.BigDecimal.ZERO : m.getEnergyFee());
+                demand = demand.add(m.getDemandFee() == null ? java.math.BigDecimal.ZERO : m.getDemandFee());
+            }
         }
         // 服务费收入：与电度/需量同月（最新月账单所在月）的日收益 service_fee 求和
         java.math.BigDecimal serviceFee = revenueService.monthServiceFee(siteId, feeMonth);
