@@ -19,6 +19,9 @@ public class SaTokenConfigure implements WebMvcConfigurer {
             "/api/white-label/public",
             // 设备侧认证入口（M2.4）：无登录态，仅凭 API-Key，匿名到达业务层校验
             "/api/device-auth/verify",
+            // EMQX 认证/授权回调：broker 调用无登录态，判定逻辑凭设备 Key / 平台口令
+            "/api/device-auth/emqx/authn",
+            "/api/device-auth/emqx/authz",
             // 设备遥测 HTTP 直连（安全复审 P1-3）：设备凭 API-Key 认证，
             // 用户登录 token 不再是遥测写入口；匿名到达业务层，业务层强制验 Key
             "/api/devices/telemetry",

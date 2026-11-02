@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 设备 API-Key 管理接口（M2.4，平台侧；EMQX 认证回调走 /api/device-auth/emqx）。
+ * 设备 API-Key 管理接口（M2.4，平台侧；EMQX 认证/授权回调见 {@link EmqxHookController}）。
  */
 @RestController
 @RequestMapping("/api/device-auth")

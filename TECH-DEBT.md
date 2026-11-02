@@ -80,7 +80,7 @@
 |---|---|---|
 | manual_meter 全链路（BillingController /manual-meter + ManualMeterService/ManualMeter/Mapper） | Controller javadoc 曾声称"人工电量直接参与计费"，但计费引擎（TelemetryTariffComputeServiceImpl）只从 device_telemetry 的 importKwh 聚合电量，不读 manual_meter，javadoc 已改为如实描述"当前不参与计费"。接计费属金额口径变更（卡点 1），是否接线（人工抄表并入账单）还是整链路删除，须 Wave C 业务对账后决定，清理批次不擅自取舍 | Wave C 业务对账 |
 | mobile/ 目录（前端移动端 App 壳） | 部分 API 指向不存在的后端接口，属纯壳；但整 App 删除超出本次清理范围（涉及前端工程与产品决策），整目录登记待定 | 移动端专项评估 |
-| MQTT 设备鉴权依赖 broker ACL（应用层无法校验） | 后端是 EMQX 唯一订阅端，入站消息只带 topic+payload，拿不到发布设备的连接身份（username/clientId 在 broker 连接态）；未配 ACL 时越权设备可伪造他机 SN 遥测。已在 MqttConfig javadoc 如实注明，HTTP 链路（device_api_key）已校验不受影响 | 部署 EMQX 时配 HTTP 认证回调 /api/device-auth/verify + 每客户端仅可发 energy/{自己sn}/telemetry 的 ACL |
+| MQTT 设备鉴权依赖 broker ACL（应用层无法校验） | 后端是 EMQX 唯一订阅端，入站消息只带 topic+payload，拿不到发布设备的连接身份（username/clientId 在 broker 连接态）；未配 ACL 时越权设备可伪造他机 SN 遥测。已在 MqttConfig javadoc 如实注明，HTTP 链路（device_api_key）已校验不受影响 | 平台侧已还（2026-11-02）：`/api/device-auth/emqx/authn|authz` 回调实现 Key↔SN 绑定与按 SN 的发布/订阅授权。剩余：部署 EMQX 时加载 `deploy/emqx/emqx-auth.hocon`（或 Dashboard 手工配同参数），并为平台订阅连接设置 MQTT_USERNAME/MQTT_PASSWORD |
 | RLS 策略已摘除（V17） | V8 的 app.current_site_id 会话变量全库从未设置，策略从未过滤过任何行，属虚假安全感；多租户隔离实际由应用层 TenantContext 承担（fail-closed）。site_id 列/触发器/索引保留 | 若未来要数据库层隔离：先设计会话变量协议（TenantContext 是站点集合，单值变量对不上）再重建 |
 
 | 项 | 推迟理由 |
