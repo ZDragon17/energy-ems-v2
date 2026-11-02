@@ -45,7 +45,7 @@
 | 债 | 为什么现在欠 | 触发条件 |
 |---|---|---|
 | 模块循环依赖（device→billing→revenue→dashboard→device）已冻结非已解 | ArchUnit FreezingArchRule 冻结存量环（快照见 archunit-store），新增环直接挂测试；解环需抽公共接口/事件化，改动面跨 4 模块 | 下一期模块边界重构，逐边收敛后从冻结账本删除 |
-| `resolveSnapshot(siteId, onDate)` 补算历史日期时若 scheme 当日无生效记录，会快照"当前生效版本"（回溯口径偏差） | 精确历史时点查询需 scheme 全版本快照表，现库只有 effective_date 单维度 | 发现真实回溯补算错账案例时 |
+| ~~`resolveSnapshot` 补算历史日期口径偏差~~ **已还（2026-11-02 账单溯源）**：改为「账期日生效方案 → 该方案快照」，同时修复同根因的「旧方案已快照后新方案永不生效」；已快照方案禁止改价/删除（code=409），改价只能新建方案设生效日（TariffSnapshotResolutionIT） | — | — |
 | demand（两部制）模式日账单生成直接抛 BusinessException | 需量计费口径（合同最大需量 vs 实际最大需量、需量电价周期）未经业务确认 | 接入两部制计费站点前 |
 | 阶梯（stepped）日账单服务费/其他费用项恒为 0 | 组合计费规则未经业务确认 | 组合计费需求出现时 |
 | ThresholdNode 规则缓存 TTL 60s，规则变更后最长 1 分钟内用旧规则 | 规则变更频率极低，每次查库在告警高频路径上不值 | 规则变更需要即时生效时（改为写时失效） |

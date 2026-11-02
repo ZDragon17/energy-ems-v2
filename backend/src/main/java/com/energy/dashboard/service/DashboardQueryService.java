@@ -383,7 +383,8 @@ public class DashboardQueryService {
         String vis = visibleSitesClause();
         String sql = "SELECT COALESCE(SUM(peak_kwh), 0) AS peak, COALESCE(SUM(flat_kwh), 0) AS flat, "
                 + "COALESCE(SUM(valley_kwh), 0) AS valley FROM bill_daily "
-                + "WHERE bill_date = (SELECT MAX(bill_date) FROM bill_daily WHERE COALESCE(peak_kwh,0)+COALESCE(flat_kwh,0)+COALESCE(valley_kwh,0) > 0" + vis + ")" + vis;
+                + "WHERE status = 'active' AND bill_date = (SELECT MAX(bill_date) FROM bill_daily WHERE status = 'active' "
+                + "AND COALESCE(peak_kwh,0)+COALESCE(flat_kwh,0)+COALESCE(valley_kwh,0) > 0" + vis + ")" + vis;
         List<Object> params = new ArrayList<>();
         addVisibleSiteParams(params);
         addVisibleSiteParams(params);

@@ -57,6 +57,7 @@ public class BillMonthlyService {
 
         List<BillDaily> list = billDailyMapper.selectList(new LambdaQueryWrapper<BillDaily>()
                 .eq(BillDaily::getSiteId, siteId)
+                .eq(BillDaily::getStatus, BillDaily.STATUS_ACTIVE)
                 .ge(BillDaily::getBillDate, start)
                 .le(BillDaily::getBillDate, end));
 
@@ -136,6 +137,7 @@ public class BillMonthlyService {
             log.info("月账单汇总前自动补跑缺失日账单: siteId={} {} 补 {} 天", siteId, ym, backfilled);
             return billDailyMapper.selectList(new LambdaQueryWrapper<BillDaily>()
                     .eq(BillDaily::getSiteId, siteId)
+                    .eq(BillDaily::getStatus, BillDaily.STATUS_ACTIVE)
                     .ge(BillDaily::getBillDate, monthStart)
                     .le(BillDaily::getBillDate, ym.atEndOfMonth()));
         }

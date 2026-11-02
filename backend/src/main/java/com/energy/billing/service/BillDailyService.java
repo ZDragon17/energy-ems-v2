@@ -1,8 +1,10 @@
 package com.energy.billing.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.energy.billing.engine.TariffSnapshotService;
+import com.energy.billing.engine.TariffVersionSnapshot;
 import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillItem;
 import com.energy.billing.mapper.BillDailyMapper;
@@ -17,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Set;
 
 /**
@@ -41,23 +44,34 @@ public class BillDailyService {
      */
     @Transactional
     public BillDaily generate(Long siteId, LocalDate date) {
+        return generate(siteId, date, BillTrace.direct());
+    }
+
+    /**
+     * 生成日账单并记录溯源信息；已有有效账单时旧单置 superseded 保留，新单经 reversed_of 指向旧单。
+     *
+     * @param siteId 站点ID
+     * @param date   账单日期
+     * @param trace  溯源上下文（任务、轮次、触发人）
+     * @return 生成的日账单
+     */
+    @Transactional
+    public BillDaily generate(Long siteId, LocalDate date, BillTrace trace) {
         if (siteId == null || date == null) {
             throw new BusinessException("siteId 与 date 不能为空");
         }
         TenantContext.assertSiteVisible(siteId);
         // 快照接线：账单生成即锁定当日费率快照（幂等），后续费率变更不影响历史复算口径
-        tariffSnapshotService.resolveSnapshot(siteId, date);
-        // 幂等：已存在则先删后建
+        TariffVersionSnapshot snapshot = tariffSnapshotService.resolveSnapshot(siteId, date);
+        // 重算保留历史：旧有效单置 superseded（明细随旧单保留），唯一索引只约束 active 行
         BillDaily exist = billDailyMapper.selectOne(new LambdaQueryWrapper<BillDaily>()
                 .eq(BillDaily::getSiteId, siteId)
-                .eq(BillDaily::getBillDate, date));
+                .eq(BillDaily::getBillDate, date)
+                .eq(BillDaily::getStatus, BillDaily.STATUS_ACTIVE));
         if (exist != null) {
-            // 先删明细再删头：bill_item 无外键级联，只删头会残留孤儿明细，
-            // 补算/重跑多次后按明细统计会双算（复审 P1-3）
-            billItemMapper.delete(new LambdaQueryWrapper<BillItem>()
-                    .eq(BillItem::getBillType, "daily")
-                    .eq(BillItem::getBillId, exist.getId()));
-            billDailyMapper.deleteById(exist.getId());
+            billDailyMapper.update(null, new LambdaUpdateWrapper<BillDaily>()
+                    .eq(BillDaily::getId, exist.getId())
+                    .set(BillDaily::getStatus, BillDaily.STATUS_SUPERSEDED));
         }
 
         TouComputeResult r = tariffComputeService.compute(siteId, date);
@@ -80,6 +94,16 @@ public class BillDailyService {
         d.setEnergyFee(energyFee);
         d.setDemandFee(demandFee);
         d.setTotalFee(total);
+        d.setSnapshotId(snapshot == null ? null : snapshot.getId());
+        d.setJobId(trace.jobId());
+        d.setBillVersion(trace.billVersion());
+        d.setStatus(BillDaily.STATUS_ACTIVE);
+        d.setGeneratedBy(trace.operatorId());
+        d.setGeneratedAt(LocalDateTime.now());
+        if (exist != null) {
+            d.setReversedOf(exist.getId());
+            d.setReversalReason("重算 v" + trace.billVersion() + " 替代原单 " + exist.getId());
+        }
         billDailyMapper.insert(d);
 
         // 写明细
@@ -113,7 +137,8 @@ public class BillDailyService {
      */
     public Page<BillDaily> page(Long siteId, LocalDate start, LocalDate end, long page, long size) {
         TenantContext.assertSiteVisible(siteId);
-        LambdaQueryWrapper<BillDaily> q = new LambdaQueryWrapper<>();
+        LambdaQueryWrapper<BillDaily> q = new LambdaQueryWrapper<BillDaily>()
+                .eq(BillDaily::getStatus, BillDaily.STATUS_ACTIVE);
         if (siteId != null) {
             q.eq(BillDaily::getSiteId, siteId);
         } else {

@@ -18,4 +18,12 @@ public interface TariffSnapshotProvider {
      * @return 快照视图；无快照返回 null（调用方回退活表）
      */
     TariffSnapshotView findForDate(Long siteId, LocalDate onDate);
+
+    /**
+     * 方案是否已被快照（已参与计费）。已快照方案禁止改价/删除，否则复算历史会漂移。
+     *
+     * @param schemeId 方案ID
+     * @return 已快照返回 true
+     */
+    boolean isSnapshotted(Long schemeId);
 }

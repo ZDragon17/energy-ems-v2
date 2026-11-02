@@ -35,8 +35,8 @@ import java.util.List;
  * 后续费率变更不影响历史账单复算口径。
  *
  * <p>快照内容：TOU 时段表 + 阶梯表 + 需量参数完整序列化。
- * 查询语义：账期日 D 的账单用「effective_date &le; D 的最新快照」——
- * 与 TariffQueryService.findEffectiveScheme 同口径，但读的是不可变快照。
+ * 查询语义：账期日 D 先按活表定生效方案（站点方案优先，回落 site 0 默认），
+ * 再取该方案的不可变快照。
  * 计算链经 {@link TariffSnapshotProvider} 消费本服务（快照优先），
  * 无快照场景（实时）才回退活表。</p>
  */
@@ -64,13 +64,12 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
     }
 
     /**
-     * 账单生成时的快照入口：优先取账期日已有快照；没有则按「账期日生效方案」
-     * 现场补建。幂等：同方案只建一次。
+     * 账单生成时的快照入口：先按活表定「账期日生效方案」，再取该方案的快照，
+     * 没有则现场补建。幂等：同方案只建一次。
      *
-     * <p>已知口径边界（TECH-DEBT）：回溯生成快照时 effective_date 取方案自身值，
-     * 若补的是「早于首个快照」的历史账期，快照落库后对所有 &ge; effectiveDate
-     * 的账期可见——费率在快照之后又变过时，本快照不影响那些账期（它们有更晚
-     * 的快照），但更早账期将共享本快照。追溯历史请配合 billVersion 递增。</p>
+     * <p>为什么先定方案：若直接按 effective_date &le; 账期日找快照，旧方案快照
+     * 总能命中，之后新建的方案永远不会被快照、改价不生效。方案一旦有快照即禁止
+     * 改价/删除（TariffSchemeService），故「生效方案 → 其快照」是确定的。</p>
      *
      * @param siteId 站点
      * @param onDate 账期日
@@ -78,11 +77,34 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
      */
     @Transactional
     public TariffVersionSnapshot resolveSnapshot(Long siteId, LocalDate onDate) {
-        TariffVersionSnapshot hit = findSnapshotRecord(siteId, onDate);
-        if (hit != null) {
-            return hit;
+        TariffScheme scheme = findEffectiveIncludingDefault(siteId, onDate);
+        if (scheme == null) {
+            throw new BusinessException(404, "站点账期日无生效费率方案: site=" + siteId + " date=" + onDate);
         }
-        return snapshotScheme(siteId, findEffectiveIncludingDefault(siteId, onDate));
+        TariffVersionSnapshot exist = findSchemeSnapshot(siteId, scheme.getId());
+        return exist != null ? exist : snapshotScheme(siteId, scheme);
+    }
+
+    /**
+     * 方案是否已被任一站点快照（即已参与计费）。
+     *
+     * @param schemeId 方案ID
+     * @return 已快照返回 true
+     */
+    @Override
+    public boolean isSnapshotted(Long schemeId) {
+        return snapshotMapper.selectCount(new LambdaQueryWrapper<TariffVersionSnapshot>()
+                .eq(TariffVersionSnapshot::getSchemeId, schemeId)) > 0;
+    }
+
+    /** 站点下某方案的最新快照；无则 null */
+    private TariffVersionSnapshot findSchemeSnapshot(Long siteId, Long schemeId) {
+        return snapshotMapper.selectOne(
+                new LambdaQueryWrapper<TariffVersionSnapshot>()
+                        .eq(TariffVersionSnapshot::getSiteId, siteId)
+                        .eq(TariffVersionSnapshot::getSchemeId, schemeId)
+                        .orderByDesc(TariffVersionSnapshot::getVersionNo)
+                        .last("LIMIT 1"));
     }
 
     /** 建方案快照（幂等：同方案已有快照直接返回） */
@@ -90,13 +112,7 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
         if (scheme == null) {
             throw new BusinessException(404, "站点无生效费率方案: " + siteId);
         }
-        // 同方案已有快照 → 幂等返回
-        TariffVersionSnapshot exist = snapshotMapper.selectOne(
-                new LambdaQueryWrapper<TariffVersionSnapshot>()
-                        .eq(TariffVersionSnapshot::getSiteId, siteId)
-                        .eq(TariffVersionSnapshot::getSchemeId, scheme.getId())
-                        .orderByDesc(TariffVersionSnapshot::getVersionNo)
-                        .last("LIMIT 1"));
+        TariffVersionSnapshot exist = findSchemeSnapshot(siteId, scheme.getId());
         if (exist != null) {
             return exist;
         }
@@ -118,32 +134,16 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
     }
 
     /**
-     * 账期日适用的快照（快照版 findEffectiveScheme）：effective_date &le; onDate
-     * 取最近生效，同日多版本再按 versionNo 取最新——排序口径与
-     * findEffectiveIncludingDefault 严格对齐（仅按 versionNo 会把
-     * 「更晚创建但更早生效」的回溯快照错配给晚账期）。
-     *
-     * @param siteId 站点
-     * @param onDate 账期日
-     * @return 快照记录；无则 null
-     */
-    private TariffVersionSnapshot findSnapshotRecord(Long siteId, LocalDate onDate) {
-        return snapshotMapper.selectOne(
-                new LambdaQueryWrapper<TariffVersionSnapshot>()
-                        .eq(TariffVersionSnapshot::getSiteId, siteId)
-                        .le(TariffVersionSnapshot::getEffectiveDate, onDate)
-                        .orderByDesc(TariffVersionSnapshot::getEffectiveDate)
-                        .orderByDesc(TariffVersionSnapshot::getVersionNo)
-                        .last("LIMIT 1"));
-    }
-
-    /**
-     * 计算链消费入口（TariffSnapshotProvider）：账期日快照反序列化为费率视图；
-     * 无快照返回 null，调用方回退活表。
+     * 计算链消费入口（TariffSnapshotProvider）：与 resolveSnapshot 同口径（生效方案 → 其快照），
+     * 只读不建快照；无快照返回 null，调用方回退活表（未快照方案的活表即其当前内容）。
      */
     @Override
     public TariffSnapshotView findForDate(Long siteId, LocalDate onDate) {
-        TariffVersionSnapshot snap = findSnapshotRecord(siteId, onDate);
+        TariffScheme scheme = findEffectiveIncludingDefault(siteId, onDate);
+        if (scheme == null) {
+            return null;
+        }
+        TariffVersionSnapshot snap = findSchemeSnapshot(siteId, scheme.getId());
         return snap == null ? null : parseSnapshot(snap.getSnapshotJson());
     }
 

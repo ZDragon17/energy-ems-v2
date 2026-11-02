@@ -55,6 +55,9 @@ class BillDailyServiceTest {
         LocalDate date = LocalDate.of(2026, 10, 29);
         // 已存在账单查询：返回 null（首日生成）
         when(billDailyMapper.selectOne(any())).thenReturn(null);
+        com.energy.billing.engine.TariffVersionSnapshot snap = new com.energy.billing.engine.TariffVersionSnapshot();
+        snap.setId(77L);
+        when(tariffSnapshotService.resolveSnapshot(any(), any())).thenReturn(snap);
         // 分时计算结果：peak=10 flat=20 valley=30 energyFee=55.5 maxDemandKw 任意
         when(tariffComputeService.compute(any(), any()))
                 .thenReturn(new TouComputeResult(10.0, 20.0, 30.0, new BigDecimal("55.5"), 80.0, TouComputeResult.DEFAULT_DEMAND_PRICE));
@@ -72,5 +75,7 @@ class BillDailyServiceTest {
         assertEquals(0, new BigDecimal("55.50").compareTo(saved.getEnergyFee()));
         assertEquals(0, new BigDecimal("3040.00").compareTo(saved.getDemandFee()));
         assertEquals(0, new BigDecimal("60.00").compareTo(saved.getKwh()));
+        assertEquals(77L, saved.getSnapshotId(), "账单应记录所用快照");
+        assertEquals(BillDaily.STATUS_ACTIVE, saved.getStatus());
     }
 }

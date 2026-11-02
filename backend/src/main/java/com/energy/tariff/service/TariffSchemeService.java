@@ -35,6 +35,19 @@ public class TariffSchemeService {
     private final TariffStepMapper stepMapper;
     private final TariffDemandMapper demandMapper;
     private final TariffQueryService tariffQueryService;
+    private final org.springframework.beans.factory.ObjectProvider<TariffSnapshotProvider> snapshotProvider;
+
+    /**
+     * 已参与计费（有快照）的方案拒绝计费口径变更：改价只能新建方案并设生效日，
+     * 否则复算历史账期会被新价格回溯。
+     */
+    private void assertPricingEditable(Long schemeId) {
+        boolean snapshotted = snapshotProvider.stream().findFirst()
+                .map(p -> p.isSnapshotted(schemeId)).orElse(false);
+        if (snapshotted) {
+            throw new BusinessException(409, "方案已参与计费，不可修改计费内容，请新建方案并设置生效日: " + schemeId);
+        }
+    }
 
     /**
      * 按站点列出方案。
@@ -85,6 +98,13 @@ public class TariffSchemeService {
      */
     public TariffScheme update(Long id, TariffSchemeRequest req) {
         TariffScheme entity = getById(id);
+        // 只改名称放行；站点/模式/生效日属计费口径
+        boolean pricingChanged = !java.util.Objects.equals(req.getSiteId(), entity.getSiteId())
+                || !java.util.Objects.equals(req.getMode(), entity.getMode())
+                || !java.util.Objects.equals(req.getEffectiveDate(), entity.getEffectiveDate());
+        if (pricingChanged) {
+            assertPricingEditable(id);
+        }
         BeanUtils.copyProperties(req, entity);
         entity.setId(id);
         schemeMapper.updateById(entity);
@@ -99,6 +119,7 @@ public class TariffSchemeService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
         getById(id);
+        assertPricingEditable(id);
         periodMapper.delete(new LambdaQueryWrapper<TariffTouPeriod>()
                 .eq(TariffTouPeriod::getSchemeId, id));
         schemeMapper.deleteById(id);
@@ -124,6 +145,7 @@ public class TariffSchemeService {
      */
     public TariffTouPeriod addPeriod(Long schemeId, TouPeriodRequest req) {
         getById(schemeId);
+        assertPricingEditable(schemeId);
         TariffTouPeriod p = new TariffTouPeriod();
         p.setSchemeId(schemeId);
         p.setPeriodType(req.getPeriodType());
@@ -141,6 +163,7 @@ public class TariffSchemeService {
      * @param periodId 时段ID
      */
     public void deletePeriod(Long schemeId, Long periodId) {
+        assertPricingEditable(schemeId);
         periodMapper.delete(new LambdaQueryWrapper<TariffTouPeriod>()
                 .eq(TariffTouPeriod::getSchemeId, schemeId)
                 .eq(TariffTouPeriod::getId, periodId));
@@ -170,6 +193,7 @@ public class TariffSchemeService {
      */
     public TariffStep addStep(Long schemeId, TariffStepRequest req) {
         getById(schemeId);
+        assertPricingEditable(schemeId);
         TariffStep s = new TariffStep();
         BeanUtils.copyProperties(req, s);
         validateStep(s);
@@ -188,6 +212,7 @@ public class TariffSchemeService {
      */
     public TariffStep updateStep(Long schemeId, Long stepId, TariffStepRequest req) {
         mustStep(schemeId, stepId);
+        assertPricingEditable(schemeId);
         TariffStep s = new TariffStep();
         BeanUtils.copyProperties(req, s);
         validateStep(s);
@@ -205,6 +230,7 @@ public class TariffSchemeService {
      */
     public void deleteStep(Long schemeId, Long stepId) {
         mustStep(schemeId, stepId);
+        assertPricingEditable(schemeId);
         stepMapper.deleteById(stepId);
     }
 
@@ -231,6 +257,7 @@ public class TariffSchemeService {
      */
     public TariffDemand addDemand(Long schemeId, TariffDemandRequest req) {
         getById(schemeId);
+        assertPricingEditable(schemeId);
         validateDemand(req);
         TariffDemand d = new TariffDemand();
         d.setSchemeId(schemeId);
@@ -250,6 +277,7 @@ public class TariffSchemeService {
      */
     public TariffDemand updateDemand(Long schemeId, Long demandId, TariffDemandRequest req) {
         mustDemand(schemeId, demandId);
+        assertPricingEditable(schemeId);
         validateDemand(req);
         TariffDemand d = new TariffDemand();
         d.setId(demandId);
@@ -268,6 +296,7 @@ public class TariffSchemeService {
      */
     public void deleteDemand(Long schemeId, Long demandId) {
         mustDemand(schemeId, demandId);
+        assertPricingEditable(schemeId);
         demandMapper.deleteById(demandId);
     }
 

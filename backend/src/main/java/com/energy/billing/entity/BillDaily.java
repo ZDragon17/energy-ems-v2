@@ -7,6 +7,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 日账单实体（bill_daily）。
@@ -54,5 +55,29 @@ public class BillDaily {
 
     /** 冲正原因 */
     private String reversalReason;
+
+    /** 计费所用费率快照ID（V19 前生成的存量行为 null） */
+    private Long snapshotId;
+
+    /** 生成本单的计费任务幂等键（非任务触发为 null） */
+    private String jobId;
+
+    /** 补算轮次 */
+    private Integer billVersion;
+
+    /** active=当前有效；superseded=已被重算替代（保留供审计） */
+    private String status;
+
+    /** 触发人用户ID（定时任务为 null） */
+    private Long generatedBy;
+
+    /** 生成时间 */
+    private LocalDateTime generatedAt;
+
+    /** 当前有效账单状态值 */
+    public static final String STATUS_ACTIVE = "active";
+
+    /** 已被重算替代状态值 */
+    public static final String STATUS_SUPERSEDED = "superseded";
 }
 

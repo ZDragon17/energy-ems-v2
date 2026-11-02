@@ -135,9 +135,10 @@
 - [x] 不引入 Quartz/Redisson：单体部署下 DB 唯一约束已满足「补算零重复」红线（YAGNI，PLAN 风险表目标是零重复而非指定工具）
 - [x] 补算触发：API 手动（runDailyBill/runDailyRevenue 封装）；定时沿用 BillScheduleService（后续切框架见遗留）
 
-### M3.2 版本化费率与多账期 ⚠️（快照未绑定账单）
+### M3.2 版本化费率与多账期 ⚠️（日账单已可溯源，月账单未做）
 - [x] `TariffSnapshotService`：站点专属方案优先、siteId=0 默认兜底（与 TariffQueryService 同口径）；TOU/阶梯/需量全量序列化快照；同方案幂等不重复建版
-- [ ] 账单绑定快照：`BillDailyService.generate` 调用 `resolveSnapshot` 但丢弃返回值，`bill_daily` 不记录快照版本/job_id/操作人，「先删后建」会覆盖原账单——「任意账单可溯源」未达成（涉及金额口径，改动走卡点 1）
+- [x] 日账单绑定快照（V19，2026-11-02）：`bill_daily` 记录 snapshot_id/job_id/bill_version/generated_by/generated_at；重算旧单置 superseded 保留、新单 reversed_of 指向旧单；读侧只取 active（方案 docs/plan-bill-traceability.md）
+- [ ] 月账单溯源：`bill_monthly` 仍先删后建、无溯源列（下一步）
 - [x] `tariff_version_snapshot` 表（V7）：version_no 站点内单调递增，findForDate 按账期日取历史口径快照
 - [x] `BillingPeriodService`：natural/billing/settlement_month 三型并行；状态机 draft→reviewing→confirmed→locked→reversed（非法流转拒绝）；locked 账期内补算被 BillingJobService 拒绝
 - [x] bill_daily/revenue_daily 增补 reversed_of/reversal_reason 冲正标记列（V7）

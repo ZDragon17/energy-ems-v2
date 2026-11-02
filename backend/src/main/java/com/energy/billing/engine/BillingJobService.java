@@ -60,8 +60,11 @@ public class BillingJobService {
         if (periodService.isLocked(siteId, date)) {
             throw new BusinessException("账期已锁定, 禁止补算: site=" + siteId + " date=" + date);
         }
+        String jobId = "daily_bill:" + siteId + ":" + date + ":" + billVersion;
+        var trace = new com.energy.billing.service.BillTrace(jobId, billVersion,
+                com.energy.common.context.TenantContext.getUserId());
         return executeIdempotent("daily_bill", siteId, date.toString(), billVersion, () -> {
-            var bill = billDailyService.generate(siteId, date);
+            var bill = billDailyService.generate(siteId, date, trace);
             return "total=" + bill.getTotalFee();
         });
     }
@@ -178,6 +181,8 @@ public class BillingJobService {
             job.setPeriod(period);
             job.setBillVersion(billVersion);
             job.setTenantId(currentTenantId());
+            // 触发人留痕：定时任务无登录上下文为 null
+            job.setOperatorId(com.energy.common.context.TenantContext.getUserId());
             job.setRetryCount(existing == null ? 0
                     : (existing.getRetryCount() == null ? 0 : existing.getRetryCount() + 1));
             job.setLockVersion(existing == null || existing.getLockVersion() == null ? 0 : existing.getLockVersion());

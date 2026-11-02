@@ -67,7 +67,7 @@ class BillingScheduleIT extends AbstractIT {
             for (int i = 0; i < days; i++) {
                 jdbcTemplate.update(
                         "INSERT INTO bill_daily (site_id, bill_date) VALUES (?, ?) "
-                                + "ON CONFLICT (site_id, bill_date) DO NOTHING",
+                                + "ON CONFLICT (site_id, bill_date) WHERE status = 'active' DO NOTHING",
                         siteId, start.plusDays(i));
             }
         }
