@@ -7,8 +7,15 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AiErrorAlert: typeof import('./src/components/ai/AiErrorAlert.vue')['default']
+    AiSiteSelect: typeof import('./src/components/ai/AiSiteSelect.vue')['default']
+    BillAdminTab: typeof import('./src/components/report/BillAdminTab.vue')['default']
     BrandLogo: typeof import('./src/components/BrandLogo.vue')['default']
     ChartCard: typeof import('./src/components/ChartCard.vue')['default']
+    DailyRevenueTab: typeof import('./src/components/report/DailyRevenueTab.vue')['default']
+    DeviceKeysCard: typeof import('./src/components/device/DeviceKeysCard.vue')['default']
+    DeviceLifecycleCard: typeof import('./src/components/device/DeviceLifecycleCard.vue')['default']
+    DispatchRecommendCard: typeof import('./src/components/ai/DispatchRecommendCard.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
     ElAside: typeof import('element-plus/es')['ElAside']
     ElAvatar: typeof import('element-plus/es')['ElAvatar']
@@ -60,8 +67,11 @@ declare module 'vue' {
     ElTag: typeof import('element-plus/es')['ElTag']
     ElTimePicker: typeof import('element-plus/es')['ElTimePicker']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
+    ElTree: typeof import('element-plus/es')['ElTree']
+    InvestmentPayback: typeof import('./src/components/report/InvestmentPayback.vue')['default']
     PageContainer: typeof import('./src/components/PageContainer.vue')['default']
     ProTable: typeof import('./src/components/ProTable.vue')['default']
+    PvForecastCard: typeof import('./src/components/ai/PvForecastCard.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     StatCard: typeof import('./src/components/StatCard.vue')['default']

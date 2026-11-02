@@ -20,6 +20,12 @@
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="username" label="账号" width="150" />
       <el-table-column prop="nickname" label="昵称" width="150" />
+      <el-table-column prop="phone" label="手机号" width="140">
+        <template #default="{ row }">{{ row.phone || '--' }}</template>
+      </el-table-column>
+      <el-table-column prop="email" label="邮箱" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.email || '--' }}</template>
+      </el-table-column>
       <el-table-column label="角色" min-width="140">
         <template #default="{ row }">
           <el-tag :type="isAdminRow(row) ? 'danger' : 'info'" disable-transitions>
@@ -31,6 +37,9 @@
         <template #default="{ row }">
           <StatusTag :value="row.status" />
         </template>
+      </el-table-column>
+      <el-table-column prop="createTime" label="创建时间" width="170">
+        <template #default="{ row }">{{ fmtTime(row.createTime, true) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="150" fixed="right">
         <template #default="{ row }">
@@ -72,15 +81,20 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import { fmtTime } from '@/utils/format'
 import request from '@/api/request'
 
 interface UserRow {
   id: number
   username: string
   nickname?: string
+  /** 后端 UserVO：手机号已脱敏（138****1234） */
+  phone?: string
+  email?: string
   /** 后端 UserVO 只带 roleIds，角色名经字典映射 */
   roleIds?: number[]
   status?: number
+  createTime?: string
   password?: string
 }
 

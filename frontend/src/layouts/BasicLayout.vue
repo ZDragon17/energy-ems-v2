@@ -167,6 +167,7 @@ const menuItems = computed<MenuItem[]>(() => {
         { path: 'admin/products', title: '产品物模型' },
         { path: 'wizard/device', title: '设备接入向导' },
         { path: 'admin/users', title: '用户管理' },
+        { path: 'system/roles', title: '角色管理' },
         { path: 'system/user-sites', title: '用户站点绑定' },
         { path: 'system/alert-rules', title: '告警规则' },
         { path: 'system/tariff-schemes', title: '电价方案' },

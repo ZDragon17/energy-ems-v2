@@ -41,6 +41,8 @@
       <el-descriptions-item label="下发状态">{{ statusText }}</el-descriptions-item>
       <el-descriptions-item label="当前版本">{{ strategyMeta ? `v${strategyMeta.versionNo ?? '-'}` : '--' }}</el-descriptions-item>
       <el-descriptions-item label="生效时间">{{ fmtTime(strategyMeta?.updateTime, true) }}</el-descriptions-item>
+      <el-descriptions-item label="策略状态">{{ strategyMeta?.status || '--' }}</el-descriptions-item>
+      <el-descriptions-item label="灰度比例">{{ strategyMeta?.canaryPct == null ? '--' : `${strategyMeta.canaryPct}%` }}</el-descriptions-item>
     </el-descriptions>
   </div>
 </template>
@@ -77,6 +79,10 @@ const statusText = ref('未下发')
 interface StrategyMeta {
   modeName?: string
   versionNo?: number
+  /** active / history 等（dispatch_strategy.status） */
+  status?: string
+  /** 灰度比例 0-100（dispatch_strategy.canary_pct） */
+  canaryPct?: number
   updateTime?: string
 }
 interface StrategyCurrent extends StrategyMeta {
@@ -112,6 +118,8 @@ async function loadCurrentStrategy() {
       strategyMeta.value = {
         modeName: data.modeName,
         versionNo: data.versionNo,
+        status: data.status,
+        canaryPct: data.canaryPct,
         updateTime: data.updateTime
       }
       statusText.value = '已生效'

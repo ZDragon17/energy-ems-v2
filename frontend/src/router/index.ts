@@ -100,6 +100,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '白标设置', icon: 'Brush', roles: ['admin'] }
       },
       {
+        path: 'system/roles',
+        name: 'SystemRoles',
+        component: () => import('@/views/admin/Roles.vue'),
+        meta: { title: '角色管理', icon: 'Key', roles: ['admin'], keepAlive: true }
+      },
+      {
         path: 'system/user-sites',
         name: 'SystemUserSites',
         component: () => import('@/views/admin/UserSites.vue'),

@@ -49,6 +49,24 @@
           />
         </template>
       </el-table-column>
+      <el-table-column label="静默" width="110">
+        <template #default="{ row }">
+          <!-- Redis TTL 静默：后端 AlertSilenceService，到期自动恢复 -->
+          <el-tag v-if="silencedIds.has(row.id)" type="warning" size="small" disable-transitions>
+            静默中
+          </el-tag>
+          <el-dropdown v-else @command="(min: number) => onSilence(row, min)">
+            <el-button size="small" link type="primary">静默</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="o in SILENCE_OPTIONS" :key="o.value" :command="o.value">
+                  {{ o.label }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </template>
+      </el-table-column>
       <el-table-column label="操作" width="130" fixed="right">
         <template #default="{ row }">
           <el-button size="small" @click="openDialog(row)">编辑</el-button>
@@ -121,6 +139,7 @@ import {
   deleteAlertRule,
   type AlertRule
 } from '@/api/alertRule'
+import { SILENCE_OPTIONS, silenceRule, listActiveSilence } from '@/api/alertSilence'
 import { listSites, type Site } from '@/api/site'
 
 // 后端 AlertEvaluator 仅支持 gt / lt / eq 三种比较符
@@ -138,7 +157,26 @@ onMounted(() => {
       sites.value = (res.records ?? res.list ?? []) as Site[]
     })
     .catch(() => { /* 站点名降级显示 #id */ })
+  refreshSilenced()
 })
+
+// ---- 告警静默（后端 /alert/silence，Redis TTL 到期自动解除）----
+const silencedIds = ref(new Set<number>())
+
+async function refreshSilenced() {
+  try {
+    const ids = (await listActiveSilence()) || []
+    silencedIds.value = new Set(ids)
+  } catch {
+    /* 静默状态拉取失败不阻断规则列表：仅“静默中”标记缺失 */
+  }
+}
+
+async function onSilence(row: AlertRule, minutes: number) {
+  await silenceRule(row.id, minutes)
+  ElMessage.success(`规则已静默 ${minutes} 分钟，期间不再产生新告警`)
+  await refreshSilenced()
+}
 
 function siteName(siteId?: number): string {
   if (siteId == null) return '全部'

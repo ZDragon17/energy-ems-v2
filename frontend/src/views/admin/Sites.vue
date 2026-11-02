@@ -19,6 +19,9 @@
 
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="站点名称" min-width="170" />
+      <el-table-column label="类型" width="110">
+        <template #default="{ row }">{{ TYPE_LABELS[row.type] ?? row.type ?? '--' }}</template>
+      </el-table-column>
       <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
       <el-table-column label="装机容量(kW)" width="130">
         <template #default="{ row }">{{ fmtNum(row.capacityKw) }}</template>
@@ -32,6 +35,19 @@
             <el-tag type="warning" size="small">未配齐</el-tag>
           </el-tooltip>
           <el-tag v-else type="success" size="small">已配置</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="充电定价" width="150">
+        <template #default="{ row }">
+          <!-- 定价随 effective_date 生效；改价不影响历史账单（按当日生效值回溯取数） -->
+          <span v-if="pricingMap[row.id]">
+            {{ pricingMap[row.id]!.energyPrice }}/{{ pricingMap[row.id]!.servicePrice }} 元
+            <div class="pricing-date">生效 {{ pricingMap[row.id]!.effectiveDate }}</div>
+          </span>
+          <el-tag v-else-if="pricingStatus[row.id] === 'load_failed'" type="danger" size="small" @click="refreshPricing(row.id)">
+            定价查询失败（点击重试）
+          </el-tag>
+          <el-tag v-else type="warning" size="small">未配置(按 0 计)</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="90">
@@ -116,17 +132,23 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtNum } from '@/utils/format'
 import { listSites, createSite, updateSite, deleteSite, type Site } from '@/api/site'
-import { getEvcsPricing, setEvcsPricing } from '@/api/evcs'
+import { getEvcsPricing, setEvcsPricing, type EvcsPricing } from '@/api/evcs'
 
-/** 后端 SiteSaveReq/SiteVO 均含 capacityKw（装机容量），api/site.ts 的 Site 暂缺此字段 */
-type SiteWithCapacity = Site & { capacityKw?: number }
+/** Site 已含 capacityKw/台账字段，别名保持原引用名不动 */
+type SiteWithCapacity = Site
+
+const TYPE_LABELS: Record<string, string> = {
+  factory: '工商业园区',
+  evcs: '光储充站',
+  home: '家庭储能'
+}
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
@@ -134,12 +156,43 @@ const dialogVisible = ref(false)
 const form = reactive<Partial<SiteWithCapacity>>({ name: '', address: '', capacityKw: 0, transformerKva: 0, status: 1 })
 
 async function loadSites(params: { page: number; size: number }) {
-  return listSites({
+  const res = (await listSites({
     pageNum: params.page,
     pageSize: params.size,
     name: keyword.value || undefined
-  }) as Promise<{ records?: unknown[]; list?: unknown[]; total?: number }>
+  })) as { records?: Site[]; list?: Site[]; total?: number }
+  const rows = res.records ?? res.list ?? []
+  // 逐站拉当前生效定价（未配置返回 null，按 0 计费），列表内联展示单价与生效日
+  const map: Record<number, EvcsPricing> = {}
+  const status: Record<number, 'unconfigured' | 'loaded' | 'load_failed'> = {}
+  await Promise.all(
+    rows.map(async (s) => {
+      try {
+        const p = await getEvcsPricing(s.id)
+        if (p) {
+          map[s.id] = p
+          status[s.id] = 'loaded'
+        } else {
+          status[s.id] = 'unconfigured'
+        }
+      } catch {
+        status[s.id] = 'load_failed'
+      }
+    })
+  )
+  pricingMap.value = map
+  pricingStatus.value = status
+  return { records: rows, total: res.total }
 }
+
+/** 站点ID → 当前生效充电定价（定价列内联展示） */
+const pricingMap = ref<Record<number, EvcsPricing | undefined>>({})
+/** 站点定价查询状态：unconfigured / loaded / load_failed */
+const pricingStatus = ref<Record<number, 'unconfigured' | 'loaded' | 'load_failed'>>({})
+
+onMounted(() => {
+  /* ProTable 首屏自行触发 loadSites；此处无需额外动作 */
+})
 
 function refresh() {
   tableRef.value?.refresh()
@@ -176,6 +229,22 @@ async function onSave() {
   tableRef.value?.reload()
 }
 
+/** 单站定价查询重试（列表行点击触发） */
+async function refreshPricing(siteId: number) {
+  try {
+    const p = await getEvcsPricing(siteId)
+    if (p) {
+      pricingMap.value = { ...pricingMap.value, [siteId]: p }
+      pricingStatus.value = { ...pricingStatus.value, [siteId]: 'loaded' }
+    } else {
+      pricingMap.value = { ...pricingMap.value, [siteId]: undefined }
+      pricingStatus.value = { ...pricingStatus.value, [siteId]: 'unconfigured' }
+    }
+  } catch {
+    pricingStatus.value = { ...pricingStatus.value, [siteId]: 'load_failed' }
+  }
+}
+
 const pricingVisible = ref(false)
 const pricingLoading = ref(false)
 const pricingSaving = ref(false)
@@ -201,6 +270,8 @@ async function openPricing(row: Site) {
       pricingForm.energyPrice = cur.energyPrice
       pricingForm.servicePrice = cur.servicePrice
     }
+  } catch {
+    // 留空 + 不置 pricingConfigured，保存时会提示填写
   } finally {
     pricingLoading.value = false
   }
@@ -220,6 +291,8 @@ async function onSavePricing() {
     })
     ElMessage.success('充电定价已保存')
     pricingVisible.value = false
+    // 刷新列表内联的定价列（生效日期随新行变化）
+    tableRef.value?.reload()
   } finally {
     pricingSaving.value = false
   }
@@ -240,5 +313,9 @@ async function onDelete(row: Site) {
   font-size: 12px;
   line-height: 1.4;
   color: var(--el-text-color-secondary);
+}
+.pricing-date {
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 </style>

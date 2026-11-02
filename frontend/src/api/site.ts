@@ -3,7 +3,10 @@ import request from './request'
 export interface WhiteLabel {
   systemName: string
   logoUrl?: string
-  copyright?: string
+  /** 登录页背景图地址（后端 WhiteLabelVO；空=使用默认渐变背景） */
+  loginBgUrl?: string
+  /** 浏览器标签页图标地址（后端 WhiteLabelVO；空=使用默认 favicon.svg） */
+  faviconUrl?: string
 }
 
 export interface Site {
@@ -12,6 +15,8 @@ export interface Site {
   /** 站点类型：factory / evcs / home */
   type?: string
   address?: string
+  /** 装机容量（kW，后端 SiteVO.capacityKw） */
+  capacityKw?: number
   /** 变压器容量（后端字段 transformerKva） */
   transformerKva?: number
   /** 初始投资额（元）：投资回收测算来源，空=未配置（后端 SiteSaveReq/SiteVO） */

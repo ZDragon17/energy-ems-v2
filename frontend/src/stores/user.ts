@@ -7,9 +7,12 @@ const USER_KEY = 'ems_user'
 
 interface UserInfo {
   username: string
+  /** admin / user（isAdmin 语义）；rawRoles 保留角色码原值供角色管理页分级 */
   role: string
   nickname?: string
   modules?: string[]
+  /** 登录响应 roles 原值（SUPER_ADMIN / admin / 自定义 code），刷新后经 /auth/me 回填 */
+  rawRoles?: string[]
 }
 function readUserInfo(): UserInfo {
   try {
@@ -26,6 +29,10 @@ export const useUserStore = defineStore('user', () => {
   const role = computed(() => userInfo.value.role || '')
   const isAdmin = computed(() => role.value === 'admin')
   const modules = computed(() => userInfo.value.modules || [])
+  /** 超管判定（角色管理写权限分级用）：localStorage 恢复时 rawRoles 可能缺失，退回 role 语义 */
+  const isSuperAdmin = computed(
+    () => (userInfo.value.rawRoles ?? []).includes('SUPER_ADMIN')
+  )
 
   async function login(username: string, password: string) {
     const res = await apiLogin({ username, password }) as any
@@ -38,7 +45,8 @@ export const useUserStore = defineStore('user', () => {
       username: user.username,
       role: userRole,
       nickname: user.nickname,
-      modules: res.modules || []
+      modules: res.modules || [],
+      rawRoles: roles
     }
     localStorage.setItem(TOKEN_KEY, res.token)
     localStorage.setItem(USER_KEY, JSON.stringify(userInfo.value))
@@ -56,5 +64,5 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem(USER_KEY)
   }
 
-  return { token, userInfo, role, isAdmin, modules, login, logout }
+  return { token, userInfo, role, isAdmin, isSuperAdmin, modules, login, logout }
 })

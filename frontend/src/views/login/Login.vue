@@ -1,5 +1,5 @@
 <template>
-  <div class="login-wrap">
+  <div class="login-wrap" :class="{ 'has-bg': !!appStore.loginBgUrl }" :style="bgStyle">
     <div class="login-panel">
       <!-- 左侧品牌区 -->
       <div class="brand-side">
@@ -38,12 +38,12 @@
         </el-form>
       </div>
     </div>
-    <footer class="login-footer">{{ appStore.copyright || appStore.systemName }}</footer>
+    <footer class="login-footer">{{ appStore.systemName }}</footer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { User, Lock } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules } from 'element-plus'
@@ -60,6 +60,17 @@ const route = useRoute()
 const userStore = useUserStore()
 const appStore = useAppStore()
 const theme = useTheme()
+
+// 白标配了登录背景图才覆盖默认渐变；叠一层暗色遮罩，避免浅色图片上页脚看不清
+const bgStyle = computed(() => {
+  const url = appStore.loginBgUrl
+  if (!url) return undefined
+  return {
+    backgroundImage: `linear-gradient(rgb(15 23 42 / 35%), rgb(15 23 42 / 35%)), url("${url.replace(/"/g, '%22')}")`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center'
+  }
+})
 
 onMounted(() => {
   appStore.loadWhiteLabel()
@@ -170,5 +181,9 @@ async function onSubmit() {
 .login-footer {
   color: var(--text-muted);
   font-size: 12px;
+}
+.has-bg .login-footer {
+  color: rgb(255 255 255 / 85%);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 50%);
 }
 </style>
