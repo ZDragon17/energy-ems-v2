@@ -3,6 +3,7 @@ package com.energy.common.config;
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
 import com.energy.common.context.TenantContextHolder;
+import com.energy.common.spi.TenantModuleProvider;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -32,8 +33,15 @@ public class SaTokenConfigure implements WebMvcConfigurer {
             "/favicon.ico"
     };
 
+    private final TenantModuleProvider tenantModuleProvider;
+
+    public SaTokenConfigure(TenantModuleProvider tenantModuleProvider) {
+        this.tenantModuleProvider = tenantModuleProvider;
+    }
+
     /**
-     * 注册拦截器：先登录校验（SaInterceptor），再恢复租户上下文（TenantContextInterceptor）。
+     * 注册拦截器：先登录校验（SaInterceptor），再恢复租户上下文（TenantContextInterceptor），
+     * 最后校验租户模块开通（TenantModuleInterceptor）。
      *
      * <p>安全要点：Sa-Token 1.39 的 {@code new SaInterceptor()} 默认 isAnnotation=true，
      * 只拦截带 @SaCheck* 注解的方法——无注解端点全部匿名放行（实测 /api/devices
@@ -49,6 +57,10 @@ public class SaTokenConfigure implements WebMvcConfigurer {
                 .excludePathPatterns(ANON);
         // 顺序在 SaInterceptor 之后：能进到这里的一定已登录，恢复上下文不会遇到未登录态
         registry.addInterceptor(new TenantContextInterceptor())
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(ANON);
+        // 依赖上一个拦截器恢复的 TenantContext，顺序不可调换
+        registry.addInterceptor(new TenantModuleInterceptor(tenantModuleProvider))
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(ANON);
     }

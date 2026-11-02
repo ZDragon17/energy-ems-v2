@@ -1,4 +1,4 @@
-package com.energy.common.config;
+package com.energy.system.config;
 
 import cn.dev33.satoken.stp.StpInterface;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;

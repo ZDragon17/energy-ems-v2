@@ -63,6 +63,7 @@
 | TelemetryBuffer.flush 与账单长任务共池（4 线程），极端重叠时 flush 被挤出靠 20k 队列吸收 | 每月 1 日 00:30/01:00 双账单任务 + 两个 5min fixedRate 恰好同时才占满 | 高频遥测场景给 flush 配独立单线程调度器 |
 | ArchUnit 切片只到一级包（模块内子包互环不监控）；账本锚定行号，环内文件重构需先预期 refreeze | 一级包已覆盖本期全部已知环；refreeze 有显式流程（-Darchunit.freeze.refreeze=true） | 模块内子包开始出现互环苗头时升级切片粒度 |
 | 多租户归属校验专项：TariffSchemeService 与 DeviceLifecycleService.scrap/DeviceCommandService 按裸 id 操作无租户校验；ThingModel tenantId 硬编码 1L；publish 不校验产品存在 | 单租户（白标）阶段无现实危害（安全复审 P2-2 评定）；上线多租户前必须收口 | 多租户/多应用实例上线前专项 |
+| 租户模块裁剪服务端校验为路径规则表（`common/config/ModuleAccessRules`），未命中规则的新接口默认公共放行；模块停用经 60s 进程内缓存生效（`energy.tenant-module.cache-ttl-seconds`） | 2026-11-02 起后端已拦截未开通模块的专属接口（返回业务码 403），共用接口按 anyOf 放行；规则须随新增接口对照前端调用方补齐 | 接口数量继续增长时改为 Controller 注解声明模块（编译期可见），并加「所有 /api 映射均已归类」的启动校验 |
 | /api/device-auth/verify 匿名无限流 | 密钥空间 62^32 暴力破解不可行，属防御纵深；登录口已有 LoginRateLimiter | verify 暴露公网且有监控告警需求时复用 LoginRateLimiter |
 | Spring Boot 3.3.5→3.5.14+ 整体升级 | 3.3 线 2025-06 EOL；Framework 6.1 半数 CVE 命中在 6.1 线无 OSS 补丁（a847eca 已用 property 覆盖压住 Tomcat/Jackson/PG 驱动，剩余命中在本项目场景不可触发） | 下次计划内大版本升级（升完核对 Jackson 托管 ≥2.21.8） |
 | POI 4.1.2（EasyExcel 传递）命中 CVE-2025-31672 | 仅服务端导出 xlsx（不解析不可信文件），解析型漏洞不可触发 | **加 Excel 导入功能前必须先升 POI ≥5.4 或换 EasyExcel 4.x/FastExcel** |
