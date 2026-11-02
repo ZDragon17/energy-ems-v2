@@ -17,7 +17,7 @@
 
 ## 可观测（M4.2）
 
-- 端点：`/actuator/health|metrics|prometheus`（`show-details: when-authorized`）——注意：pom 尚未引入 `micrometer-registry-prometheus`，`/actuator/prometheus` 目前不可用；业务侧自定义指标亦未实现（2026-11-02 核验）
+- 端点：`/actuator/health|metrics|prometheus`（`show-details: when-authorized`）——已引入 `micrometer-registry-prometheus`，dev 实测 `/actuator/prometheus` 返回 200（JVM/HTTP 等内置指标）；prod 仍只暴露 health；业务侧自定义指标尚未实现（2026-11-02 核验）
 - traceId：TraceIdFilter 每请求生成贯穿 MDC；定时任务（BillSchedule/OfflineScan）自造 traceId
 - 指标：JVM/HTTP/连接池 micrometer 自动；业务侧遥测缓冲水位、redisState 断路器状态自动暴露
 - 生产部署：Prometheus 抓 `/actuator/prometheus`，Grafana 大盘模板随环境配；Zipkin/Jaeger 接入只需补 Micrometer Tracing 依赖 + 端点配置（代码无需改动点）

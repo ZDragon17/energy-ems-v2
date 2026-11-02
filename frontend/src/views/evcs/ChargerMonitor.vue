@@ -31,8 +31,9 @@
 </template>
 
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { ref } from 'vue'
 import PageContainer from '@/components/PageContainer.vue'
+import { usePolling } from '@/composables/usePageData'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtNum } from '@/utils/format'
 import request from '@/api/request'
@@ -74,8 +75,8 @@ async function reload() {
 }
 
 void reload()
-const poll = setInterval(reload, 30_000)
-onUnmounted(() => clearInterval(poll))
+// BasicLayout 用 keep-alive 缓存页面，切走不触发 onUnmounted；usePolling 在 deactivated/页面隐藏时暂停
+usePolling(reload, 30_000)
 </script>
 
 <style scoped>

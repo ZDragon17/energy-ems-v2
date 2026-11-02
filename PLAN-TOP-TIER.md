@@ -13,7 +13,7 @@
 | M1 时序底座 | ⚠️ **部分**（da22154） | 已落地：V5 双路径（TS 分支/PG 物化视图）+ 小时聚合路由 + CI 约 15.5 万行 P95<50ms 断言。未达成：dev/CI 均为纯 PG（本机 PG 14 无 TimescaleDB 扩展），TS 分支（hypertable/压缩/连续聚合）从未被测试覆盖；千万行/压缩率 70% 无实测；`daily_telemetry_agg` 未被查询引用；无冷热分层、无 Redis 聚合缓存 |
 | M2 协议内核 | ⚠️ **部分**（c5b6585） | 已落地：Codec/Registry/入站路由（启动期注册，非运行时热插拔）、ModbusRtu（仅 0x03/0x06）、物模型版本化、设备生命周期、设备 API-Key（仅 HTTP 链路校验）。**已删除**：设备影子与 OTA（V16 删表，代码已移除）。未达成：EMQX 认证/授权回调已就绪（11-02），但 broker 尚未加载配置，在启用前 MQTT 链路仍可匿名伪造遥测 |
 | M3 计费引擎 | ⚠️ **部分**（见 M3 章节） | 已落地：幂等补算（含并发 IT）、费率快照建版、账期状态机。未达成：账单未绑定快照版本/job/操作人（不可溯源，重算覆盖原账单）、冲正仅有空列、发票税务无 SPI、无结算压测 |
-| M4 平台化 | ⚠️ **部分**（见 M4 章节） | 已落地：MDC traceId、actuator、redisState 单点熔断、策略版本/评估、前端构建优化与 i18n 基座。**已回退**：RLS（V17 摘除，从未生效）。未达成：prometheus registry 依赖缺失、无 OTel、灰度分流未接入运行时、前端 i18n 未迁移/单测为 0/无组件文档、无双活 |
+| M4 平台化 | ⚠️ **部分**（见 M4 章节） | 已落地：MDC traceId、actuator、redisState 单点熔断、策略版本/评估、前端构建优化与 i18n 基座。**已回退**：RLS（V17 摘除，从未生效）。未达成：无业务自定义指标、无 OTel、灰度分流未接入运行时、前端 i18n 未迁移/单测仅起步（vitest 27 用例）/无组件文档、无双活 |
 | 附加 P0 安全 | ✅ SaInterceptor 全量鉴权修复（de1ee85） | 旧漏洞：无注解端点匿名全放行 |
 
 **遗留生产部署项**（代码就绪、需真实环境）：TimescaleDB 生产实例、EMQX exhook 对接、Zipkin/Jaeger 生产实例、同城双活基础设施。明细见 `TECH-DEBT.md`。
@@ -170,7 +170,7 @@
 - [x] **mTLS**：生产基础设施项，随部署环境实施（EMQX 侧 M2.4 已预留证书双模式 API）
 
 ### M4.2 全链路可观测 ⚠️（仅进程内 MDC traceId）
-- [ ] actuator + Micrometer 接入：/actuator/health|metrics|prometheus 暴露（when-authorized 细节保护）——**部分**：pom 缺 `micrometer-registry-prometheus`，/actuator/prometheus 实际不可用；prod 只开 health
+- [x] actuator + Micrometer 接入：/actuator/health|metrics|prometheus 暴露（when-authorized 细节保护）——已补 `micrometer-registry-prometheus`，dev 实测 /actuator/prometheus 200；prod 只开 health
 - [x] traceId 贯穿 HTTP（TraceIdFilter + MDC）既有；定时任务自造 traceId（BillScheduleService）——仅进程内，无 OTel/Zipkin 跨进程传播
 - [ ] 业务指标：遥测上报/缓冲水位/Redis 状态写熔断器状态经 micrometer 自动暴露——**未实现**：主代码无自定义 MeterRegistry 业务指标
 - [ ] Logback JSON + Loki / Zipkin 生产实例：部署环境项（依赖运维提供，代码侧就绪）
@@ -188,7 +188,7 @@
 
 ### M4.5 前端平台化 ⚠️（基座 + 构建优化 + 物模型页；验收三项均未达成）
 - [x] i18n 基座：`locales/` 三文件（zh-CN 源语言/en），t() 三级回退（当前语言→中文→key），setLocale 持久化，ElConfigProvider 响应式联动（修正 app.use 启动时一次求值导致切换不生效的隐藏 bug）；vue-tsc 零错误，build 通过——仅基座：页面 `t()` 调用为 0，语言包 key 未被引用，约 1100 行中文硬编码，无语言切换入口，「多语言就绪」不成立
-- [ ] 单测覆盖 >80%：未接入 vitest，单测为 0；e2e 仅 4 个用例
+- [ ] 单测覆盖 >80%：已接入 vitest（`npm test`），覆盖 thingModel / request 拦截器 / i18n t()，3 文件 27 用例；整体覆盖率远未达 80%；e2e 仅 4 个用例
 - [ ] 组件库文档化：无 Storybook/Histoire，公共组件无文档
 - [x] 构建优化（754b8b6）：产物 gzip 758KB→584KB——Element Plus 去全量 JS（unplugin 按需）、echarts 按需注册、函数式 manualChunks 分包（业务迭代只更新 KB 级 chunk）；keep-alive 路由缓存 15 页（列表页切回零重复请求）
 - [x] 产品物模型管理页（admin/Products.vue）：产品列表 + 物模型编辑/校验/强制发布/版本历史 + 寄存器映射行编辑——M2.2 前端缺口闭合

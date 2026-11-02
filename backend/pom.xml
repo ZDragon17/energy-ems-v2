@@ -103,6 +103,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- /actuator/prometheus 依赖此 registry；版本由 Boot BOM 管理。prod 暴露面不变（只开 health） -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
 
         <!-- M4.3 熔断降级：Redis 等外部依赖故障不阻断遥测主链路 -->
         <dependency>
