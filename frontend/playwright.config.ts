@@ -1,4 +1,11 @@
 import { defineConfig, devices } from '@playwright/test'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+// 本地凭据统一放仓库根目录 .env（gitignore），自动加载以免手动 export E2E_ADMIN_PASSWORD；
+// loadEnvFile 不覆盖已存在的环境变量，CI 里显式注入的值仍然优先
+const rootEnv = fileURLToPath(new URL('../.env', import.meta.url))
+if (existsSync(rootEnv)) process.loadEnvFile(rootEnv)
 
 /**
  * Playwright E2E 配置。

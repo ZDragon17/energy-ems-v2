@@ -1,9 +1,12 @@
 server:
   port: 8081
 
-# 凭据不入库：本地启动前设置环境变量 DB_PASSWORD / REDIS_PASSWORD（模板见根目录 .env.example）。
-# 下方 change-me 仅为占位，未设置环境变量时连接会鉴权失败，这是预期行为。
+# 凭据不入库：放在根目录 .env（模板见 .env.example，已 gitignore），下方 config.import 自动加载；
+# 也可直接设置同名环境变量（优先级更高）。都没有时 change-me 占位会鉴权失败，这是预期行为。
 spring:
+  config:
+    # 从仓库根目录或 backend/ 目录启动都能找到 .env；文件不存在时忽略
+    import: "optional:file:./.env[.properties],optional:file:../.env[.properties]"
   datasource:
     driver-class-name: org.postgresql.Driver
     url: ${DB_URL:jdbc:postgresql://localhost:5432/energy_ems}

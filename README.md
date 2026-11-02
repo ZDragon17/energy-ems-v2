@@ -46,8 +46,9 @@ java -jar target/energy-admin.jar
 - `DB_URL` / `DB_USER` / `DB_PASSWORD`
 - `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`
 
-dev 配置不再内置真实口令：启动前先 `cp .env.example .env` 并填好 `DB_PASSWORD` / `REDIS_PASSWORD`，
-再用 shell 导出为环境变量（Spring 不会自动读取 `.env`）。
+dev 配置不再内置真实口令：启动前先 `cp .env.example .env` 并填好 `DB_PASSWORD` / `REDIS_PASSWORD`。
+dev profile 会自动读取根目录 `.env`（从根目录或 `backend/` 启动均可），Playwright e2e 也会自动读取其中的 `E2E_ADMIN_PASSWORD`；
+同名环境变量优先级更高。
 
 首次启动 Flyway 自动建表并写入：
 - 超管账号 `admin / admin123`（BCrypt，登录后请改）
