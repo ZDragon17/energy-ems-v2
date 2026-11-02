@@ -85,8 +85,12 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="开始" width="110" prop="startTime" />
-          <el-table-column label="结束" width="110" prop="endTime" />
+          <el-table-column label="开始" width="110">
+            <template #default="{ row }">{{ fmtClock(row.startTime) }}</template>
+          </el-table-column>
+          <el-table-column label="结束" width="110">
+            <template #default="{ row }">{{ fmtClock(row.endTime) }}</template>
+          </el-table-column>
           <el-table-column label="单价(元/kWh)" width="120">
             <template #default="{ row }">{{ row.price }}</template>
           </el-table-column>
@@ -208,6 +212,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
+import { fmtClock } from '@/utils/format'
 import {
   listSchemesBySite,
   getCurrentScheme,

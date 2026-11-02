@@ -12,7 +12,7 @@
     </ChartCard>
 
     <div style="margin-top: 16px">
-      <ProTable :loader="loadDetails" :immediate="false" ref="detailTable">
+      <ProTable :loader="loadDetails" ref="detailTable">
         <el-table-column prop="date" label="日期" width="140" />
         <el-table-column label="充电量(kWh)" width="130">
           <template #default="{ row }">{{ fmtNum(row.kwh) }}</template>
@@ -63,7 +63,8 @@ function reload() {
   detailTable.value?.refresh()
 }
 
-// mode 变化时明细跟随重拉（ProTable immediate=false，由这里驱动）
+// 首屏由 ProTable 自身 onMounted 加载（曾误设 immediate=false 且无人触发，首屏明细恒为空）；
+// mode 变化时明细跟随重拉由这里驱动
 watch(mode, reload)
 
 const trendEmpty = computed(() =>

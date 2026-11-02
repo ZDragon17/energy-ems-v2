@@ -24,6 +24,16 @@ export function fmtPct(v: number | null | undefined, digits = 1): string {
   return v.toFixed(digits) + '%'
 }
 
+/**
+ * 一天内的时刻（分时电价时段的起止）：'09:00:00' → '09:00'。
+ * 数据库 TIME 的 24:00 经 pgjdbc 读出为 '23:59:59.999999999'，直接展示是错的，这里还原为 '24:00'。
+ */
+export function fmtClock(t: string | null | undefined): string {
+  if (!t) return '--'
+  if (t >= '23:59:59') return '24:00'
+  return t.slice(0, 5)
+}
+
 /** 时间：'2026-10-29T22:22:16.567398' → 'MM-DD HH:mm'（当年省略年份） */
 export function fmtTime(iso: string | null | undefined, withYear = false): string {
   if (!iso) return '--'

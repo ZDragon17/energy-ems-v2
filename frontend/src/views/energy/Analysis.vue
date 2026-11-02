@@ -64,7 +64,7 @@ const barOption = computed(() =>
   barChartBase(
     (ranking.data.value ?? []).map((d) => d.name),
     (ranking.data.value ?? []).map((d) => d.value),
-    { name: '用电量', unit: ' kWh' }
+    { name: '用电量', unit: ' kWh', labelInterval: 0 }
   )
 )
 

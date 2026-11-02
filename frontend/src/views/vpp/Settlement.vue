@@ -37,9 +37,11 @@
         </template>
 
         <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column label="站点名称" min-width="180" show-overflow-tooltip>
+        <el-table-column label="站点名称" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">{{ signingLabel(row.signingId) }}</template>
         </el-table-column>
+        <!-- 结算月份是定位一笔结算的主键信息，放在站点之后，窄屏横向滚动时也不会被单价列挤出视野 -->
+        <el-table-column prop="period" label="结算月份" width="100" />
         <el-table-column label="容量补偿(元)" width="120">
           <template #default="{ row }">{{ fmtMoney(row.capacityCompensation) }}</template>
         </el-table-column>
@@ -62,7 +64,6 @@
             <span v-else>--</span>
           </template>
         </el-table-column>
-        <el-table-column prop="period" label="结算月份" width="100" />
       </ProTable>
     </div>
 

@@ -40,7 +40,7 @@
       <el-descriptions-item label="目标设备">{{ currentDeviceName }}</el-descriptions-item>
       <el-descriptions-item label="下发状态">{{ statusText }}</el-descriptions-item>
       <el-descriptions-item label="当前版本">{{ strategyMeta ? `v${strategyMeta.versionNo ?? '-'}` : '--' }}</el-descriptions-item>
-      <el-descriptions-item label="生效时间">{{ strategyMeta?.updateTime || '--' }}</el-descriptions-item>
+      <el-descriptions-item label="生效时间">{{ fmtTime(strategyMeta?.updateTime, true) }}</el-descriptions-item>
     </el-descriptions>
   </div>
 </template>
@@ -51,6 +51,7 @@ import { ElMessage } from 'element-plus'
 import { updateStrategy, listDevices, type StrategyMode } from '@/api/device'
 import { listProducts } from '@/api/product'
 import { useUserStore } from '@/stores/user'
+import { fmtTime } from '@/utils/format'
 
 /**
  * 策略下发面板：储能策略页与光储充-储能管理页共用。

@@ -73,7 +73,7 @@ export function pieChartBase(data: { name: string; value: number }[], unit = '')
 export function barChartBase(
   categories: string[],
   data: number[],
-  opts: { name?: string; colorIndex?: number; unit?: string } = {}
+  opts: { name?: string; colorIndex?: number; unit?: string; labelInterval?: number } = {}
 ): EChartsOption {
   const palette = chartPalette()
   return {
@@ -82,7 +82,9 @@ export function barChartBase(
     xAxis: {
       type: 'category',
       data: categories,
-      axisLabel: { color: chartAxisLabel(), width: 110, overflow: 'truncate' }
+      // labelInterval=0 强制显示全部类目标签：站点名较长时默认自适应间隔会把相邻标签当重叠而隐藏；
+      // 不传则保持 ECharts 自适应（24 小时轴等密集类目需要它）
+      axisLabel: { color: chartAxisLabel(), width: 110, overflow: 'truncate', interval: opts.labelInterval }
     },
     yAxis: {
       type: 'value',
