@@ -17,6 +17,12 @@ public class SigningRequest {
     /** 可调容量 kW */
     private BigDecimal adjustableKw;
 
+    /** 容量补偿单价 元/kW·月（可选；不传=沿用旧固定价口径） */
+    private BigDecimal capacityPricePerKw;
+
+    /** 电量补偿单价 元/kWh（可选；不传=沿用旧固定价口径） */
+    private BigDecimal energyPricePerKwh;
+
     /** 开始日期 */
     private LocalDate startDate;
 

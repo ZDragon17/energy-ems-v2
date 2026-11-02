@@ -75,6 +75,53 @@ class VppSettlementServiceTest {
     }
 
     @Test
+    @DisplayName("签约行级单价：容量 20 / 电量 0.8 → 500×20 + 220×0.8 = 10176")
+    void should_useSigningRowPrices_when_configured() {
+        VppSigning signing = new VppSigning();
+        signing.setId(4L);
+        signing.setAdjustableKw(new BigDecimal("500"));
+        signing.setCapacityPricePerKw(new BigDecimal("20"));
+        signing.setEnergyPricePerKwh(new BigDecimal("0.8"));
+        signing.setStatus("signed");
+        when(vppSigningMapper.selectById(4L)).thenReturn(signing);
+
+        VppDispatch d = new VppDispatch();
+        d.setDispatchDate(LocalDate.of(2026, 10, 10));
+        d.setReductionKw(new BigDecimal("100"));
+        d.setHours(new BigDecimal("2"));
+        when(vppDispatchMapper.selectList(any())).thenReturn(List.of(d));
+
+        VppSettlement s = vppSettlementService.settle(4L, "2026-10");
+
+        assertEquals(0, new BigDecimal("10000.00").compareTo(s.getCapacityCompensation()));
+        assertEquals(0, new BigDecimal("160.00").compareTo(s.getEnergyCompensation()));
+        assertEquals(0, new BigDecimal("10160.00").compareTo(s.getTotal()));
+        // 所用单价与来源回显（对账用，不入库）
+        assertEquals(0, new BigDecimal("20").compareTo(s.getCapacityPriceUsed()));
+        assertEquals(0, new BigDecimal("0.8").compareTo(s.getEnergyPriceUsed()));
+        assertEquals("signing", s.getPriceSource());
+    }
+
+    @Test
+    @DisplayName("历史签约无单价：回退旧固定价 15/0.5 并标注 fallback 来源")
+    void should_fallbackToLegacyPrices_when_signingPricesNull() {
+        VppSigning signing = new VppSigning();
+        signing.setId(5L);
+        signing.setAdjustableKw(new BigDecimal("500"));
+        signing.setStatus("signed");
+        when(vppSigningMapper.selectById(5L)).thenReturn(signing);
+        when(vppDispatchMapper.selectList(any())).thenReturn(List.of());
+
+        VppSettlement s = vppSettlementService.settle(5L, "2026-10");
+
+        assertEquals(0, new BigDecimal("7500.00").compareTo(s.getCapacityCompensation()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(s.getEnergyCompensation()));
+        assertEquals(0, new BigDecimal("15").compareTo(s.getCapacityPriceUsed()));
+        assertEquals(0, new BigDecimal("0.5").compareTo(s.getEnergyPriceUsed()));
+        assertEquals("fallback", s.getPriceSource());
+    }
+
+    @Test
     @DisplayName("已解约签约拒绝结算 / 非法期间格式拒绝结算")
     void should_reject_when_terminatedOrBadPeriod() {
         VppSigning terminated = new VppSigning();

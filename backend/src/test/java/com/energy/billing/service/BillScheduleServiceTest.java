@@ -136,4 +136,38 @@ class BillScheduleServiceTest {
         verifyNoInteractions(billingJobService);
         verify(billingJobService, never()).runDailyBill(any(), any(), anyInt());
     }
+
+    @Test
+    @DisplayName("日收益：逐站点走幂等引擎且日期为昨日、version=1")
+    void should_generateDailyRevenueForEachSite_withYesterdayDate() {
+        when(siteMapper.selectList(any())).thenReturn(List.of(site(1L), site(2L)));
+
+        billScheduleService.generateDailyRevenues();
+
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        verify(billingJobService).runDailyRevenue(1L, yesterday, 1);
+        verify(billingJobService).runDailyRevenue(2L, yesterday, 1);
+    }
+
+    @Test
+    @DisplayName("日收益：单站点抛异常不阻断其余站点")
+    void should_continueOtherSites_when_dailyRevenueOneSiteFails() {
+        when(siteMapper.selectList(any())).thenReturn(List.of(site(1L), site(2L)));
+        doThrow(new RuntimeException("模拟站点1收益计算失败"))
+                .when(billingJobService).runDailyRevenue(eq(1L), any(), anyInt());
+
+        billScheduleService.generateDailyRevenues();
+
+        verify(billingJobService).runDailyRevenue(eq(2L), eq(LocalDate.now().minusDays(1)), eq(1));
+    }
+
+    @Test
+    @DisplayName("日收益：开关关闭时不执行")
+    void should_skipDailyRevenue_when_scheduleDisabled() {
+        ReflectionTestUtils.setField(billScheduleService, "scheduleEnabled", false);
+
+        billScheduleService.generateDailyRevenues();
+
+        verifyNoInteractions(siteMapper, billingJobService);
+    }
 }

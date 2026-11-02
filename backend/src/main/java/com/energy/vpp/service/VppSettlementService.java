@@ -9,6 +9,7 @@ import com.energy.vpp.mapper.VppDispatchMapper;
 import com.energy.vpp.mapper.VppSettlementMapper;
 import com.energy.vpp.mapper.VppSigningMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +21,7 @@ import java.util.List;
 /**
  * VPP 结算服务。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class VppSettlementService {
@@ -72,8 +74,25 @@ public class VppSettlementService {
             throw new BusinessException("该签约 " + period + " 已结算, 不可重复发起");
         }
 
+        // 结算单价随签约走（V14 行级单价）；历史签约无单价时回退旧固定价并留 warn 供对账
+        BigDecimal capacityPrice = signing.getCapacityPricePerKw();
+        BigDecimal energyPrice = signing.getEnergyPricePerKwh();
+        String priceSource = "signing";
+        if (capacityPrice == null || energyPrice == null) {
+            priceSource = "fallback";
+            log.warn("VPP 结算签约缺行级单价, 回退旧固定价 15/0.5 (历史签约兼容): signingId={}, "
+                            + "capacityPrice={}, energyPrice={}",
+                    signingId, capacityPrice, energyPrice);
+        }
+        if (capacityPrice == null) {
+            capacityPrice = CAPACITY_PRICE_PER_KW;
+        }
+        if (energyPrice == null) {
+            energyPrice = ENERGY_PRICE_PER_KWH;
+        }
+
         BigDecimal capacityComp = signing.getAdjustableKw()
-                .multiply(CAPACITY_PRICE_PER_KW)
+                .multiply(capacityPrice)
                 .setScale(2, RoundingMode.HALF_UP);
 
         List<VppDispatch> dispatches = vppDispatchMapper.selectList(new LambdaQueryWrapper<VppDispatch>()
@@ -89,10 +108,16 @@ public class VppSettlementService {
             }
             energyKwh = energyKwh.add(nz(d.getReductionKw()).multiply(nz(d.getHours())));
         }
-        BigDecimal energyComp = energyKwh.multiply(ENERGY_PRICE_PER_KWH)
+        BigDecimal energyComp = energyKwh.multiply(energyPrice)
                 .setScale(2, RoundingMode.HALF_UP);
 
         BigDecimal total = capacityComp.add(energyComp).setScale(2, RoundingMode.HALF_UP);
+
+        // 所用单价落日志供对账（金额对账卡点：结算金额可追溯至单价来源）
+        log.info("VPP 结算: signingId={} period={} capacityPrice={} energyPrice={} source={} "
+                        + "adjustableKw={} energyKwh={} capacityComp={} energyComp={} total={}",
+                signingId, period, capacityPrice, energyPrice, priceSource,
+                signing.getAdjustableKw(), energyKwh, capacityComp, energyComp, total);
 
         VppSettlement s = new VppSettlement();
         s.setSigningId(signingId);
@@ -100,6 +125,9 @@ public class VppSettlementService {
         s.setCapacityCompensation(capacityComp);
         s.setEnergyCompensation(energyComp);
         s.setTotal(total);
+        s.setCapacityPriceUsed(capacityPrice);
+        s.setEnergyPriceUsed(energyPrice);
+        s.setPriceSource(priceSource);
         try {
             vppSettlementMapper.insert(s);
         } catch (org.springframework.dao.DuplicateKeyException e) {

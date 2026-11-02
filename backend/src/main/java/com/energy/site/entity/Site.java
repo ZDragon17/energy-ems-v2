@@ -44,6 +44,15 @@ public class Site implements Serializable {
     /** 变压器容量（kVA） */
     private BigDecimal transformerKva;
 
+    /** 初始投资额（元，V14；空=未配置，投资回收分析按未配置提示） */
+    private BigDecimal initialInvestment;
+
+    /** 光伏装机容量（kW，V14；空=未配置，光伏预测拒绝计算） */
+    private BigDecimal pvCapacityKw;
+
+    /** 储能额定功率（kW，V14；空=未配置，调度建议拒绝计算） */
+    private BigDecimal storagePowerKw;
+
     /** 状态：1启用 0停用 */
     private Integer status;
 

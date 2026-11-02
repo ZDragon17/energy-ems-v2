@@ -28,6 +28,12 @@ public class VppSigning {
     /** 可调容量 kW */
     private BigDecimal adjustableKw;
 
+    /** 容量补偿单价 元/kW·月（V14；空=历史签约无单价，结算回退旧固定价 15） */
+    private BigDecimal capacityPricePerKw;
+
+    /** 电量补偿单价 元/kWh（V14；空=历史签约无单价，结算回退旧固定价 0.5） */
+    private BigDecimal energyPricePerKwh;
+
     /** 签约开始日期 */
     private LocalDate startDate;
 

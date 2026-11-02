@@ -35,10 +35,8 @@ import java.util.List;
 public class RevenueService {
 
     private final RevenueDailyMapper revenueDailyMapper;
+    private final com.energy.site.mapper.SiteMapper siteMapper;
     private final TelemetryRevenueInputAssembler telemetryAssembler;
-
-    /** 初始投资示例（元），后续接资产台账 */
-    private static final BigDecimal MOCK_INITIAL_INVESTMENT = new BigDecimal("1200000");
 
     private final InvestmentCalculator investmentCalc = new InvestmentCalculator();
     private final TelemetryRevenueCalculator telemetryCalc = new TelemetryRevenueCalculator();
@@ -138,20 +136,60 @@ public class RevenueService {
         BigDecimal monthlyAverage = days == 0
                 ? BigDecimal.ZERO
                 : sum.divide(BigDecimal.valueOf(days), 4, RoundingMode.HALF_UP)
-                .multiply(BigDecimal.valueOf(30))
+                .multiply(BigDecimal.valueOf(java.time.YearMonth.now().lengthOfMonth()))
                 .setScale(2, RoundingMode.HALF_UP);
 
         InvestmentResponse resp = new InvestmentResponse();
         resp.setSiteId(siteId);
         resp.setMonthlyAverage(monthlyAverage);
-        resp.setInitialInvestment(MOCK_INITIAL_INVESTMENT);
-        try {
-            resp.setPaybackMonths(investmentCalc.paybackMonths(
-                    MOCK_INITIAL_INVESTMENT.doubleValue(), monthlyAverage.doubleValue()));
-        } catch (BusinessException e) {
+        // 投资额取站点台账（site.initial_investment，V14）；未配置返回 null + 提示语，不编造假数
+        com.energy.site.entity.Site site = siteMapper.selectById(siteId);
+        if (site == null) {
+            throw new BusinessException("站点不存在: " + siteId);
+        }
+        resp.setInitialInvestment(site.getInitialInvestment());
+        if (site.getInitialInvestment() == null) {
+            resp.setMessage("站点未配置初始投资额");
             resp.setPaybackMonths(null);
+        } else {
+            // 复审 P2-1：显式判空而非靠 NPE 控制流，避免吞掉 paybackMonths 内部真实 NPE
+            try {
+                resp.setPaybackMonths(investmentCalc.paybackMonths(
+                        site.getInitialInvestment().doubleValue(), monthlyAverage.doubleValue()));
+            } catch (BusinessException e) {
+                resp.setPaybackMonths(null);
+            }
         }
         return resp;
+    }
+
+    /**
+     * 某站点（或全部可见站点）当月 revenue_daily 服务费合计。
+     *
+     * <p>收益构成接口用：服务费收入不再写死 0，从日收益真实求和。
+     * 站点过滤口径与 {@link #page} 一致（siteId 空=按可见集合，null=超管不过滤）。</p>
+     *
+     * @param siteId 站点ID，可空
+     * @param month  月份
+     * @return 服务费合计（元，2 位小数）
+     */
+    public BigDecimal monthServiceFee(Long siteId, java.time.YearMonth month) {
+        LambdaQueryWrapper<RevenueDaily> q = new LambdaQueryWrapper<>();
+        if (siteId != null) {
+            q.eq(RevenueDaily::getSiteId, siteId);
+        } else {
+            java.util.Set<Long> visible = TenantContext.getVisibleSiteIds();
+            if (visible != null) {
+                q.in(RevenueDaily::getSiteId, visible.isEmpty() ? java.util.Set.of(-1L) : visible);
+            }
+        }
+        q.ge(RevenueDaily::getRevenueDate, month.atDay(1));
+        q.le(RevenueDaily::getRevenueDate, month.atEndOfMonth());
+        BigDecimal sum = BigDecimal.ZERO;
+        for (RevenueDaily d : revenueDailyMapper.selectList(q)) {
+            sum = sum.add(nz(d.getServiceFee()));
+        }
+        return sum.setScale(2, RoundingMode.HALF_UP);
     }
 
     private static BigDecimal nz(BigDecimal v) {

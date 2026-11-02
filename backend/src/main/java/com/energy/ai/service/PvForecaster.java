@@ -1,6 +1,7 @@
 package com.energy.ai.service;
 
 import com.energy.ai.model.ForecastPoint;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -14,19 +15,33 @@ import java.util.List;
 @Service
 public class PvForecaster {
 
+    /** 晴朗系数（0~1）：可配 energy.ai.pv-sunny-factor，默认 0.85 */
+    @Value("${energy.ai.pv-sunny-factor:0.85}")
+    private BigDecimal sunnyFactor = new BigDecimal("0.85");
+
     /**
-     * 预测次日 24 点光伏出力。
+     * 预测次日 24 点光伏出力（容量由调用方从 site.pv_capacity_kw 传入）。
      *
      * @param capacityKw 装机容量 kW
-     * @param sunnyFactor 晴朗系数 0~1（默认 0.85）
      * @return 24 点功率预测
      */
-    public List<ForecastPoint> forecast(BigDecimal capacityKw, BigDecimal sunnyFactor) {
+    public List<ForecastPoint> forecast(BigDecimal capacityKw) {
+        return forecast(capacityKw, sunnyFactor);
+    }
+
+    /**
+     * 预测次日 24 点光伏出力（显式晴朗系数，便于单测与定制）。
+     *
+     * @param capacityKw 装机容量 kW
+     * @param factor 晴朗系数 0~1
+     * @return 24 点功率预测
+     */
+    public List<ForecastPoint> forecast(BigDecimal capacityKw, BigDecimal factor) {
         List<ForecastPoint> points = new ArrayList<>(24);
-        BigDecimal factor = sunnyFactor == null ? new BigDecimal("0.85") : sunnyFactor;
+        BigDecimal f = factor == null ? new BigDecimal("0.85") : factor;
         for (int h = 0; h < 24; h++) {
             double ratio = bellCurve(h);
-            BigDecimal kw = capacityKw.multiply(factor).multiply(BigDecimal.valueOf(ratio))
+            BigDecimal kw = capacityKw.multiply(f).multiply(BigDecimal.valueOf(ratio))
                     .setScale(2, RoundingMode.HALF_UP);
             points.add(new ForecastPoint(h, kw));
         }

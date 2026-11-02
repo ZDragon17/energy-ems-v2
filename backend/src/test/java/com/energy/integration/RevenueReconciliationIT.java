@@ -43,12 +43,16 @@ class RevenueReconciliationIT extends AbstractIT {
 
     private static final long SITE_ID = 9501L;
     private static final long EMPTY_SITE_ID = 9502L;
+    private static final long NOPRICE_SITE_ID = 9503L;
+    private static final long NOPRICE_CHARGER_ID = 9503L;
+    private static final String NOPRICE_CHARGER_SN = "REVCON-CHG-003";
     private static final long PCS_DEVICE_ID = 9501L;
     private static final long CHARGER_DEVICE_ID = 9502L;
     private static final long SCHEME_ID = 9501L;
     private static final long PRODUCT_PCS_ID = 1L;    // V2 种子：储能 PCS
     private static final long PRODUCT_CHARGER_ID = 4L; // V2 种子：直流充电桩
     private static final LocalDate DATE = LocalDate.of(2026, 10, 15);
+    private static final LocalDate DENSE_DATE = LocalDate.of(2026, 10, 16);
     private static final String PCS_SN = "REVCON-PCS-001";
     private static final String CHARGER_SN = "REVCON-CHG-001";
 
@@ -64,6 +68,26 @@ class RevenueReconciliationIT extends AbstractIT {
         jdbcTemplate.update("DELETE FROM tariff_scheme WHERE id = ?", SCHEME_ID);
         jdbcTemplate.update("DELETE FROM revenue_daily WHERE site_id IN (?, ?)", SITE_ID, EMPTY_SITE_ID);
         jdbcTemplate.update("DELETE FROM site WHERE id IN (?, ?)", SITE_ID, EMPTY_SITE_ID);
+        // Wave C：充电定价种子（evcs_pricing，V14 建表）——对账站点配 0.80/0.60（等价旧常量口径）
+        jdbcTemplate.update("DELETE FROM evcs_pricing WHERE site_id IN (?, ?, ?)",
+                SITE_ID, EMPTY_SITE_ID, NOPRICE_SITE_ID);
+        jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", NOPRICE_CHARGER_SN);
+        jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", NOPRICE_CHARGER_ID);
+        jdbcTemplate.update("DELETE FROM site WHERE id = ?", NOPRICE_SITE_ID);
+        jdbcTemplate.update(
+                "INSERT INTO evcs_pricing (tenant_id, site_id, energy_price, service_price, effective_date, enabled) "
+                        + "VALUES (1, ?, 0.8000, 0.6000, '2026-01-01', 1)", SITE_ID);
+        jdbcTemplate.update(
+                "INSERT INTO site (id, tenant_id, name, type, status, deleted) VALUES (?, 1, '无定价站点', 'factory', 1, 0)",
+                NOPRICE_SITE_ID);
+        jdbcTemplate.update(
+                "INSERT INTO device_instance (id, tenant_id, site_id, product_id, sn, name, protocol, status, deleted) "
+                        + "VALUES (?, 1, ?, ?, ?, '无定价充电桩', 'mqtt', 'online', 0)",
+                NOPRICE_CHARGER_ID, NOPRICE_SITE_ID, PRODUCT_CHARGER_ID, NOPRICE_CHARGER_SN);
+        // 无定价站点充电桩：10 时 50kW 一拍（50 kWh 电量，单价按 0 计）
+        jdbcTemplate.update(
+                "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'chargingPower', ?)",
+                Timestamp.valueOf(DATE.atStartOfDay().plusHours(10)), NOPRICE_CHARGER_SN, new BigDecimal("50"));
 
         jdbcTemplate.update(
                 "INSERT INTO site (id, tenant_id, name, type, status, deleted) VALUES (?, 1, '收益对账站点', 'factory', 1, 0)",
@@ -177,9 +201,43 @@ class RevenueReconciliationIT extends AbstractIT {
 
         assertEquals(0, real.getArbitrageFee().compareTo(expectArbitrage), "套利应为 288.00（峰放收入-谷充成本）");
         assertEquals(0, real.getDemandSaveFee().compareTo(BigDecimal.ZERO), "需量节省应为 0（无基线口径，防虚报）");
-        assertEquals(0, real.getChargeFee().compareTo(expectChargeFee), "充电电费应为 240.00");
-        assertEquals(0, real.getServiceFee().compareTo(expectServiceFee), "服务费应为 180.00");
+        assertEquals(0, real.getChargeFee().compareTo(expectChargeFee), "充电电费应为 240.00（evcs_pricing 0.80）");
+        assertEquals(0, real.getServiceFee().compareTo(expectServiceFee), "服务费应为 180.00（evcs_pricing 0.60）");
         assertEquals(0, real.getTotal().compareTo(expectTotal), "合计应为 708.00");
+    }
+
+    /**
+     * Wave C 口径：chargingPower 30s 采样下逐小时 AVG×1h 不放大。
+     *
+     * <p>种子：DENSE_DATE 10 时恒 50kW，每 30s 一拍（120 拍）。旧口径 SUM×1h 会得
+     * 6000 kWh（放大 120 倍）；新口径 AVG×1h = 50 kWh → 电费 40.00 / 服务费 30.00。</p>
+     */
+    @Test
+    void should_notAmplify_when_denseSampling() {
+        for (int i = 0; i < 120; i++) {
+            jdbcTemplate.update(
+                    "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'chargingPower', ?)",
+                    Timestamp.valueOf(DENSE_DATE.atTime(10, 0).plusSeconds(30L * i)),
+                    CHARGER_SN, new BigDecimal("50"));
+        }
+
+        RevenueDaily d = revenueService.calculateDaily(SITE_ID, DENSE_DATE);
+
+        // 充电量 = AVG(50)×1h = 50 kWh（不是 SUM 6000）
+        assertEquals(0, new BigDecimal("40.00").compareTo(d.getChargeFee()), "电费=50×0.80=40（30s 采样不放大）");
+        assertEquals(0, new BigDecimal("30.00").compareTo(d.getServiceFee()), "服务费=50×0.60=30");
+    }
+
+    /**
+     * Wave C 口径：站点无 evcs_pricing 启用行 → 充电电费/服务费按 0 计（宁可少计）。
+     */
+    @Test
+    void should_zeroChargeRevenue_when_noPricingRow() {
+        RevenueDaily d = revenueService.calculateDaily(NOPRICE_SITE_ID, DATE);
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(d.getChargeFee()), "无定价行电费按 0");
+        assertEquals(0, BigDecimal.ZERO.compareTo(d.getServiceFee()), "无定价行服务费按 0");
+        assertEquals(0, BigDecimal.ZERO.compareTo(d.getTotal()), "无定价行合计按 0");
     }
 
     /**

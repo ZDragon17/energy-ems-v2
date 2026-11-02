@@ -1,6 +1,8 @@
 package com.energy.ai.service;
 
 import com.energy.ai.model.ForecastPoint;
+import com.energy.common.exception.BusinessException;
+import com.energy.tariff.entity.TariffTouPeriod;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -10,38 +12,118 @@ import java.util.List;
 
 /**
  * 充放电策略优化建议：谷充峰放。
+ *
+ * <p>时段与价差从 tariff 生效方案的 TOU 时段推导（不再写死 0.75 价差与固定时段）：
+ * 谷 = 价格最低的时段集合（支持多段谷），峰 = 价格最高的时段集合；
+ * 价差 = 峰价 − 谷价。充/放电功率比例默认 80%/70%，可由调用方从
+ * dispatch_strategy.params_json 覆盖（参考 StrategyExecuteService.readParams 模式）。</p>
  */
 @Service
 public class DispatchOptimizer {
 
+    /** 默认充电功率比例（%） */
+    public static final int DEFAULT_CHARGE_PCT = 80;
+    /** 默认放电功率比例（%） */
+    public static final int DEFAULT_DISCHARGE_PCT = 70;
+
     /**
      * 生成次日充放电计划。
      *
-     * @param batteryKw 储能额定功率 kW
+     * @param batteryKw    储能额定功率 kW
+     * @param chargePct    充电功率比例（%）
+     * @param dischargePct 放电功率比例（%）
+     * @param window       TOU 谷/峰窗口（含价格）
      * @return 充电计划 / 放电计划 / 预期套利收益
      */
-    public Recommendation recommend(BigDecimal batteryKw) {
+    public Recommendation recommend(BigDecimal batteryKw, int chargePct, int dischargePct, TouWindow window) {
         List<ForecastPoint> chargePlan = new ArrayList<>();
+        for (int h : window.valleyHours()) {
+            chargePlan.add(new ForecastPoint(h, pct(batteryKw, chargePct)));
+        }
         List<ForecastPoint> dischargePlan = new ArrayList<>();
-
-        // 谷段 00:00-08:00 充电 80%
-        for (int h = 0; h < 8; h++) {
-            chargePlan.add(new ForecastPoint(h, batteryKw.multiply(new BigDecimal("0.80")).setScale(2, RoundingMode.HALF_UP)));
-        }
-        // 峰段 09:00-12:00、14:00-19:00 放电 70%
-        int[] peakHours = {9, 10, 11, 14, 15, 16, 17, 18};
-        for (int h : peakHours) {
-            dischargePlan.add(new ForecastPoint(h, batteryKw.multiply(new BigDecimal("0.70")).setScale(2, RoundingMode.HALF_UP)));
+        for (int h : window.peakHours()) {
+            dischargePlan.add(new ForecastPoint(h, pct(batteryKw, dischargePct)));
         }
 
-        // 预期套利收益 = 放电电量 * (峰价 - 谷价)
-        BigDecimal chargeHours = new BigDecimal(chargePlan.size());
+        // 预期套利收益 = 放电电量 × (峰价 − 谷价)
         BigDecimal dischargeHours = new BigDecimal(dischargePlan.size());
-        BigDecimal priceDiff = new BigDecimal("0.75"); // 1.05 - 0.30
-        BigDecimal expected = batteryKw.multiply(new BigDecimal("0.70"))
+        BigDecimal priceDiff = window.peakPrice().subtract(window.valleyPrice());
+        BigDecimal expected = pct(batteryKw, dischargePct)
                 .multiply(dischargeHours).multiply(priceDiff)
                 .setScale(2, RoundingMode.HALF_UP);
         return new Recommendation(chargePlan, dischargePlan, expected);
+    }
+
+    private static BigDecimal pct(BigDecimal batteryKw, int pct) {
+        return batteryKw.multiply(new BigDecimal(pct))
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * 从 TOU 时段推导谷/峰窗口（纯函数，便于单测）。
+     *
+     * <p>口径：谷价 = 全时段最低价，谷段 = 命中最低价的所有小时（支持多段谷）；
+     * 峰价 = 全时段最高价，峰段 = 命中最高价的所有小时。按时段边界逐小时命中
+     * （跨天时段由 TariffPeriod.contains 语义处理）。无时段/价差非正时拒绝——
+     * 无电价方案返回明确错误而不是默认计划。</p>
+     *
+     * @param periods 生效方案的 TOU 时段
+     * @return 谷/峰窗口
+     */
+    public static TouWindow resolveWindow(List<TariffTouPeriod> periods) {
+        if (periods == null || periods.isEmpty()) {
+            throw new BusinessException("费率方案无分时时段，无法生成充放电计划");
+        }
+        BigDecimal min = periods.stream().map(TariffTouPeriod::getPrice)
+                .min(BigDecimal::compareTo).orElseThrow();
+        BigDecimal max = periods.stream().map(TariffTouPeriod::getPrice)
+                .max(BigDecimal::compareTo).orElseThrow();
+        List<Integer> valleyHours = new ArrayList<>();
+        List<Integer> peakHours = new ArrayList<>();
+        for (int h = 0; h < 24; h++) {
+            java.time.LocalTime t = java.time.LocalTime.of(h, 0);
+            for (TariffTouPeriod p : periods) {
+                if (contains(p, t)) {
+                    if (p.getPrice().compareTo(min) == 0) {
+                        valleyHours.add(h);
+                    }
+                    if (p.getPrice().compareTo(max) == 0) {
+                        peakHours.add(h);
+                    }
+                    break; // 一小时只归属一个时段（与计费引擎 match 顺序一致）
+                }
+            }
+        }
+        if (valleyHours.isEmpty() || peakHours.isEmpty()) {
+            throw new BusinessException("TOU 时段未推导出谷/峰段，无法生成充放电计划");
+        }
+        return new TouWindow(valleyHours, peakHours, min, max);
+    }
+
+    /** 与计费引擎 TariffPeriod.contains 同语义的时段命中判断 */
+    private static boolean contains(TariffTouPeriod p, java.time.LocalTime t) {
+        java.time.LocalTime start = p.getStartTime();
+        java.time.LocalTime end = p.getEndTime();
+        if (end.isAfter(start)) {
+            return !t.isBefore(start) && t.isBefore(end);
+        }
+        if (end.equals(start)) {
+            return false;
+        }
+        // 跨天时段（含 pgjdbc 把 '24:00' 读成 23:59:59.999999999 的形态）
+        return !t.isBefore(start) || t.isBefore(end);
+    }
+
+    /**
+     * TOU 谷/峰窗口（值对象）。
+     *
+     * @param valleyHours 谷段小时（0-23，支持多段）
+     * @param peakHours   峰段小时（0-23）
+     * @param valleyPrice 谷价（元/kWh，全时段最低价）
+     * @param peakPrice   峰价（元/kWh，全时段最高价）
+     */
+    public record TouWindow(List<Integer> valleyHours, List<Integer> peakHours,
+                            BigDecimal valleyPrice, BigDecimal peakPrice) {
     }
 
     /**

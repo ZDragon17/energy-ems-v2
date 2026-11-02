@@ -27,9 +27,12 @@ import java.util.Map;
  * <p>取数模式与计费 {@code TelemetryTariffComputeServiceImpl} 一致（产品 category 筛 SN、
  * 时间窗聚合、参数序对齐占位符）。指标口径（待业务签字确认，与 V4 演示种子一致）：</p>
  * <ul>
- *   <li>PCS 套利电量：chargeKwh / dischargeKwh 逐小时增量（V4 种子每小时一拍），
- *       按站点全部 PCS 求和；V2 物模型暂未声明这两个指标，真实接入前以 V4 演示链路为准；</li>
- *   <li>充电量：充电桩 chargingPower 小时功率求和（kW × 1h ≈ kWh）；</li>
+ *   <li>PCS 套利电量：chargeKwh / dischargeKwh 逐拍增量求和（物模型口径：逐拍增量为瞬时增量，
+ *       直接 SUM 即当日电量），按站点全部 PCS 求和；</li>
+ *   <li>充电量：充电桩 chargingPower 逐小时 AVG × 1h 求和（时间加权近似，kW·h≈kWh）——
+ *       真实采样率 30s 下 SUM(value)×1h 会把电量放大 120 倍，已修正；</li>
+ *   <li>充电单价：evcs_pricing 站点启用行（site_id 唯一 enabled=1）；无配置行电费/服务费
+ *       均按 0 计并 log.warn（口径：宁可少计不可多计）；</li>
  *   <li>价差：tariff 生效方案（site 无方案回退 site_id=0）峰/谷段电价，
  *       与计费同一方案口径；</li>
  *   <li>需量节省：遥测无「基线需量」口径，恒按 0 计（防虚报，与 V4 回填口径一致），
@@ -67,14 +70,15 @@ public class TelemetryRevenueInputAssembler {
             log.warn("收益装配：站点无 PCS 设备，套利电量按 0 计 siteId={} date={}", siteId, date);
         }
 
-        // 2. 充电量：站点充电桩 chargingPower 小时功率求和
+        // 2. 充电量：站点充电桩 chargingPower 逐小时 AVG × 1h（时间加权，防 30s 采样放大 120 倍）
         List<String> chargerSns = findSnsByCategory(siteId, "charger");
         double chargeKwh = chargerSns.isEmpty() ? 0 : queryChargeKwh(chargerSns, dayStart, dayEnd);
         if (chargerSns.isEmpty()) {
             log.warn("收益装配：站点无充电桩设备，充电量按 0 计 siteId={} date={}", siteId, date);
         }
 
-        // 3. 价差：账期日生效方案的峰/谷电价（无方案回退 0，套利按 0 计）
+        // 3. 充电单价：evcs_pricing 站点启用行；无配置行按 0 计（宁可少计不可多计）
+        java.math.BigDecimal[] chargePrice = queryChargePricing(siteId);
         TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
         PricePair price = scheme == null
                 ? new PricePair(BigDecimal.ZERO, BigDecimal.ZERO)
@@ -83,12 +87,14 @@ public class TelemetryRevenueInputAssembler {
             log.warn("收益装配：站点无生效费率方案，峰谷价差按 0 计 siteId={} date={}", siteId, date);
         }
 
-        log.info("收益装配 siteId={} date={} pcs={} charger={} valleyCharge={} peakDischarge={} chargeKwh={} peak={} valley={}",
+        log.info("收益装配 siteId={} date={} pcs={} charger={} valleyCharge={} peakDischarge={} chargeKwh={} "
+                        + "peak={} valley={} chargeEnergyPrice={} chargeServicePrice={}",
                 siteId, date, pcsSns.size(), chargerSns.size(),
-                pcs.chargeKwh(), pcs.dischargeKwh(), chargeKwh, price.peak(), price.valley());
+                pcs.chargeKwh(), pcs.dischargeKwh(), chargeKwh, price.peak(), price.valley(),
+                chargePrice[0], chargePrice[1]);
 
         return new TelemetryRevenueInput(pcs.chargeKwh(), pcs.dischargeKwh(),
-                price.valley(), price.peak(), chargeKwh);
+                price.valley(), price.peak(), chargeKwh, chargePrice[0], chargePrice[1]);
     }
 
     /**
@@ -132,7 +138,11 @@ public class TelemetryRevenueInputAssembler {
     }
 
     /**
-     * 充电桩当日充电量：chargingPower 小时功率求和（kW × 1h ≈ kWh），负值不计。
+     * 充电桩当日充电量：chargingPower 逐小时 AVG × 1h 求和（时间加权近似）。
+     *
+     * <p>口径：真实采样率 30s，旧口径 SUM(power)×1h 把瞬时功率当逐时电量，
+     * 电量放大 120 倍；改为每小时 AVG(power)（时间加权）× 1h 后逐时求和，
+     * 负值不计（与旧口径一致）。</p>
      */
     private double queryChargeKwh(List<String> sns, LocalDateTime start, LocalDateTime end) {
         String placeholders = String.join(",", sns.stream().map(s -> "?").toList());
@@ -141,12 +151,35 @@ public class TelemetryRevenueInputAssembler {
         System.arraycopy(sns.toArray(), 0, params, 0, sns.size());
         params[sns.size()] = start;
         params[sns.size() + 1] = end;
+        // 逐小时平均功率求和 = Σ AVG(power)×1h；子查询必须带别名（PG 要求）
         Double sum = jdbcTemplate.queryForObject(
-                "SELECT COALESCE(SUM(GREATEST(value, 0)), 0) FROM device_telemetry "
+                "SELECT COALESCE(SUM(h.avg_power), 0) FROM ("
+                        + "SELECT date_trunc('hour', time) AS hr, AVG(GREATEST(value, 0)) AS avg_power "
+                        + "FROM device_telemetry "
                         + "WHERE device_sn IN (" + placeholders + ") AND metric = 'chargingPower' "
-                        + "AND time >= ? AND time < ?",
+                        + "AND time >= ? AND time < ? GROUP BY date_trunc('hour', time)"
+                        + ") h",
                 Double.class, params);
         return sum == null ? 0 : sum;
+    }
+
+    /**
+     * 站点充电定价：evcs_pricing 当前启用行（site_id 唯一 enabled=1，V14）。
+     *
+     * <p>无配置行时电费/服务费均按 0 计并 log.warn（口径：宁可少计不可多计）。</p>
+     */
+    private java.math.BigDecimal[] queryChargePricing(Long siteId) {
+        java.util.List<java.math.BigDecimal[]> row = jdbcTemplate.query(
+                "SELECT energy_price, service_price FROM evcs_pricing "
+                        + "WHERE site_id = ? AND enabled = 1 ORDER BY effective_date DESC LIMIT 1",
+                (java.sql.ResultSet rs, int i) -> new java.math.BigDecimal[]{
+                        rs.getBigDecimal("energy_price"), rs.getBigDecimal("service_price")},
+                siteId);
+        if (row.isEmpty()) {
+            log.warn("收益装配：站点无 evcs_pricing 启用定价行，充电电费/服务费按 0 计 siteId={}", siteId);
+            return new java.math.BigDecimal[]{java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO};
+        }
+        return row.get(0);
     }
 
     /**

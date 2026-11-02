@@ -38,6 +38,9 @@ public class BillScheduleService {
     /** 每月 1 日 01:00 汇总上月月账单（日账单 00:30 已全部生成完） */
     public static final String CRON_MONTHLY = "0 0 1 1 * ?";
 
+    /** 每日 00:40 写入前一日日收益（日账单 00:30 之后、月汇总之前，收益构成接口当日有数） */
+    public static final String CRON_DAILY_REVENUE = "0 40 0 * * ?";
+
     private final SiteMapper siteMapper;
     private final com.energy.billing.engine.BillingJobService billingJobService;
 
@@ -74,6 +77,24 @@ public class BillScheduleService {
         String lastMonth = YearMonth.now().minusMonths(1).toString();
         runForAllSites("月账单", lastMonth,
                 site -> billingJobService.runMonthlyBill(site.getId(), lastMonth, 1));
+    }
+
+    /**
+     * 每日 00:40：遍历全部启用站点写入前一日日收益（revenue_daily）。
+     *
+     * <p>幂等：统一走 {@link BillingJobService#runDailyRevenue}（billing_job 表
+     * daily_revenue 类型同 site+date+version 唯一，成功任务复用不重跑），
+     * RevenueService.calculateDaily 内部另有先删后建兜底。</p>
+     */
+    @Scheduled(cron = CRON_DAILY_REVENUE)
+    public void generateDailyRevenues() {
+        if (!scheduleEnabled) {
+            return;
+        }
+        // 口径：00:40 跑的是"昨天"一整天的收益（与日账单同一自然日切分）
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        runForAllSites("日收益", yesterday.toString(),
+                site -> billingJobService.runDailyRevenue(site.getId(), yesterday, 1));
     }
 
     /** 逐站点执行账单生成的公共骨架：筛选站点、隔离异常、汇总结果。 */

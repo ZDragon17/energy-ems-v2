@@ -13,15 +13,11 @@ import java.math.RoundingMode;
  *   <li>套利 = 峰放收入 − 谷充成本，负价差按 0（{@link ArbitrageCalculator}）；</li>
  *   <li>需量节省 = 0：遥测无「基线需量」口径，按 0 计防虚报（与 V4 演示回填口径一致），
  *       待基线口径（合同需量 / 上月最大需量等）经业务签字后接入；</li>
- *   <li>充电收入 = 电量 × 电费单价 / 服务费单价（{@link ChargeRevenueCalculator}）。</li>
+ *   <li>充电收入 = 电量 × 电费单价 / 服务费单价（{@link ChargeRevenueCalculator}），
+ *       单价由装配器从 evcs_pricing 站点启用行传入，无配置行按 0 计（宁可少计）。</li>
  * </ul>
  */
 public class TelemetryRevenueCalculator {
-
-    /** 充电电费单价（元/kWh），暂用演示费率，待充电订单/定价配置接入（口径待业务签字） */
-    static final BigDecimal CHARGE_ENERGY_PRICE = new BigDecimal("0.80");
-    /** 充电服务费单价（元/kWh），暂用演示费率，待充电订单/定价配置接入（口径待业务签字） */
-    static final BigDecimal CHARGE_SERVICE_PRICE = new BigDecimal("0.60");
 
     private final ArbitrageCalculator arbitrageCalc = new ArbitrageCalculator();
     private final ChargeRevenueCalculator chargeCalc = new ChargeRevenueCalculator();
@@ -29,7 +25,7 @@ public class TelemetryRevenueCalculator {
     /**
      * 计算日收益各分项。
      *
-     * @param input 遥测输入
+     * @param input 遥测输入（含 evcs_pricing 充电单价，无配置为 0）
      * @return 各分项金额（元）
      */
     public RevenueBreakdown calculate(TelemetryRevenueInput input) {
@@ -39,7 +35,7 @@ public class TelemetryRevenueCalculator {
         // 需量节省：无基线口径按 0（宁可少计不可多计）
         BigDecimal demandSave = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         ChargeRevenueResult charge = chargeCalc.calculate(
-                input.chargeKwh(), CHARGE_ENERGY_PRICE, CHARGE_SERVICE_PRICE);
+                input.chargeKwh(), input.chargeEnergyPrice(), input.chargeServicePrice());
         return new RevenueBreakdown(arbitrage, demandSave, charge.energyFee(), charge.serviceFee());
     }
 

@@ -32,4 +32,16 @@ public class VppSettlement {
 
     /** 合计 */
     private BigDecimal total;
+
+    /** 本次结算所用容量单价 元/kW·月（结算计算结果回显，不入库——表无此列） */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private BigDecimal capacityPriceUsed;
+
+    /** 本次结算所用电量单价 元/kWh（结算计算结果回显，不入库——表无此列） */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private BigDecimal energyPriceUsed;
+
+    /** 单价来源：signing=签约行级单价 / fallback=历史签约无单价回退旧固定价（回显用，不入库） */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private String priceSource;
 }

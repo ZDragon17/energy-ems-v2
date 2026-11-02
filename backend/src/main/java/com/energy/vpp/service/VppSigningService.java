@@ -36,6 +36,8 @@ public class VppSigningService {
         s.setTenantId(currentTenantId());
         s.setSiteId(req.getSiteId());
         s.setAdjustableKw(req.getAdjustableKw());
+        s.setCapacityPricePerKw(req.getCapacityPricePerKw());
+        s.setEnergyPricePerKwh(req.getEnergyPricePerKwh());
         s.setStartDate(req.getStartDate());
         s.setEndDate(req.getEndDate());
         s.setStatus(req.getStatus() == null ? "signed" : req.getStatus());
@@ -59,6 +61,13 @@ public class VppSigningService {
         }
         s.setSiteId(req.getSiteId());
         s.setAdjustableKw(req.getAdjustableKw());
+        // 单价为可选字段：仅显式传入才覆盖，防止前端接入前一次无单价 update 抹掉已有签约价
+        if (req.getCapacityPricePerKw() != null) {
+            s.setCapacityPricePerKw(req.getCapacityPricePerKw());
+        }
+        if (req.getEnergyPricePerKwh() != null) {
+            s.setEnergyPricePerKwh(req.getEnergyPricePerKwh());
+        }
         s.setStartDate(req.getStartDate());
         s.setEndDate(req.getEndDate());
         if (req.getStatus() != null) {

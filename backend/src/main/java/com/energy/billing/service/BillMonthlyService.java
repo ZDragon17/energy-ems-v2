@@ -9,6 +9,7 @@ import com.energy.billing.mapper.BillMonthlyMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,12 +24,14 @@ import java.util.List;
 /**
  * 月账单服务。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BillMonthlyService {
 
     private final BillDailyMapper billDailyMapper;
     private final BillMonthlyMapper billMonthlyMapper;
+    private final BillDailyService billDailyService;
 
     /**
      * 汇总某站点某月的日账单生成月账单。
@@ -57,17 +60,31 @@ public class BillMonthlyService {
                 .ge(BillDaily::getBillDate, start)
                 .le(BillDaily::getBillDate, end));
 
+        // 缺日自动补跑：消除「漏一天永久失败」——生成前先把覆盖范围内缺失的日账单补齐
+        // （BillDailyService.generate 先删后建，幂等）。覆盖终点与完整性检查一致：
+        // 整月已过完补到月末，当月补到昨天。
+        list = backfillMissingDailies(siteId, ym, list);
+
         assertDailyCoverage(siteId, ym, list);
 
         BigDecimal kwh = BigDecimal.ZERO;
         BigDecimal energy = BigDecimal.ZERO;
         BigDecimal demand = BigDecimal.ZERO;
         BigDecimal total = BigDecimal.ZERO;
+        List<LocalDate> zeroTelemetryDays = new ArrayList<>();
         for (BillDaily d : list) {
             kwh = kwh.add(nz(d.getKwh()));
             energy = energy.add(nz(d.getEnergyFee()));
             demand = demand.add(nz(d.getDemandFee()));
             total = total.add(nz(d.getTotalFee()));
+            // 无遥测日会产出零账单（计费实现无数据按 0 计），汇总留痕供对账甄别
+            if (nz(d.getKwh()).compareTo(BigDecimal.ZERO) == 0) {
+                zeroTelemetryDays.add(d.getBillDate());
+            }
+        }
+        if (!zeroTelemetryDays.isEmpty()) {
+            log.warn("月账单汇总含零电量日（疑似无遥测，按 0 计入）: siteId={} {} 共 {} 天 {}",
+                    siteId, yyyyMM, zeroTelemetryDays.size(), zeroTelemetryDays);
         }
 
         BillMonthly exist = billMonthlyMapper.selectOne(new LambdaQueryWrapper<BillMonthly>()
@@ -88,6 +105,41 @@ public class BillMonthlyService {
         m.setStatus("generated");
         billMonthlyMapper.insert(m);
         return m;
+    }
+
+    /**
+     * 缺日账单自动补跑（幂等）：覆盖范围内没有日账单的日期逐日生成。
+     *
+     * <p>覆盖终点与 {@link #assertDailyCoverage} 的 requiredEnd 口径一致：
+     * 整月已过完 → 月末；当月 → 昨天。补跑直接调 {@link BillDailyService#generate}
+     * （先删后建，同日重复触发零副作用）；单日失败整体回滚（@Transactional），
+     * 避免半补齐状态。</p>
+     */
+    private List<BillDaily> backfillMissingDailies(Long siteId, YearMonth ym, List<BillDaily> existing) {
+        LocalDate monthStart = ym.atDay(1);
+        LocalDate requiredEnd = ym.isBefore(YearMonth.from(java.time.LocalDate.now()))
+                ? ym.atEndOfMonth() : java.time.LocalDate.now().minusDays(1);
+        if (monthStart.isAfter(requiredEnd)) {
+            return existing;
+        }
+        java.util.Set<LocalDate> have = existing.stream().map(BillDaily::getBillDate)
+                .collect(java.util.stream.Collectors.toSet());
+        int backfilled = 0;
+        for (LocalDate d = monthStart; !d.isAfter(requiredEnd); d = d.plusDays(1)) {
+            if (have.contains(d)) {
+                continue;
+            }
+            billDailyService.generate(siteId, d);
+            backfilled++;
+        }
+        if (backfilled > 0) {
+            log.info("月账单汇总前自动补跑缺失日账单: siteId={} {} 补 {} 天", siteId, ym, backfilled);
+            return billDailyMapper.selectList(new LambdaQueryWrapper<BillDaily>()
+                    .eq(BillDaily::getSiteId, siteId)
+                    .ge(BillDaily::getBillDate, monthStart)
+                    .le(BillDaily::getBillDate, ym.atEndOfMonth()));
+        }
+        return existing;
     }
 
     /**

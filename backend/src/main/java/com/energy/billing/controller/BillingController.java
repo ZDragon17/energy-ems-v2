@@ -43,6 +43,7 @@ public class BillingController {
     private final BillMonthlyService billMonthlyService;
     private final ManualMeterService manualMeterService;
     private final BillingJobService billingJobService;
+    private final com.energy.revenue.service.RevenueService revenueService;
 
     /**
      * 生成日账单（管理员：走幂等引擎，同 siteId+date+version 重复触发零重复执行）。
@@ -103,14 +104,17 @@ public class BillingController {
     }
 
     /**
-     * 收益构成（前端收益报表页「本月明细」卡片）：按最近月账单聚合电度/需量电费。
+     * 收益构成（前端收益报表页「本月明细」卡片）：按最近月账单聚合电度/需量电费，
+     * 服务费收入随最新月账单所在月的 revenue_daily.service_fee 求和（不再写死 0）。
      *
-     * <p>前端 api/billing.ts 的 getRevenueComposition 调用本端点；此前后端缺失该路由，
-     * 404 被全局处理器包装成 500 信封（E2E 发现）。口径：取最新一期月账单，
-     * 无账单时返回全 0 构成。</p>
+     * <p>前端 api/billing.ts 的 getRevenueComposition 调用本端点。口径：三项同取
+     * 最新一期月账单所在月（复审 P1-1：同卡片混拼「10 月整月电费 + 11 月 1 天服务费」
+     * 无意义）；无月账单时服务费退回当月。无数据项为 0。每项带 code 字段
+     * （energyFee/demandFee/serviceFee）供前端按 code 匹配，name 保留中文显示名；
+     * 每项另带 month（yyyy-MM，数据所属账期）。</p>
      *
      * @param siteId 站点ID（可空=全部可见站点聚合）
-     * @return 构成列表 [{name, value}]
+     * @return 构成列表 [{code, name, value, month}]
      */
     @GetMapping("/composition")
     public Result<List<java.util.Map<String, Object>>> composition(
@@ -119,17 +123,22 @@ public class BillingController {
         List<BillMonthly> months = billMonthlyService.list(siteId, null);
         java.math.BigDecimal energy = java.math.BigDecimal.ZERO;
         java.math.BigDecimal demand = java.math.BigDecimal.ZERO;
+        java.time.YearMonth feeMonth = java.time.YearMonth.now();
         if (!months.isEmpty()) {
             BillMonthly latest = months.get(0);
+            feeMonth = java.time.YearMonth.parse(latest.getBillMonth());
             energy = latest.getEnergyFee() == null ? energy : latest.getEnergyFee();
             demand = latest.getDemandFee() == null ? demand : latest.getDemandFee();
         }
+        // 服务费收入：与电度/需量同月（最新月账单所在月）的日收益 service_fee 求和
+        java.math.BigDecimal serviceFee = revenueService.monthServiceFee(siteId, feeMonth);
+        // month 随每项回传（yyyy-MM）：数据取自最新月账单所在月而非自然当月，
+        // 前端卡片标题据此动态显示，避免 11 月初标题写“本月”却展示 10 月数据
+        String month = feeMonth.toString();
         List<java.util.Map<String, Object>> items = List.of(
-                // 项名对齐前端 Report.vue 的语义匹配（套利≈电度电费/需量/服务），
-                // 充电服务费暂无月账单来源，恒 0（有日收益后由 revenue 侧补充）
-                java.util.Map.of("name", "套利收益", "value", energy),
-                java.util.Map.of("name", "需量管理收益", "value", demand),
-                java.util.Map.of("name", "服务费收入", "value", java.math.BigDecimal.ZERO));
+                java.util.Map.of("code", "energyFee", "name", "套利收益", "value", energy, "month", month),
+                java.util.Map.of("code", "demandFee", "name", "需量管理收益", "value", demand, "month", month),
+                java.util.Map.of("code", "serviceFee", "name", "服务费收入", "value", serviceFee, "month", month));
         return Result.success(items);
     }
 
