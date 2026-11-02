@@ -35,9 +35,7 @@ class TelemetryAlertFlowIT extends AbstractIT {
     /** 登录后拿到的 token，复用给后续受保护接口 */
     private String token;
 
-    /**
-     * 预置数据：站点 + 设备实例 + 高温告警规则（temperature > 80 触发 urgent）。
-     */
+    /** 预置数据：站点 + 设备实例 + 高温告警规则（testTemperature > 80 触发 urgent）。 */
     @BeforeEach
     void setUp() {
         // 清理本测试残留（按固定 ID 删除）
@@ -58,10 +56,13 @@ class TelemetryAlertFlowIT extends AbstractIT {
                         + "VALUES (?, 1, ?, 1, ?, '测试PCS', 'mqtt', 'offline', 0)",
                 TEST_DEVICE_ID, TEST_SITE_ID, TEST_SN);
 
-        // 告警规则：temperature > 80 → urgent
+        // 告警规则：testTemperature > 80 → urgent
+        // metric 用测试独占指标：V14 种子的全局 temperature>45 规则会与本规则的
+        // 首条命中顺序产生竞争（ThresholdNode 命中第一条即中断），独占指标保证
+        // 本测试只断言自己预置的规则
         jdbcTemplate.update(
                 "INSERT INTO alert_rule (id, tenant_id, site_id, device_id, metric, op, threshold, level, message_tpl, enabled) "
-                        + "VALUES (9000, 1, NULL, NULL, 'temperature', 'gt', 80, 'urgent', '电芯高温告警：{metric}={value}', 1)");
+                        + "VALUES (9000, 1, NULL, NULL, 'testTemperature', 'gt', 80, 'urgent', '电芯高温告警：{metric}={value}', 1)");
 
         // 登录拿 token（其余受保护接口用）；遥测上报改走设备 API-Key（P1-3 语义）
         HttpHeaders h = new HttpHeaders();
@@ -93,7 +94,7 @@ class TelemetryAlertFlowIT extends AbstractIT {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         h.set("Authorization", "Bearer " + deviceKey);
-        String body = "{\"sn\":\"" + TEST_SN + "\",\"metric\":\"temperature\",\"value\":95}";
+        String body = "{\"sn\":\"" + TEST_SN + "\",\"metric\":\"testTemperature\",\"value\":95}";
         ResponseEntity<Map> resp = restTemplate.exchange(
                 "/api/devices/telemetry", HttpMethod.POST,
                 new HttpEntity<>(body, h), Map.class);
@@ -102,7 +103,7 @@ class TelemetryAlertFlowIT extends AbstractIT {
         // 2. 断言 device_telemetry 有记录（批量落库为异步，轮询等待冲刷）
         Integer count = pollCount(
                 "SELECT COUNT(*) FROM device_telemetry WHERE device_sn = ? AND metric = ? AND value = ?",
-                TEST_SN, "temperature", new BigDecimal("95.0000"));
+                TEST_SN, "testTemperature", new BigDecimal("95.0000"));
         assertNotNull(count);
         assertTrue(count >= 1, "device_telemetry 应至少有一条 TEST-001 / temperature=95 的记录");
 
