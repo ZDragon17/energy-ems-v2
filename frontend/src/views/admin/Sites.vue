@@ -39,9 +39,10 @@
           <StatusTag :value="row.status" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="150" fixed="right">
+      <el-table-column label="操作" width="240" fixed="right">
         <template #default="{ row }">
           <el-button size="small" @click="openDialog(row)">编辑</el-button>
+          <el-button size="small" @click="openPricing(row)">充电定价</el-button>
           <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
@@ -88,6 +89,29 @@
         <el-button type="primary" @click="onSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="pricingVisible" :title="`充电定价 - ${pricingSiteName}`" width="440px">
+      <el-alert
+        v-if="!pricingConfigured"
+        type="info"
+        :closable="false"
+        show-icon
+        title="该站点尚未配置充电定价，充电收益暂按 0 计"
+        style="margin-bottom: 16px"
+      />
+      <el-form v-loading="pricingLoading" :model="pricingForm" label-width="130px">
+        <el-form-item label="电费(元/kWh)">
+          <el-input-number v-model="pricingForm.energyPrice" :min="0" :max="100" :precision="4" :step="0.1" />
+        </el-form-item>
+        <el-form-item label="服务费(元/kWh)">
+          <el-input-number v-model="pricingForm.servicePrice" :min="0" :max="100" :precision="4" :step="0.1" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pricingVisible = false">取消</el-button>
+        <el-button type="primary" :loading="pricingSaving" @click="onSavePricing">保存</el-button>
+      </template>
+    </el-dialog>
   </PageContainer>
 </template>
 
@@ -99,6 +123,7 @@ import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtNum } from '@/utils/format'
 import { listSites, createSite, updateSite, deleteSite, type Site } from '@/api/site'
+import { getEvcsPricing, setEvcsPricing } from '@/api/evcs'
 
 /** 后端 SiteSaveReq/SiteVO 均含 capacityKw（装机容量），api/site.ts 的 Site 暂缺此字段 */
 type SiteWithCapacity = Site & { capacityKw?: number }
@@ -149,6 +174,55 @@ async function onSave() {
   ElMessage.success('保存成功')
   dialogVisible.value = false
   tableRef.value?.reload()
+}
+
+const pricingVisible = ref(false)
+const pricingLoading = ref(false)
+const pricingSaving = ref(false)
+const pricingSiteId = ref<number>()
+const pricingSiteName = ref('')
+/** 后端已有启用定价行；false 时弹窗顶部提示“暂按 0 计” */
+const pricingConfigured = ref(false)
+const pricingForm = reactive<{ energyPrice?: number; servicePrice?: number }>({})
+
+async function openPricing(row: Site) {
+  pricingSiteId.value = row.id
+  pricingSiteName.value = row.name
+  // 先清空：避免上一个站点的价格在加载期间闪现，被误当作本站点现价保存
+  pricingForm.energyPrice = undefined
+  pricingForm.servicePrice = undefined
+  pricingConfigured.value = false
+  pricingVisible.value = true
+  pricingLoading.value = true
+  try {
+    const cur = await getEvcsPricing(row.id)
+    if (cur) {
+      pricingConfigured.value = true
+      pricingForm.energyPrice = cur.energyPrice
+      pricingForm.servicePrice = cur.servicePrice
+    }
+  } finally {
+    pricingLoading.value = false
+  }
+}
+
+async function onSavePricing() {
+  if (pricingSiteId.value == null || pricingForm.energyPrice == null || pricingForm.servicePrice == null) {
+    ElMessage.warning('请填写电费与服务费单价')
+    return
+  }
+  pricingSaving.value = true
+  try {
+    await setEvcsPricing({
+      siteId: pricingSiteId.value,
+      energyPrice: pricingForm.energyPrice,
+      servicePrice: pricingForm.servicePrice
+    })
+    ElMessage.success('充电定价已保存')
+    pricingVisible.value = false
+  } finally {
+    pricingSaving.value = false
+  }
 }
 
 async function onDelete(row: Site) {
