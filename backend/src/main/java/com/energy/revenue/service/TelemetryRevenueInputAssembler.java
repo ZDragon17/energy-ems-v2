@@ -31,8 +31,9 @@ import java.util.Map;
  *       直接 SUM 即当日电量），按站点全部 PCS 求和；</li>
  *   <li>充电量：充电桩 chargingPower 逐小时 AVG × 1h 求和（时间加权近似，kW·h≈kWh）——
  *       真实采样率 30s 下 SUM(value)×1h 会把电量放大 120 倍，已修正；</li>
- *   <li>充电单价：evcs_pricing 站点启用行（site_id 唯一 enabled=1）；无配置行电费/服务费
- *       均按 0 计并 log.warn（口径：宁可少计不可多计）；</li>
+ *   <li>充电单价：evcs_pricing 中账期日当天生效的行（effective_date &lt;= 账期日的最新一行，
+ *       改价只影响生效日起，不回溯历史）；当日无生效定价则电费/服务费均按 0 计并 log.warn
+ *       （口径：宁可少计不可多计）；</li>
  *   <li>价差：tariff 生效方案（site 无方案回退 site_id=0）峰/谷段电价，
  *       与计费同一方案口径；</li>
  *   <li>需量节省：遥测无「基线需量」口径，恒按 0 计（防虚报，与 V4 回填口径一致），
@@ -77,8 +78,8 @@ public class TelemetryRevenueInputAssembler {
             log.warn("收益装配：站点无充电桩设备，充电量按 0 计 siteId={} date={}", siteId, date);
         }
 
-        // 3. 充电单价：evcs_pricing 站点启用行；无配置行按 0 计（宁可少计不可多计）
-        java.math.BigDecimal[] chargePrice = queryChargePricing(siteId);
+        // 3. 充电单价：账期日当天生效的 evcs_pricing 行（改价不回溯历史）；无则按 0 计（宁可少计不可多计）
+        java.math.BigDecimal[] chargePrice = queryChargePricing(siteId, date);
         TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
         PricePair price = scheme == null
                 ? new PricePair(BigDecimal.ZERO, BigDecimal.ZERO)
@@ -164,19 +165,27 @@ public class TelemetryRevenueInputAssembler {
     }
 
     /**
-     * 站点充电定价：evcs_pricing 当前启用行（site_id 唯一 enabled=1，V14）。
+     * 站点充电定价：取<b>账期日当天生效</b>的定价行，而非“当前启用行”。
      *
-     * <p>无配置行时电费/服务费均按 0 计并 log.warn（口径：宁可少计不可多计）。</p>
+     * <p>为什么按日期取：改价会失效旧行（enabled=0）并插入新行，历史行仍保留。
+     * 若按 enabled=1 取价，重算/补算历史日期时会拿今天的新价去算过去的充电收益，
+     * 改写历史计费。这里取 effective_date &lt;= 账期日 的最新一行（不看 enabled），
+     * 同日多次改价以后设者为准（id 降序）。</p>
+     *
+     * <p>账期日早于该站点首个定价生效日、或从未配置时，电费/服务费均按 0 计并 log.warn
+     * （口径：宁可少计不可多计——当时确实没有配置过价格）。</p>
      */
-    private java.math.BigDecimal[] queryChargePricing(Long siteId) {
+    private java.math.BigDecimal[] queryChargePricing(Long siteId, LocalDate date) {
         java.util.List<java.math.BigDecimal[]> row = jdbcTemplate.query(
                 "SELECT energy_price, service_price FROM evcs_pricing "
-                        + "WHERE site_id = ? AND enabled = 1 ORDER BY effective_date DESC LIMIT 1",
+                        + "WHERE site_id = ? AND effective_date <= ? "
+                        + "ORDER BY effective_date DESC, id DESC LIMIT 1",
                 (java.sql.ResultSet rs, int i) -> new java.math.BigDecimal[]{
                         rs.getBigDecimal("energy_price"), rs.getBigDecimal("service_price")},
-                siteId);
+                siteId, java.sql.Date.valueOf(date));
         if (row.isEmpty()) {
-            log.warn("收益装配：站点无 evcs_pricing 启用定价行，充电电费/服务费按 0 计 siteId={}", siteId);
+            log.warn("收益装配：站点在 {} 当日无生效的 evcs_pricing 定价，充电电费/服务费按 0 计 siteId={}",
+                    date, siteId);
             return new java.math.BigDecimal[]{java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO};
         }
         return row.get(0);

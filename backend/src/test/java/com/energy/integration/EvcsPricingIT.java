@@ -149,22 +149,67 @@ class EvcsPricingIT extends AbstractIT {
         assertTrue(violations(req(null, null, null)).size() >= 3, "必填缺失应被拒");
     }
 
-    /** 设置价格后，收益装配器读到的就是新价；改价后读到改后的价。 */
+    /** 未配置定价：任何日期都按 0 计（宁可少计）。 */
     @Test
-    void assemblerReadsNewPrice() {
-        LocalDate date = LocalDate.of(2026, 10, 15);
-        TelemetryRevenueInput none = assembler.assemble(SITE_ID, date);
+    void assemblerUsesZeroWhenNeverConfigured() {
+        TelemetryRevenueInput none = assembler.assemble(SITE_ID, LocalDate.of(2026, 10, 15));
         assertEquals(0, BigDecimal.ZERO.compareTo(none.chargeEnergyPrice()), "未配置按 0 计");
+        assertEquals(0, BigDecimal.ZERO.compareTo(none.chargeServicePrice()));
+    }
 
+    /**
+     * 改价不回溯历史：装配器按账期日取当天生效的定价行。
+     *
+     * <p>造数：10-01 起 0.8/0.6（后被 11-01 的新价失效，enabled=0），11-01 起 1.1/0.3。
+     * 重算 10 月的日期必须仍拿到旧价，否则补算历史会被新价改写。</p>
+     */
+    @Test
+    void priceChangeDoesNotRewriteHistory() {
+        jdbcTemplate.update(
+                "INSERT INTO evcs_pricing (tenant_id, site_id, energy_price, service_price, effective_date, enabled) "
+                        + "VALUES (1, ?, 0.8, 0.6, DATE '2026-10-01', 0)", SITE_ID);
+        jdbcTemplate.update(
+                "INSERT INTO evcs_pricing (tenant_id, site_id, energy_price, service_price, effective_date, enabled) "
+                        + "VALUES (1, ?, 1.1, 0.3, DATE '2026-11-01', 1)", SITE_ID);
+
+        // 改价前的历史日期：拿旧价（旧行虽已 enabled=0，仍是当日生效价）
+        TelemetryRevenueInput october = assembler.assemble(SITE_ID, LocalDate.of(2026, 10, 15));
+        assertEquals(0, new BigDecimal("0.8").compareTo(october.chargeEnergyPrice()), "10 月仍用旧价 0.8");
+        assertEquals(0, new BigDecimal("0.6").compareTo(october.chargeServicePrice()));
+
+        // 改价前一天仍旧价，生效当天起新价
+        TelemetryRevenueInput lastOld = assembler.assemble(SITE_ID, LocalDate.of(2026, 10, 31));
+        assertEquals(0, new BigDecimal("0.8").compareTo(lastOld.chargeEnergyPrice()));
+        TelemetryRevenueInput firstNew = assembler.assemble(SITE_ID, LocalDate.of(2026, 11, 1));
+        assertEquals(0, new BigDecimal("1.1").compareTo(firstNew.chargeEnergyPrice()));
+        assertEquals(0, new BigDecimal("0.3").compareTo(firstNew.chargeServicePrice()));
+
+        // 首个定价生效日之前：当时并无定价，按 0 计而不是借用后来的价
+        TelemetryRevenueInput beforeAny = assembler.assemble(SITE_ID, LocalDate.of(2026, 9, 30));
+        assertEquals(0, BigDecimal.ZERO.compareTo(beforeAny.chargeEnergyPrice()), "首个定价之前不借用后来价");
+        assertEquals(0, BigDecimal.ZERO.compareTo(beforeAny.chargeServicePrice()));
+    }
+
+    /**
+     * 经 setPrice 改价（生效日=今天）后，历史日期不受影响，今天及以后用新价；
+     * 同日连续改价以后设者为准。
+     */
+    @Test
+    void setPriceAppliesFromTodayOnly() {
+        LocalDate today = LocalDate.now();
         pricingService.setPrice(SITE_ID, new BigDecimal("0.7"), new BigDecimal("0.4"));
-        TelemetryRevenueInput first = assembler.assemble(SITE_ID, date);
-        assertEquals(0, new BigDecimal("0.7").compareTo(first.chargeEnergyPrice()));
-        assertEquals(0, new BigDecimal("0.4").compareTo(first.chargeServicePrice()));
 
+        TelemetryRevenueInput past = assembler.assemble(SITE_ID, today.minusDays(1));
+        assertEquals(0, BigDecimal.ZERO.compareTo(past.chargeEnergyPrice()), "改价前的日子不受今天定价影响");
+        TelemetryRevenueInput now = assembler.assemble(SITE_ID, today);
+        assertEquals(0, new BigDecimal("0.7").compareTo(now.chargeEnergyPrice()));
+        assertEquals(0, new BigDecimal("0.4").compareTo(now.chargeServicePrice()));
+
+        // 同日更正：以后设者为准，历史仍不受影响
         pricingService.setPrice(SITE_ID, new BigDecimal("1.1"), new BigDecimal("0.3"));
-        TelemetryRevenueInput second = assembler.assemble(SITE_ID, date);
-        assertEquals(0, new BigDecimal("1.1").compareTo(second.chargeEnergyPrice()));
-        assertEquals(0, new BigDecimal("0.3").compareTo(second.chargeServicePrice()));
+        assertEquals(0, new BigDecimal("1.1").compareTo(assembler.assemble(SITE_ID, today).chargeEnergyPrice()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(
+                assembler.assemble(SITE_ID, today.minusDays(1)).chargeEnergyPrice()));
     }
 
     /** HTTP 层：admin 读写通；普通用户可读自己站点、不可写、读他人站点 403；越界 400。 */

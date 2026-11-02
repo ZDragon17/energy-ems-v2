@@ -229,7 +229,7 @@ class RevenueReconciliationIT extends AbstractIT {
     }
 
     /**
-     * Wave C 口径：站点无 evcs_pricing 启用行 → 充电电费/服务费按 0 计（宁可少计）。
+     * Wave C 口径：站点在账期日当天无生效的 evcs_pricing 定价 → 充电电费/服务费按 0 计（宁可少计）。
      */
     @Test
     void should_zeroChargeRevenue_when_noPricingRow() {
