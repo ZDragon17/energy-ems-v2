@@ -24,6 +24,12 @@
         <ChartCard title="近 24 小时功率曲线" subtitle="kW" :loading="curve.loading.value" :error="curve.error.value" :empty="curveAllZero" :option="lineOption" height="320px" @retry="curve.reload" />
       </el-col>
     </el-row>
+
+    <el-row :gutter="16" style="margin-top: 16px">
+      <el-col :span="24">
+        <PvForecastCard />
+      </el-col>
+    </el-row>
   </PageContainer>
 </template>
 
@@ -36,6 +42,7 @@ import { barChartBase, lineChartBase, pieChartBase } from '@/utils/chartTheme'
 import request from '@/api/request'
 import { getEnergyComposition, getPowerCurve } from '@/api/revenue'
 import type { PowerCurve, PieItem } from '@/api/revenue'
+import PvForecastCard from '@/components/ai/PvForecastCard.vue'
 
 interface RankItem {
   name: string
