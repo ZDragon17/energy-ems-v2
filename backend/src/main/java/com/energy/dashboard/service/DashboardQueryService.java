@@ -376,14 +376,14 @@ public class DashboardQueryService {
     // ==================== 峰平谷电量构成（/revenue/energy-composition 真实化） ====================
 
     /**
-     * 最近账单日全站峰平谷电量（bill_daily）。
+     * 最近一个有电量的账单日全站峰平谷电量（bill_daily；跳过无遥测日生成的零电量账单，否则构成图恒为空）。
      */
     public List<Map<String, Object>> energyComposition() {
         // 子查询与外层各带一份可见站点过滤（同 latestRevenueSum）
         String vis = visibleSitesClause();
         String sql = "SELECT COALESCE(SUM(peak_kwh), 0) AS peak, COALESCE(SUM(flat_kwh), 0) AS flat, "
                 + "COALESCE(SUM(valley_kwh), 0) AS valley FROM bill_daily "
-                + "WHERE bill_date = (SELECT MAX(bill_date) FROM bill_daily WHERE 1 = 1" + vis + ")" + vis;
+                + "WHERE bill_date = (SELECT MAX(bill_date) FROM bill_daily WHERE COALESCE(peak_kwh,0)+COALESCE(flat_kwh,0)+COALESCE(valley_kwh,0) > 0" + vis + ")" + vis;
         List<Object> params = new ArrayList<>();
         addVisibleSiteParams(params);
         addVisibleSiteParams(params);
