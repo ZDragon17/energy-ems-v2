@@ -132,9 +132,12 @@ public class TelemetrySimulator {
     private Map<String, BigDecimal> loadCumulativeBase(String sn) {
         Map<String, BigDecimal> base = new HashMap<>();
         try {
+            // importKwh 是真累计（取全历史 MAX）；充电桩 chargeKwh 是当日累计，
+            // 只取今天的 MAX，否则重启后会把前一天的读数带进“今日充电量”
             jdbcTemplate.query(
                     "SELECT metric, MAX(value) AS max_value FROM device_telemetry"
-                            + " WHERE device_sn = ? AND metric IN ('importKwh', 'chargeKwh')"
+                            + " WHERE device_sn = ? AND (metric = 'importKwh'"
+                            + " OR (metric = 'chargeKwh' AND time >= CURRENT_DATE))"
                             + " GROUP BY metric",
                     rs -> {
                         BigDecimal v = rs.getBigDecimal("max_value");

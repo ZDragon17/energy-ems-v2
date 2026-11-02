@@ -126,8 +126,15 @@ class SimulatorCurveEngineTest {
         int idleTicks = 0;
         int sessionTicks = 0;
         BigDecimal prevKwh = BigDecimal.ZERO;
+        java.time.LocalDate prevDay = BASE.toLocalDate();
+        // 2880 拍=一整天，3000 拍会跨午夜：chargeKwh 是“当日累计”，日内单调、跨日清零
         for (int i = 0; i < 3000; i++) {
-            Map<String, BigDecimal> out = e.tick(BASE.plus(Duration.ofSeconds(30L * i)));
+            LocalDateTime now = BASE.plus(Duration.ofSeconds(30L * i));
+            if (!now.toLocalDate().equals(prevDay)) {
+                prevKwh = BigDecimal.ZERO;
+                prevDay = now.toLocalDate();
+            }
+            Map<String, BigDecimal> out = e.tick(now);
             double power = out.get("chargingPower").doubleValue();
             if (power == 0) {
                 idleTicks++;
@@ -136,11 +143,38 @@ class SimulatorCurveEngineTest {
                 sessionTicks++;
             }
             BigDecimal kwh = out.get("chargeKwh");
-            assertTrue(kwh.compareTo(prevKwh) >= 0, "第 " + i + " 拍 chargeKwh 回退");
+            assertTrue(kwh.compareTo(prevKwh) >= 0, "第 " + i + " 拍 chargeKwh 日内回退");
             prevKwh = kwh;
         }
         assertTrue(idleTicks > 0 && sessionTicks > 0, "长时间运行应同时出现空闲拍与会话拍");
         assertTrue(prevKwh.doubleValue() > 0, "累计充电量应大于 0");
+    }
+
+    /** 充电桩 chargeKwh 跨日第一拍清零：今日充电量不得带上昨天的读数。 */
+    @Test
+    void chargerCumulativeResetsAtDayBoundary() {
+        SimulatorCurveEngine e = engine("charger", 7);
+        BigDecimal endOfDay = BigDecimal.ZERO;
+        for (int i = 0; i < 2880; i++) {
+            endOfDay = e.tick(BASE.plus(Duration.ofSeconds(30L * i))).get("chargeKwh");
+        }
+        assertTrue(endOfDay.doubleValue() > 50, "前一天应已累计出可观的充电量，保证清零断言有意义");
+
+        BigDecimal nextDayFirst = e.tick(BASE.plusDays(1)).get("chargeKwh");
+        // 单拍最大增量：约 132 kW × 30s/3600 ≈ 1.1 kWh
+        assertTrue(nextDayFirst.doubleValue() < 2, "跨日第一拍应从当日增量起算，实际=" + nextDayFirst);
+    }
+
+    /** 电表 importKwh 是真累计读数（计费按差分取电量），跨日绝不能清零。 */
+    @Test
+    void meterImportKwhKeepsAccumulatingAcrossDays() {
+        SimulatorCurveEngine e = engine("meter", 9);
+        BigDecimal endOfDay = BigDecimal.ZERO;
+        for (int i = 0; i < 2880; i++) {
+            endOfDay = e.tick(BASE.plus(Duration.ofSeconds(30L * i))).get("importKwh");
+        }
+        BigDecimal nextDayFirst = e.tick(BASE.plusDays(1)).get("importKwh");
+        assertTrue(nextDayFirst.compareTo(endOfDay) >= 0, "importKwh 跨日不得回退/清零");
     }
 
     @Test

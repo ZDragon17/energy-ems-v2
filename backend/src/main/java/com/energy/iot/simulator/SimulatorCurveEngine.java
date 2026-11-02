@@ -55,6 +55,9 @@ public class SimulatorCurveEngine {
     private Double lastInverterTemp;
     private Double lastPcsTemp;
 
+    /** 上一拍所在日期：充电桩 chargeKwh 是“当日累计”，跨日第一拍清零（Dashboard 按日取 MAX） */
+    private java.time.LocalDate lastDay;
+
     /**
      * @param category       产品品类（须为 CATEGORY_METRICS 的 key）
      * @param tickSeconds    每拍间隔秒数（与调度周期一致，决定累计量差分步长）
@@ -83,6 +86,13 @@ public class SimulatorCurveEngine {
      * @return 指标名 → 值
      */
     public Map<String, BigDecimal> tick(LocalDateTime now) {
+        // 充电桩 chargeKwh 口径=当日累计（V4 种子、Dashboard 按日 MAX 均如此），
+        // 不清零则“今日充电量”会带上昨天的读数；电表 importKwh 是真累计，不在此清零
+        java.time.LocalDate today = now.toLocalDate();
+        if ("charger".equals(category) && lastDay != null && !today.equals(lastDay)) {
+            cumulative.put("chargeKwh", 0.0);
+        }
+        lastDay = today;
         return switch (category) {
             case "meter" -> meterTick(now);
             case "inverter" -> inverterTick(now);
