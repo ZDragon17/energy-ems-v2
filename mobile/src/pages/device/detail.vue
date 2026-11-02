@@ -2,97 +2,87 @@
   <view class="detail">
     <view class="card">
       <view class="card-title">
-        <text>实时数据</text>
-        <text class="text-muted">刷新于 {{ updateTime }}</text>
+        <text>{{ device?.name || '设备详情' }}</text>
+        <text class="text-muted">{{ device?.status === 'online' ? '在线' : '离线' }}</text>
       </view>
-      <view class="realtime">
-        <view class="rt-item">
-          <text class="rt-value">{{ realtime.soc.toFixed(0) }}%</text>
-          <text class="rt-label">SOC</text>
-        </view>
-        <view class="rt-item">
-          <text class="rt-value">{{ realtime.power.toFixed(2) }} kW</text>
-          <text class="rt-label">功率</text>
-        </view>
-        <view class="rt-item">
-          <text class="rt-value">{{ realtime.temperature.toFixed(1) }} ℃</text>
-          <text class="rt-label">温度</text>
-        </view>
+      <view v-if="device" class="flex-row meta">
+        <text class="text-muted">SN：{{ device.sn }}</text>
+        <text class="text-muted">心跳：{{ fmtTime(device.lastHeartbeat) || '-' }}</text>
       </view>
-      <view class="realtime">
-        <view class="rt-item">
-          <text class="rt-value">{{ realtime.voltage.toFixed(1) }} V</text>
-          <text class="rt-label">电压</text>
-        </view>
-        <view class="rt-item">
-          <text class="rt-value">{{ realtime.current.toFixed(1) }} A</text>
-          <text class="rt-label">电流</text>
-        </view>
+      <view v-if="error" class="error-text">{{ error }}</view>
+    </view>
+
+    <!-- 设备影子：后端物模型属性名不固定，逐项罗列 -->
+    <view class="card">
+      <view class="card-title">
+        <text>实时状态</text>
+        <text class="text-muted">刷新于 {{ updateTime || '-' }}</text>
+      </view>
+      <view v-if="!entries.length" class="text-muted empty-text">
+        {{ stateLoading ? '加载中...' : '暂无实时数据（设备未上报或离线）' }}
+      </view>
+      <view v-for="e in entries" :key="e.key" class="state-row">
+        <text class="text-muted">{{ e.key }}</text>
+        <text class="state-value">{{ e.value }}</text>
       </view>
     </view>
 
-    <view class="card">
-      <view class="card-title"><text>远程控制</text></view>
-      <view class="control-row">
-        <button class="ctrl charge" @tap="onControl('charge')">充电</button>
-        <button class="ctrl discharge" @tap="onControl('discharge')">放电</button>
-        <button class="ctrl stop" @tap="onControl('stop')">停机</button>
-      </view>
+    <!-- 储能 PCS：站点运行模式切换（后端无直接充放电指令，统一走策略版本） -->
+    <view v-if="isPcs" class="card">
+      <view class="card-title"><text>运行模式</text></view>
+      <StrategySwitch :device-id="deviceId" :device-name="device?.name || ''" />
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import {
-  getDeviceRealtime,
-  deviceControl,
-  type DeviceRealtime
-} from '@/api/device'
+import { getDevice, getDeviceState, getProducts, type DeviceItem, type ProductItem } from '@/api/device'
+import { fmtTime } from '@/utils/format'
+import StrategySwitch from '@/components/StrategySwitch.vue'
 
-const deviceId = ref('')
+const deviceId = ref(0)
+const device = ref<DeviceItem | null>(null)
+const products = ref<ProductItem[]>([])
+const state = ref<Record<string, unknown>>({})
+const stateLoading = ref(false)
 const updateTime = ref('')
+const error = ref('')
 
-const realtime = ref<DeviceRealtime>({
-  soc: 0,
-  power: 0,
-  temperature: 0,
-  voltage: 0,
-  current: 0
-})
+const isPcs = computed(() =>
+  products.value.some((p) => p.id === device.value?.productId && p.category === 'pcs')
+)
+
+const entries = computed(() =>
+  Object.entries(state.value).map(([key, value]) => ({
+    key,
+    value: typeof value === 'object' ? JSON.stringify(value) : String(value ?? '-')
+  }))
+)
 
 async function load() {
   if (!deviceId.value) return
+  error.value = ''
   try {
-    realtime.value = await getDeviceRealtime(deviceId.value)
-    updateTime.value = new Date().toLocaleTimeString('zh-CN')
+    device.value = await getDevice(deviceId.value)
+    products.value = await getProducts()
   } catch (e) {
-    console.error('load realtime failed', e)
+    error.value = e instanceof Error ? e.message : String(e)
   }
-}
-
-async function onControl(action: 'charge' | 'discharge' | 'stop') {
-  const labelMap = { charge: '充电', discharge: '放电', stop: '停机' }
-  const confirmed = await new Promise<boolean>((resolve) => {
-    uni.showModal({
-      title: '远程控制',
-      content: `确认下发${labelMap[action]}指令？`,
-      success: (r) => resolve(r.confirm)
-    })
-  })
-  if (!confirmed) return
+  stateLoading.value = true
   try {
-    await deviceControl(deviceId.value, action)
-    uni.showToast({ title: '指令已下发', icon: 'success' })
-    setTimeout(() => load(), 1500)
-  } catch (e) {
-    console.error('control failed', e)
+    state.value = await getDeviceState(deviceId.value)
+    updateTime.value = new Date().toLocaleTimeString('zh-CN')
+  } catch {
+    state.value = {}
+  } finally {
+    stateLoading.value = false
   }
 }
 
 onLoad((options) => {
-  deviceId.value = options?.id || ''
+  deviceId.value = Number(options?.id || 0)
 })
 
 onMounted(() => {
@@ -101,29 +91,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.realtime {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-around;
-  margin: 24rpx 0;
-}
-
-.rt-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.rt-value {
-  font-size: 36rpx;
-  font-weight: 600;
-  color: #1aad19;
-}
-
-.rt-label {
-  font-size: 24rpx;
-  color: #999;
-  margin-top: 8rpx;
+.meta {
+  margin-top: 12rpx;
+  justify-content: space-between;
 }
 
 .card-title {
@@ -135,30 +105,32 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.control-row {
+.state-row {
   display: flex;
   flex-direction: row;
   justify-content: space-between;
-  margin-top: 24rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #f5f5f5;
+  font-size: 26rpx;
 }
 
-.ctrl {
-  flex: 1;
-  margin: 0 12rpx;
-  color: #fff;
-  font-size: 28rpx;
-  border-radius: 40rpx;
+.state-row:last-child {
+  border-bottom: none;
 }
 
-.ctrl.charge {
-  background: #1aad19;
+.state-value {
+  font-weight: 600;
+  color: #1aad19;
 }
 
-.ctrl.discharge {
-  background: #ff9500;
+.error-text {
+  color: #ff3b30;
+  font-size: 26rpx;
+  margin-top: 12rpx;
 }
 
-.ctrl.stop {
-  background: #ff3b30;
+.empty-text {
+  text-align: center;
+  padding: 40rpx 0;
 }
 </style>

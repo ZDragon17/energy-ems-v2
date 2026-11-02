@@ -8,13 +8,12 @@
 
     <view class="form">
       <view class="input-row">
-        <text class="label">手机号</text>
+        <text class="label">账号</text>
         <input
-          v-model="phone"
+          v-model="username"
           class="input"
-          type="number"
-          maxlength="11"
-          placeholder="请输入手机号"
+          type="text"
+          placeholder="请输入用户名"
         />
       </view>
       <view class="input-row">
@@ -46,13 +45,14 @@ import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
 
-const phone = ref('')
+const username = ref('')
 const password = ref('')
 const loading = ref(false)
 
 function validate(): boolean {
-  if (!/^1\d{10}$/.test(phone.value)) {
-    uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
+  // 后端登录以用户名+口令（/api/auth/login），没有短信验证码通道
+  if (!username.value.trim()) {
+    uni.showToast({ title: '请输入用户名', icon: 'none' })
     return false
   }
   if (!password.value || password.value.length < 6) {
@@ -66,11 +66,12 @@ async function onSubmit() {
   if (!validate()) return
   loading.value = true
   try {
-    await userStore.login(phone.value, password.value)
+    await userStore.login(username.value.trim(), password.value)
     uni.showToast({ title: '登录成功', icon: 'success' })
-    uni.switchTab({ url: '/src/pages/home/home' })
+    uni.switchTab({ url: '/pages/home/home' })
   } catch (e) {
-    console.error('login failed', e)
+    // 后端拒绝（账号/口令错误、限流）原样展示 message，不静默
+    uni.showToast({ title: e instanceof Error ? e.message : '登录失败', icon: 'none' })
   } finally {
     loading.value = false
   }

@@ -4,6 +4,7 @@ frontend/dist/
 frontend/node_modules/
 mobile/node_modules/
 mobile/unpackage/
+mobile/dist/
 *.log
 .idea/
 *.iml

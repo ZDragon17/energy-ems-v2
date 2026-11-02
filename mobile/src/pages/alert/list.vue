@@ -9,68 +9,83 @@
       <view class="flex-between">
         <view class="flex-row">
           <view class="dot" :class="levelClass(a.level)"></view>
-          <text class="alert-title">{{ a.title }}</text>
+          <text class="alert-title">{{ a.levelLabel || a.level }}</text>
         </view>
-        <text class="text-muted">{{ a.occurTime }}</text>
+        <text class="text-muted">{{ fmtTime(a.occurTime) }}</text>
       </view>
       <view class="flex-row sub">
-        <text class="text-muted">{{ a.deviceName }}</text>
-        <text class="level-tag" :class="levelClass(a.level)">{{ levelText(a.level) }}</text>
+        <text class="text-muted">{{ a.message }}</text>
+        <text class="level-tag" :class="levelClass(a.level)">{{ statusText(a.status) }}</text>
       </view>
       <view v-if="a.expanded" class="detail">
-        <text class="detail-text">{{ a.content }}</text>
-        <text v-if="!a.read" class="mark-read" @tap.stop="onRead(a)">标记已读</text>
+        <text class="detail-text">指标 {{ a.metric || '-' }} = {{ a.value ?? '-' }}</text>
+        <text
+          v-if="a.status === 'active'"
+          class="mark-read"
+          @tap.stop="onAck(a)"
+        >确认告警</text>
       </view>
     </view>
 
     <view v-if="!list.length" class="empty">
-      <text class="text-muted">暂无告警</text>
+      <text class="text-muted">{{ error || '暂无告警' }}</text>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { getAlertList, readAlert, type AlertItem, type AlertLevel } from '@/api/alert'
+import { getAlertList, ackAlert, type AlertItem } from '@/api/alert'
+import { fmtTime } from '@/utils/format'
 
 interface AlertVM extends AlertItem {
   expanded: boolean
 }
 
 const list = ref<AlertVM[]>([])
+const error = ref('')
 
 async function load() {
+  error.value = ''
   try {
     const res = await getAlertList()
-    list.value = res.map((i) => ({ ...i, expanded: false }))
+    list.value = (res.records || []).map((i) => ({ ...i, expanded: false }))
   } catch (e) {
-    console.error('load alert failed', e)
+    error.value = e instanceof Error ? e.message : String(e)
   }
 }
 
-function levelClass(level: AlertLevel): string {
-  if (level === 1) return 'l1'
-  if (level === 2) return 'l2'
+function levelClass(level: string): string {
+  if (level === 'urgent') return 'l1'
+  if (level === 'important') return 'l2'
   return 'l3'
 }
 
-function levelText(level: AlertLevel): string {
-  if (level === 1) return '紧急'
-  if (level === 2) return '重要'
-  return '提示'
+function statusText(status: string): string {
+  if (status === 'active') return '未处理'
+  if (status === 'ack') return '已确认'
+  return '已恢复'
 }
 
 function toggle(a: AlertVM) {
   a.expanded = !a.expanded
 }
 
-async function onRead(a: AlertVM) {
+async function onAck(a: AlertVM) {
+  const ok = await new Promise<boolean>((resolve) => {
+    uni.showModal({
+      title: '确认告警',
+      content: '确认后该告警标记为已处理，继续？',
+      success: (r) => resolve(r.confirm)
+    })
+  })
+  if (!ok) return
   try {
-    await readAlert(a.id)
-    a.read = true
-    uni.showToast({ title: '已标记', icon: 'success' })
+    await ackAlert(a.id)
+    a.status = 'ack'
+    uni.showToast({ title: '已确认', icon: 'success' })
   } catch (e) {
-    console.error('read alert failed', e)
+    uni.showToast({ title: e instanceof Error ? e.message : '操作失败', icon: 'none' })
   }
 }
 
@@ -124,6 +139,8 @@ onMounted(() => {
   font-size: 20rpx;
   padding: 4rpx 12rpx;
   border-radius: 8rpx;
+  flex-shrink: 0;
+  margin-left: 16rpx;
 }
 
 .detail {

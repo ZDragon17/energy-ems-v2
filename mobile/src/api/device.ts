@@ -1,36 +1,45 @@
 import request from './request'
 
+/** 后端 DeviceInstance（GET /api/devices 返回全量数组，不分页） */
 export interface DeviceItem {
-  id: string
-  name: string
+  id: number
+  siteId: number
+  productId?: number
   sn: string
-  type: string
-  online: boolean
+  name: string
+  protocol?: string
+  status: string // online / offline
+  lastHeartbeat?: string
 }
 
-export interface DeviceRealtime {
-  soc: number
-  power: number
-  temperature: number
-  voltage: number
-  current: number
+/** 后端产品模板，category 区分 pcs / inverter / meter / charger */
+export interface ProductItem {
+  id: number
+  name: string
+  category: string
 }
 
-/** GET /api/device/list */
+/** GET /api/devices */
 export function getDeviceList() {
-  return request<DeviceItem[]>({ url: '/device/list' })
+  return request<DeviceItem[]>({ url: '/devices' })
 }
 
-/** GET /api/device/:id/realtime */
-export function getDeviceRealtime(id: string) {
-  return request<DeviceRealtime>({ url: `/device/${id}/realtime` })
+/** GET /api/devices/{id} */
+export function getDevice(id: number | string) {
+  return request<DeviceItem>({ url: `/devices/${id}` })
 }
 
-/** POST /api/device/:id/control 远程控制 */
-export function deviceControl(id: string, action: 'charge' | 'discharge' | 'stop') {
-  return request<void>({
-    url: `/device/${id}/control`,
-    method: 'POST',
-    data: { action }
-  })
+/** GET /api/devices/{id}/state 设备影子最新状态（物模型属性 → 值，可能为空对象） */
+export function getDeviceState(id: number | string) {
+  return request<Record<string, unknown>>({ url: `/devices/${id}/state` })
+}
+
+/** GET /api/devices/products 产品模板列表（用于显示设备类型、筛选 PCS） */
+export function getProducts() {
+  return request<ProductItem[]>({ url: '/devices/products' })
+}
+
+/** GET /api/devices/{id}/lifecycle-events 设备履历 */
+export function getLifecycleEvents(id: number | string) {
+  return request<unknown[]>({ url: `/devices/${id}/lifecycle-events` })
 }

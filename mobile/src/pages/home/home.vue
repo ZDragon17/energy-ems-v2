@@ -1,46 +1,47 @@
 <template>
   <view class="home">
-    <!-- 顶部问候 + 天气 -->
+    <!-- 顶部问候（天气无数据源，已移除） -->
     <view class="header">
       <view>
         <text class="hello">您好，{{ nickname }}</text>
         <text class="date">{{ today }}</text>
       </view>
-      <view class="weather">
-        <text class="weather-text">{{ weather.text }} {{ weather.temperature }}℃</text>
-      </view>
     </view>
 
-    <!-- 4 个数据卡片 -->
-    <view class="grid">
-      <view class="grid-item card">
-        <text class="grid-label">今日用电量</text>
-        <text class="grid-value">{{ overview.todayEnergy.toFixed(2) }}<text class="unit">kWh</text></text>
-      </view>
+    <view v-if="ovError" class="card error-text">概览加载失败：{{ ovError }}</view>
+
+    <!-- 4 个数据卡片：口径见 api/home.ts；Stale 表示非今日数据 -->
+    <view v-else class="grid">
       <view class="grid-item card">
         <text class="grid-label">今日收益</text>
-        <text class="grid-value">¥{{ overview.todayRevenue.toFixed(2) }}</text>
+        <text class="grid-value">¥{{ fmtNum(overview.todayRevenue) }}</text>
       </view>
       <view class="grid-item card">
-        <text class="grid-label">储能 SOC</text>
-        <text class="grid-value">{{ overview.soc.toFixed(0) }}<text class="unit">%</text></text>
+        <text class="grid-label">储能 SOC{{ overview.socStale ? '（非实时）' : '' }}</text>
+        <text class="grid-value">{{ fmtNum(overview.soc, 0) }}<text class="unit">%</text></text>
       </view>
       <view class="grid-item card">
-        <text class="grid-label">光伏功率</text>
-        <text class="grid-value">{{ overview.pvPower.toFixed(2) }}<text class="unit">kW</text></text>
+        <text class="grid-label">变压器负荷率{{ overview.transformerStale ? '（非实时）' : '' }}</text>
+        <text class="grid-value">{{ fmtNum(overview.transformerLoadPct, 1) }}<text class="unit">%</text></text>
+      </view>
+      <view class="grid-item card">
+        <text class="grid-label">今日充电量</text>
+        <text class="grid-value">{{ fmtNum(overview.todayChargeKwh) }}<text class="unit">kWh</text></text>
       </view>
     </view>
 
-    <!-- 近 7 天发电量柱状图（纯 div） -->
+    <!-- 光伏逐时功率柱状图（纯 div），取后端最近完整数据日 -->
     <view class="card">
       <view class="card-title">
-        <text>近 7 天发电量</text>
-        <text class="text-muted">单位：kWh</text>
+        <text>光伏功率曲线</text>
+        <text class="text-muted">{{ curve?.dataDate || '' }}{{ curve?.stale ? '（历史）' : '' }} 单位：kW</text>
       </view>
-      <view class="chart">
+      <view v-if="curveError" class="error-text">{{ curveError }}</view>
+      <view v-else-if="!pvPoints.length" class="text-muted empty-text">{{ loading ? '加载中...' : '暂无功率数据' }}</view>
+      <view v-else class="chart">
         <view
-          v-for="item in generation7d"
-          :key="item.date"
+          v-for="(item, idx) in pvPoints"
+          :key="item.hour"
           class="bar-col"
         >
           <view class="bar-wrap">
@@ -49,40 +50,36 @@
               :style="{ height: barHeight(item.value) + 'rpx' }"
             ></view>
           </view>
-          <text class="bar-label">{{ item.date }}</text>
+          <!-- 24 根柱子标签过密，每 4 小时标一次 -->
+          <text class="bar-label">{{ idx % 4 === 0 ? item.hour.slice(0, 2) : '' }}</text>
         </view>
       </view>
     </view>
 
-    <!-- 快捷入口 -->
-    <view class="quick card">
-      <view class="quick-item" @tap="onQuickAction('charge')">
-        <view class="quick-icon charge">充</view>
-        <text>一键充电</text>
-      </view>
-      <view class="quick-item" @tap="onQuickAction('discharge')">
-        <view class="quick-icon discharge">放</view>
-        <text>一键放电</text>
-      </view>
-      <view class="quick-item" @tap="onQuickAction('stop')">
-        <view class="quick-icon stop">停</view>
-        <text>停止运行</text>
-      </view>
+    <!-- 站点运行模式切换（替代原"一键充放电"：后端无直接充放电接口） -->
+    <view class="card">
+      <view class="card-title"><text>站点运行模式</text></view>
+      <view v-if="pcsError" class="error-text">{{ pcsError }}</view>
+      <view v-else-if="!pcsDevices.length" class="text-muted">{{ loading ? '加载中...' : '暂无储能 PCS 设备' }}</view>
+      <template v-else>
+        <picker :range="pcsDevices" range-key="label" :value="pcsIndex" @change="onPcsChange">
+          <view class="picker">目标站点设备：{{ pcsDevices[pcsIndex].label }} ▾</view>
+        </picker>
+        <StrategySwitch :device-id="pcsDevices[pcsIndex].id" :device-name="pcsDevices[pcsIndex].name" />
+      </template>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import {
-  getHomeOverview,
-  getGeneration7d,
-  getWeather,
-  remoteAction,
-  type HomeOverview,
-  type DayGeneration,
-  type WeatherInfo
-} from '@/api/home'
+import { onPullDownRefresh } from '@dcloudio/uni-app'
+import { getHomeOverview, getPowerCurve, type HomeOverview, type PowerCurve } from '@/api/home'
+import { getDeviceList, getProducts } from '@/api/device'
+import { getSites } from '@/api/revenue'
+import { errMsg } from '@/api/request'
+import { fmtNum } from '@/utils/format'
+import StrategySwitch from '@/components/StrategySwitch.vue'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
@@ -95,73 +92,77 @@ const today = new Date().toLocaleDateString('zh-CN', {
   weekday: 'long'
 })
 
-const overview = ref<HomeOverview>({
-  todayEnergy: 0,
-  todayRevenue: 0,
-  soc: 0,
-  pvPower: 0
+const loading = ref(false)
+const overview = ref<HomeOverview>({})
+const ovError = ref('')
+const curve = ref<PowerCurve | null>(null)
+const curveError = ref('')
+
+interface PcsOption { id: number; name: string; label: string }
+const pcsDevices = ref<PcsOption[]>([])
+const pcsIndex = ref(0)
+const pcsError = ref('')
+
+const pvPoints = computed(() => {
+  const c = curve.value
+  if (!c || !c.hours?.length) return []
+  return c.hours.map((hour, i) => ({ hour, value: c.pv?.[i] ?? 0 }))
 })
 
-const generation7d = ref<DayGeneration[]>([])
-
-const weather = ref<WeatherInfo>({
-  city: '',
-  temperature: 0,
-  text: '晴'
-})
-
-const maxValue = computed(() => {
-  return generation7d.value.reduce((m, i) => Math.max(m, i.value), 0) || 1
-})
+const maxValue = computed(() => pvPoints.value.reduce((m, i) => Math.max(m, i.value), 0) || 1)
 
 function barHeight(value: number): number {
-  // 最高 240rpx
-  return Math.round((value / maxValue.value) * 240)
+  // 最高 240rpx；负值（理论上光伏不会出现）按 0 处理
+  return Math.round((Math.max(value, 0) / maxValue.value) * 240)
+}
+
+/** 储能 PCS 设备 = 产品模板 category 为 pcs 的设备（设备行本身无类型字段），与 Web 策略面板一致 */
+async function loadPcsDevices() {
+  pcsError.value = ''
+  try {
+    const [devices, products, sites] = await Promise.all([
+      getDeviceList(),
+      getProducts(),
+      getSites().catch(() => null) // 站点名仅用于展示，失败不影响下发
+    ])
+    const pcsIds = new Set(products.filter((p) => p.category === 'pcs').map((p) => p.id))
+    const siteName = new Map((sites?.records || []).map((s) => [s.id, s.name]))
+    pcsDevices.value = devices
+      .filter((d) => d.productId != null && pcsIds.has(d.productId))
+      .map((d) => ({ id: d.id, name: d.name, label: `${siteName.get(d.siteId) || '站点' + d.siteId} / ${d.name}` }))
+    if (pcsIndex.value >= pcsDevices.value.length) pcsIndex.value = 0
+  } catch (e) {
+    pcsError.value = errMsg(e)
+  }
+}
+
+function onPcsChange(e: { detail: { value: number | string } }) {
+  pcsIndex.value = Number(e.detail.value)
 }
 
 async function loadData() {
-  try {
-    const [ov, list, w] = await Promise.all([
-      getHomeOverview(),
-      getGeneration7d(),
-      getWeather()
-    ])
-    overview.value = ov
-    generation7d.value = list
-    weather.value = w
-  } catch (e) {
-    console.error('load home data failed', e)
-  }
-}
-
-async function onQuickAction(action: 'charge' | 'discharge' | 'stop') {
-  const labelMap = { charge: '一键充电', discharge: '一键放电', stop: '停止运行' }
-  const confirmed = await new Promise<boolean>((resolve) => {
-    uni.showModal({
-      title: '提示',
-      content: `确认执行${labelMap[action]}？`,
-      success: (r) => resolve(r.confirm)
-    })
-  })
-  if (!confirmed) return
-  try {
-    await remoteAction(action)
-    uni.showToast({ title: '指令已下发', icon: 'success' })
-  } catch (e) {
-    console.error('remote action failed', e)
-  }
+  loading.value = true
+  // 各卡片独立加载，单个接口失败只影响对应卡片
+  await Promise.all([
+    getHomeOverview()
+      .then((ov) => { overview.value = ov || {}; ovError.value = '' })
+      .catch((e) => { ovError.value = errMsg(e) }),
+    getPowerCurve()
+      .then((c) => { curve.value = c; curveError.value = '' })
+      .catch((e) => { curveError.value = errMsg(e) }),
+    loadPcsDevices()
+  ])
+  loading.value = false
 }
 
 onMounted(() => {
   loadData()
 })
 
-// 下拉刷新
-defineExpose({
-  onPullDownRefresh: async () => {
-    await loadData()
-    uni.stopPullDownRefresh()
-  }
+// 页面级下拉刷新（pages.json 已开启 enablePullDownRefresh）
+onPullDownRefresh(async () => {
+  await loadData()
+  uni.stopPullDownRefresh()
 })
 </script>
 
@@ -191,9 +192,20 @@ defineExpose({
   margin-top: 8rpx;
 }
 
-.weather-text {
+.error-text {
+  color: #ff3b30;
   font-size: 26rpx;
-  color: #666;
+}
+
+.empty-text {
+  text-align: center;
+  padding: 60rpx 0;
+}
+
+.picker {
+  font-size: 26rpx;
+  color: #333;
+  padding: 12rpx 0 20rpx;
 }
 
 .grid {
@@ -260,7 +272,7 @@ defineExpose({
 }
 
 .bar {
-  width: 32rpx;
+  width: 16rpx;
   background: linear-gradient(180deg, #4cd964, #1aad19);
   border-radius: 8rpx 8rpx 0 0;
   min-height: 4rpx;
@@ -270,43 +282,5 @@ defineExpose({
   font-size: 20rpx;
   color: #999;
   margin-top: 8rpx;
-}
-
-.quick {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-around;
-}
-
-.quick-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  font-size: 26rpx;
-  color: #666;
-}
-
-.quick-icon {
-  width: 80rpx;
-  height: 80rpx;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 28rpx;
-  margin-bottom: 12rpx;
-}
-
-.quick-icon.charge {
-  background: #1aad19;
-}
-
-.quick-icon.discharge {
-  background: #ff9500;
-}
-
-.quick-icon.stop {
-  background: #ff3b30;
 }
 </style>

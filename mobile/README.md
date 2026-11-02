@@ -1,93 +1,74 @@
-# 户用能源管理 APP（mobile）
+# 移动端 App（mobile）
 
-基于 **uni-app + Vue3 + TypeScript + Vite + Pinia** 的户用光伏储能能源管理移动端工程。
+基于 **uni-app + Vue3 + TypeScript + Vite + Pinia** 的储能电站移动管理端，对接 energy-ems-v2 后端（Spring Boot, 端口 8081）。
 
 ## 技术栈
 
 - uni-app（Vue3 `script setup` + TypeScript）
-- UI：uni-ui 基础组件 + 原生 view/input/button
 - 状态管理：Pinia
-- 请求：uni.request 统一封装，baseURL 开发环境 `http://localhost:8080/api`
-- 图表：首页近 7 天发电量用 div 柱状图；收益页用 conic-gradient 环形图，无第三方图表依赖
+- 请求：uni.request 统一封装（H5 走 vite 代理同源免 CORS；小程序直连绝对地址）
+- 图表：纯 div/conic-gradient 实现，无第三方图表依赖
 
 ## 目录结构
 
 ```
 mobile/
-├── package.json
-├── vite.config.ts
-├── tsconfig.json
-├── index.html
+├── vite.config.ts            # H5 dev proxy：/api → http://localhost:8081
 ├── src/
+│   ├── env.d.ts
 │   ├── main.ts               # 入口（createSSRApp + Pinia）
-│   ├── App.vue               # 根组件
 │   ├── pages.json            # 路由 + tabBar
-│   ├── manifest.json         # uni-app 配置
 │   ├── api/
-│   │   ├── request.ts         # uni.request 封装 / token 注入 / 401 跳转
-│   │   ├── auth.ts           # 登录 / 资料 / 登出
-│   │   ├── home.ts           # 首页概览 / 7 天发电 / 天气 / 远程指令
-│   │   ├── device.ts         # 设备列表 / 实时数据 / 远程控制
-│   │   ├── revenue.ts        # 收益报表（日/月）
-│   │   └── alert.ts          # 告警列表 / 标记已读
-│   ├── stores/
-│   │   └── user.ts           # 用户态：token、登录、登出、手机号脱敏
-│   ├── pages/
-│   │   ├── login/login.vue
-│   │   ├── home/home.vue
-│   │   ├── device/list.vue
-│   │   ├── device/detail.vue
-│   │   ├── revenue/report.vue
-│   │   ├── alert/list.vue
-│   │   └── user/profile.vue
-│   └── static/
-│       └── logo.png          # 占位图，可替换
-└── README.md
+│   │   ├── request.ts        # uni.request 封装 / token 注入 / 401 跳转
+│   │   ├── auth.ts           # POST /api/auth/login、/me、/logout
+│   │   ├── home.ts           # GET /api/revenue/overview、/api/revenue/power-curve
+│   │   ├── device.ts         # GET /api/devices、/api/devices/{id}/state、/products
+│   │   ├── revenue.ts        # GET /api/revenue/daily、/api/billing/monthly、/api/sites
+│   │   ├── alert.ts          # GET /api/alert/records、POST /{id}/ack
+│   │   └── strategy.ts       # GET /api/devices/{id}/strategy、PUT /api/devices/strategy
+│   ├── components/
+│   │   ├── StrategySwitch.vue # 站点运行模式切换（策略版本发布）
+│   │   └── AppSwitch.vue     # 内置 switch 包装（规避 vue-tsc SVG 误判）
+│   ├── stores/user.ts        # token、角色、登录/登出、手机号脱敏
+│   └── pages/
+│       ├── login/login.vue   # 用户名 + 密码
+│       ├── home/home.vue     # 概览卡片 / 光伏曲线 / 站点模式切换
+│       ├── device/list.vue   # 设备列表（在线状态、类型徽标）
+│       ├── device/detail.vue # 设备影子实时状态；PCS 显示模式切换
+│       ├── revenue/report.vue# 日收益 / 月账单
+│       ├── alert/list.vue    # 告警列表 + 确认
+│       └── user/profile.vue  # 个人信息 / 通知开关 / 退出
 ```
 
-## 运行方式
-
-### 方式一：HBuilderX（推荐）
-
-1. 打开 HBuilderX → 文件 → 导入 → 从本地目录导入，选择本 `mobile/` 目录。
-2. 菜单「运行」→ 运行到浏览器 → Chrome，即可在浏览器中调试 H5。
-3. 运行到小程序模拟器需先在 manifest.json 中填入对应小程序 AppID。
-
-### 方式二：命令行（Vite）
+## 运行
 
 ```bash
-# 安装依赖（本仓库未提交 node_modules）
 npm install
-
-# 运行到 H5，浏览器访问 http://localhost:5173
-npm run dev:h5
-
-# 构建 H5
-npm run build:h5
-
-# 构建微信小程序
-npm run build:mp-weixin
+npm run dev:h5        # H5 开发，http://localhost:5173
+npm run build:h5      # H5 构建
+npm run type-check    # vue-tsc --noEmit
 ```
 
-后端接口约定：
-- 开发环境 H5 通过 `vite.config.ts` 中 `proxy` 把 `/api` 代理到 `http://localhost:8080`。
-- 业务响应统一为 `{ code: 0, message: '', data: ... }`，`code === 0` 视为成功。
-- 登录成功后 token 通过 `uni.setStorageSync('access_token', token)` 持久化，后续请求自动带 `Authorization: Bearer <token>`。
+后端联调约定：
 
-## 页面路由表
+- H5 开发态由 `vite.config.ts` 把 `/api` 代理到 `http://localhost:8081`（后端常驻端口）。
+- 小程序端没有代理能力，默认直连 `http://localhost:8081/api`；部署到真实域名时设 `VITE_API_BASE_URL`。
+- 业务响应统一 `{ code, message, data }`，code 0/200 视为成功；HTTP 401 或信封 code 401 清 token 跳登录。
+- token 经 `uni.setStorageSync('access_token', ...)` 持久化，请求自动带 `Authorization: Bearer <token>`。
 
-| 路径 | 页面 | 是否 tabBar | 说明 |
-| --- | --- | --- | --- |
-| `/src/pages/home/home` | 首页 | ✅ | 问候/天气、4 个数据卡、7 天发电柱状图、一键充放/停机 |
-| `/src/pages/device/list` | 设备列表 | ✅ | 设备卡片（在线绿点/离线灰点），点击进详情 |
-| `/src/pages/device/detail?id=xxx` | 设备详情 | ❌ | 实时 SOC/功率/温度/电压/电流 + 远程充/放/停 |
-| `/src/pages/revenue/report` | 收益报表 | ✅ | 日/月切换、汇总、收益构成环形占比、明细列表 |
-| `/src/pages/alert/list` | 告警列表 | ✅ | 三级颜色点（红/橙/蓝），点击展开详情、标记已读 |
-| `/src/pages/user/profile` | 我的 | ✅ | 头像/昵称/脱敏手机号、通知开关、退出登录 |
-| `/src/pages/login/login` | 登录 | ❌ | 手机号 + 密码登录，POST /api/auth/login |
+## 页面与接口对照
 
-## 规范
+| 页面 | 接口 | 说明 |
+| --- | --- | --- |
+| 首页 | `/api/revenue/overview`、`/api/revenue/power-curve`、`/api/devices`+`/api/devices/products`、`/api/sites` | 概览卡片逐项独立加载，单个失败不白屏；数据非今日时标注（非实时/历史） |
+| 站点模式 | `GET /api/devices/{id}/strategy`、`PUT /api/devices/strategy` | 替代原"一键充放电"——后端无直接充放电指令，统一走站点策略版本（draft→canary 99→active），执行引擎默认演练模式不操作实体电池；下发需管理员角色，二次确认 |
+| 设备 | `/api/devices`、`/api/devices/{id}`、`/api/devices/{id}/state` | 设备类型经 productId→产品模板 category 映射；影子属性名不固定，逐项罗列 |
+| 收益 | `/api/revenue/daily`、`/api/billing/monthly` | 合计口径为列表合计（冲正与原行同日相抵） |
+| 告警 | `/api/alert/records`、`POST /api/alert/records/{id}/ack` | 级别 urgent/important/info；确认即处理（后端无"已读"） |
+| 我的 | `/api/auth/me`、`POST /api/auth/logout` | 通知开关仅本地存储，后端无推送通道 |
 
-- 所有页面统一使用 `<script setup lang="ts">`。
-- 所有金额展示统一 `toFixed(2)`，电量/功率保留 2 位小数。
-- 后端联调前页面会因接口失败走 catch 分支，数据保持初始 0 状态，不会白屏。
+## 口径说明（如实）
+
+- 天气卡片已移除：无数据源，展示假数据会误导。
+- 远程"充电/放电/停机"按钮已移除：后端 `/api/devices/{id}/command` 虽存在但属管理员物理控制面，误触风险高；移动端控制统一收敛到策略模式切换。
+- 首页"今日收益"等取最近有数据日，非今日时如实标注"（非实时）"。

@@ -1,23 +1,36 @@
 import request from './request'
 
-export type AlertLevel = 1 | 2 | 3 // 1紧急 2重要 3提示
-
+/** 后端 AlertRecordVO */
 export interface AlertItem {
-  id: string
-  level: AlertLevel
-  title: string
-  deviceName: string
-  content: string
+  id: number
+  siteId?: number
+  deviceId?: number
+  level: string // urgent / important / info
+  levelLabel?: string
+  metric?: string
+  value?: number
+  message?: string
+  status: string // active / recovered
   occurTime: string
-  read: boolean
+  ackTime?: string
+  recoverTime?: string
 }
 
-/** GET /api/alert/list */
-export function getAlertList() {
-  return request<AlertItem[]>({ url: '/alert/list' })
+/** MyBatis-Plus Page 序列化结构 */
+export interface PageResult<T> {
+  records: T[]
+  total: number
+  size: number
+  current: number
+  pages: number
 }
 
-/** POST /api/alert/:id/read */
-export function readAlert(id: string) {
-  return request<void>({ url: `/alert/${id}/read`, method: 'POST' })
+/** GET /api/alert/records 分页查询（page 从 1 开始） */
+export function getAlertList(page = 1, size = 20) {
+  return request<PageResult<AlertItem>>({ url: '/alert/records', data: { page, size } })
+}
+
+/** POST /api/alert/records/{id}/ack 确认告警（后端无"已读"概念，确认即处理） */
+export function ackAlert(id: number) {
+  return request<AlertItem>({ url: `/alert/records/${id}/ack`, method: 'POST' })
 }

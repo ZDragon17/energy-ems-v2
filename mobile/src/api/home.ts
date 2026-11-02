@@ -1,43 +1,33 @@
 import request from './request'
 
+/**
+ * GET /api/revenue/overview 首页概览（DashboardQueryService.overview）。
+ * 口径：最近有数据日的 revenue_daily 合计 + 遥测最新读数；*Stale=true 表示取的是历史数据而非今日。
+ * 字段可能缺省（无数据时后端不填），页面需按缺省处理。
+ */
 export interface HomeOverview {
-  todayEnergy: number // 今日用电量 kWh
-  todayRevenue: number // 今日收益 元
-  soc: number // 储能 SOC %
-  pvPower: number // 光伏功率 kW
+  todayRevenue?: number // 元
+  transformerLoadPct?: number // 变压器负荷率 %
+  transformerStale?: boolean
+  soc?: number // 储能 SOC %
+  socStale?: boolean
+  todayChargeKwh?: number // 充电量 kWh
 }
 
-export interface DayGeneration {
-  date: string // MM-DD
-  value: number // 发电量 kWh
+/** GET /api/revenue/power-curve 最近完整数据日的逐时功率（kW），grid 为负表示上网 */
+export interface PowerCurve {
+  hours: string[]
+  load: number[]
+  pv: number[]
+  grid: number[]
+  dataDate?: string
+  stale?: boolean
 }
 
-export interface WeatherInfo {
-  city: string
-  temperature: number
-  text: string
-}
-
-/** GET /api/home/overview */
 export function getHomeOverview() {
-  return request<HomeOverview>({ url: '/home/overview' })
+  return request<HomeOverview>({ url: '/revenue/overview' })
 }
 
-/** GET /api/home/generation-7d */
-export function getGeneration7d() {
-  return request<DayGeneration[]>({ url: '/home/generation-7d' })
-}
-
-/** GET /api/home/weather */
-export function getWeather() {
-  return request<WeatherInfo>({ url: '/home/weather' })
-}
-
-/** POST /api/home/remote-action 一键充电/放电 */
-export function remoteAction(action: 'charge' | 'discharge' | 'stop') {
-  return request<void>({
-    url: '/home/remote-action',
-    method: 'POST',
-    data: { action }
-  })
+export function getPowerCurve() {
+  return request<PowerCurve>({ url: '/revenue/power-curve' })
 }

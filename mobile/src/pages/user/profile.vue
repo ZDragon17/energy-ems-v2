@@ -2,7 +2,7 @@
   <view class="profile">
     <!-- 用户信息 -->
     <view class="card user-card">
-      <image class="avatar" :src="userInfo.avatar || '/static/logo.png'" mode="aspectFill" />
+      <image class="avatar" src="/static/logo.png" mode="aspectFill" />
       <view class="user-meta">
         <text class="nickname">{{ userInfo.nickname || '未设置' }}</text>
         <text class="phone text-muted">{{ maskPhone(userInfo.phone) }}</text>
@@ -13,11 +13,10 @@
     <view class="card">
       <view class="flex-between">
         <text>推送通知</text>
-        <switch :checked="notify" color="#1aad19" @change="onNotifyChange" />
-      </view>
+        <AppSwitch :checked="notify" color="#1aad19" @change="onNotifyChange" />      </view>
       <view class="flex-between row2">
         <text>告警声音</text>
-        <switch :checked="sound" color="#1aad19" @change="(e: any) => (sound = e.detail.value)" />
+        <AppSwitch :checked="sound" color="#1aad19" @change="onSoundChange" />
       </view>
     </view>
 
@@ -29,6 +28,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
+import AppSwitch from '@/components/AppSwitch.vue'
 
 const userStore = useUserStore()
 const userInfo = userStore.userInfo
@@ -37,9 +37,13 @@ const maskPhone = userStore.maskPhone
 const notify = ref(true)
 const sound = ref(false)
 
-function onNotifyChange(e: { detail: { value: boolean } }) {
-  notify.value = e.detail.value
-  uni.setStorageSync('notify_enabled', notify.value)
+function onNotifyChange(value: boolean) {
+  notify.value = value
+  uni.setStorageSync('notify_enabled', value)
+}
+
+function onSoundChange(value: boolean) {
+  sound.value = value
 }
 
 async function onLogout() {
@@ -52,7 +56,7 @@ async function onLogout() {
   })
   if (!confirmed) return
   await userStore.logout()
-  uni.reLaunch({ url: '/src/pages/login/login' })
+  uni.reLaunch({ url: '/pages/login/login' })
 }
 
 onMounted(() => {

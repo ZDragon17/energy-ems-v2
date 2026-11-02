@@ -1,40 +1,43 @@
 import request from './request'
 
+/** 后端 LoginReq：用户名 + 密码 */
 export interface LoginParams {
-  phone: string
+  username: string
   password: string
 }
 
+/** 后端 CurrentUserVO（phone/email 可能为空，后端不返回空字段） */
+export interface UserInfo {
+  id: number
+  username: string
+  nickname?: string
+  phone?: string
+  email?: string
+  tenantId?: number
+}
+
+/** 后端 LoginVO */
 export interface LoginResult {
   token: string
-  user: {
-    id: string
-    nickname: string
-    phone: string
-    avatar?: string
-  }
+  user: UserInfo
+  permissions?: string[]
+  roles: string[]
+  modules: string[]
 }
 
-export interface UserInfo {
-  id: string
-  nickname: string
-  phone: string
-  avatar?: string
-}
-
-/** POST /api/auth/login */
+/** POST /api/auth/login（匿名放行） */
 export function loginApi(params: LoginParams) {
   return request<LoginResult>({
     url: '/auth/login',
     method: 'POST',
-    data: params,
+    data: { ...params },
     auth: false
   })
 }
 
-/** GET /api/auth/profile */
-export function getProfileApi() {
-  return request<UserInfo>({ url: '/auth/profile' })
+/** GET /api/auth/me 当前登录用户 */
+export function getMeApi() {
+  return request<UserInfo>({ url: '/auth/me' })
 }
 
 /** POST /api/auth/logout */

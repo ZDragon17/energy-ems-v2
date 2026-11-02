@@ -1,97 +1,144 @@
 <template>
   <view class="report">
-    <!-- 日/月切换 -->
+    <!-- 站点选择 + 日/月切换 -->
     <view class="tabs card">
-      <view
-        class="tab"
-        :class="{ active: type === 'day' }"
-        @tap="switchType('day')"
-      >日收益</view>
-      <view
-        class="tab"
-        :class="{ active: type === 'month' }"
-        @tap="switchType('month')"
-      >月收益</view>
+      <view class="tab" :class="{ active: type === 'day' }" @tap="switchType('day')">日收益</view>
+      <view class="tab" :class="{ active: type === 'month' }" @tap="switchType('month')">月账单</view>
     </view>
 
-    <!-- 汇总 -->
+    <view v-if="error" class="card error-text">{{ error }}</view>
+
+    <!-- 汇总（口径：当前列表合计，冲正行与原行同日相抵） -->
     <view class="card summary">
       <view>
-        <text class="sum-label">总收益</text>
-        <text class="sum-value">¥{{ summary.totalRevenue.toFixed(2) }}</text>
+        <text class="sum-label">{{ type === 'day' ? '区间收益合计' : '账单合计' }}</text>
+        <text class="sum-value">¥{{ fmt2(totalRevenue) }}</text>
       </view>
       <view>
-        <text class="sum-label">总发电量</text>
-        <text class="sum-value">{{ summary.totalEnergy.toFixed(2) }} kWh</text>
+        <!-- 日收益记录无电量字段（RevenueDaily 只有金额），日模式展示套利合计而非假 0 电量 -->
+        <text class="sum-label">{{ type === 'day' ? '区间套利合计' : '电量合计' }}</text>
+        <text class="sum-value">
+          {{ type === 'day' ? '¥' + fmt2(totalArbitrage) : fmt2(totalEnergy) + ' kWh' }}
+        </text>
       </view>
     </view>
 
-    <!-- 饼图占比（用 div 模拟环形） -->
-    <view class="card">
-      <view class="card-title"><text>收益构成占比</text></view>
-      <view class="pie-wrap">
-        <view class="pie">
-          <view class="pie-hole">
-            <text class="pie-center-label">收益</text>
-            <text class="pie-center-value">¥{{ summary.totalRevenue.toFixed(2) }}</text>
-          </view>
+    <!-- 收益构成（最近一日 / 最近一月） -->
+    <view v-if="type === 'day' && breakdown.length" class="card">
+      <view class="card-title"><text>最近一日构成</text></view>
+      <view v-for="b in breakdown" :key="b.label" class="row">
+        <view class="flex-row">
+          <view class="legend-color" :style="{ background: b.color }"></view>
+          <text class="text-muted">{{ b.label }}</text>
         </view>
-        <view class="legend">
-          <view class="legend-item">
-            <view class="legend-color" style="background:#1aad19"></view>
-            <text class="text-muted">自用电费 {{ (summary.selfUseRatio * 100).toFixed(1) }}%</text>
-          </view>
-          <view class="legend-item">
-            <view class="legend-color" style="background:#4a90e2"></view>
-            <text class="text-muted">上网电费 {{ (summary.gridFeedRatio * 100).toFixed(1) }}%</text>
-          </view>
-          <view class="legend-item">
-            <view class="legend-color" style="background:#ff9500"></view>
-            <text class="text-muted">补贴 {{ (summary.subsidyRatio * 100).toFixed(1) }}%</text>
-          </view>
-        </view>
+        <text class="row-revenue">¥{{ fmt2(b.value) }}</text>
       </view>
     </view>
 
-    <!-- 列表 -->
+    <!-- 明细列表 -->
     <view class="card">
       <view class="card-title"><text>明细</text></view>
-      <view v-for="item in list" :key="item.period" class="row">
+      <view v-if="!rows.length" class="text-muted empty-text">{{ loading ? '加载中...' : '暂无数据' }}</view>
+      <view v-for="item in rows" :key="item.key" class="row">
         <view>
           <text class="row-period">{{ item.period }}</text>
-          <text class="text-muted row-energy">{{ item.energy.toFixed(2) }} kWh</text>
+          <text class="text-muted row-energy">{{ item.sub }}</text>
         </view>
-        <text class="row-revenue">¥{{ item.revenue.toFixed(2) }}</text>
+        <text class="row-revenue">{{ item.amount }}</text>
       </view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { onPullDownRefresh } from '@dcloudio/uni-app'
 import {
-  getRevenueReport,
-  type RevenueItem,
-  type RevenueSummary
+  getSites,
+  getDailyRevenueList,
+  getMonthlyBills,
+  type RevenueDaily,
+  type BillMonthly,
+  type SiteItem
 } from '@/api/revenue'
 
 const type = ref<'day' | 'month'>('day')
-const list = ref<RevenueItem[]>([])
-const summary = ref<RevenueSummary>({
-  totalEnergy: 0,
-  totalRevenue: 0,
-  selfUseRatio: 0,
-  gridFeedRatio: 0,
-  subsidyRatio: 0
+const loading = ref(false)
+const error = ref('')
+const siteId = ref(0)
+
+const daily = ref<RevenueDaily[]>([])
+const monthly = ref<BillMonthly[]>([])
+const sites = ref<SiteItem[]>([])
+
+/** 无站点数据时不展示明细，避免把别的租户的合计误读为自己的 */
+const rows = computed(() => {
+  if (type.value === 'day') {
+    return daily.value.map((d) => ({
+      key: 'd' + d.id,
+      period: d.revenueDate,
+      sub: `套利 ¥${fmt2(d.arbitrageFee)} · 需量 ¥${fmt2(d.demandSaveFee)}`,
+      amount: `¥${fmt2(d.total)}`
+    }))
+  }
+  return monthly.value.map((b) => ({
+    key: 'm' + b.id,
+    period: b.billMonth,
+    sub: `电量 ${fmt2(b.kwh)} kWh`,
+    amount: `¥${fmt2(b.totalFee)}`
+  }))
 })
 
+const totalRevenue = computed(() =>
+  type.value === 'day'
+    ? daily.value.reduce((s, d) => s + (d.total || 0), 0)
+    : monthly.value.reduce((s, b) => s + (b.totalFee || 0), 0)
+)
+
+const totalEnergy = computed(() =>
+  type.value === 'day' ? 0 : monthly.value.reduce((s, b) => s + (b.kwh || 0), 0)
+)
+
+const totalArbitrage = computed(() =>
+  daily.value.reduce((s, d) => s + (d.arbitrageFee || 0), 0)
+)
+
+const breakdown = computed(() => {
+  const last = daily.value[0]
+  if (!last) return []
+  return [
+    { label: '峰谷套利', value: last.arbitrageFee || 0, color: '#1aad19' },
+    { label: '需量节省', value: last.demandSaveFee || 0, color: '#4a90e2' },
+    { label: '充电收入', value: last.chargeFee || 0, color: '#ff9500' }
+  ]
+})
+
+function fmt2(n?: number): string {
+  return (n || 0).toFixed(2)
+}
+
 async function load() {
+  loading.value = true
+  error.value = ''
   try {
-    const res = await getRevenueReport(type.value)
-    list.value = res.list
-    summary.value = res.summary
+    if (!sites.value.length) {
+      const res = await getSites()
+      sites.value = res.records || []
+      siteId.value = sites.value[0]?.id || 0
+    }
+    if (!siteId.value) {
+      error.value = '当前账号没有可见站点'
+      return
+    }
+    if (type.value === 'day') {
+      daily.value = await getDailyRevenueList(siteId.value)
+    } else {
+      monthly.value = await getMonthlyBills(siteId.value)
+    }
   } catch (e) {
-    console.error('load revenue failed', e)
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
   }
 }
 
@@ -103,6 +150,11 @@ function switchType(t: 'day' | 'month') {
 
 onMounted(() => {
   load()
+})
+
+onPullDownRefresh(async () => {
+  await load()
+  uni.stopPullDownRefresh()
 })
 </script>
 
@@ -153,59 +205,6 @@ onMounted(() => {
   margin-bottom: 24rpx;
 }
 
-.pie-wrap {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-}
-
-.pie {
-  width: 200rpx;
-  height: 200rpx;
-  border-radius: 50%;
-  background: conic-gradient(
-    #1aad19 0% 50%,
-    #4a90e2 50% 80%,
-    #ff9500 80% 100%
-  );
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.pie-hole {
-  width: 120rpx;
-  height: 120rpx;
-  border-radius: 50%;
-  background: #fff;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-.pie-center-label {
-  font-size: 20rpx;
-  color: #999;
-}
-
-.pie-center-value {
-  font-size: 24rpx;
-  font-weight: 600;
-}
-
-.legend {
-  flex: 1;
-  margin-left: 32rpx;
-}
-
-.legend-item {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  margin-bottom: 16rpx;
-}
-
 .legend-color {
   width: 20rpx;
   height: 20rpx;
@@ -218,8 +217,9 @@ onMounted(() => {
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  padding: 20rpx 0;
-  border-bottom: 1rpx solid #f0f0f0;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #f5f5f5;
+  font-size: 26rpx;
 }
 
 .row:last-child {
@@ -227,17 +227,27 @@ onMounted(() => {
 }
 
 .row-period {
-  font-size: 28rpx;
-  margin-right: 16rpx;
+  font-weight: 600;
 }
 
 .row-energy {
-  font-size: 24rpx;
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
 }
 
 .row-revenue {
-  font-size: 30rpx;
   color: #1aad19;
   font-weight: 600;
+}
+
+.error-text {
+  color: #ff3b30;
+  font-size: 26rpx;
+}
+
+.empty-text {
+  text-align: center;
+  padding: 60rpx 0;
 }
 </style>
