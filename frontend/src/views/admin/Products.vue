@@ -324,11 +324,15 @@ async function doPublish() {
     return
   }
   const diff = diffModels(prevModel, draft.model)
-  await ElMessageBox.confirm(diffMessage(diff, warnings), '发布确认', {
-    type: 'warning',
-    confirmButtonText: '确认发布',
-    cancelButtonText: '取消'
-  })
+  try {
+    await ElMessageBox.confirm(diffMessage(diff, warnings), '发布确认', {
+      type: 'warning',
+      confirmButtonText: '确认发布',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return // 复审 P2-5：取消分支显式返回，避免 unhandled rejection
+  }
   publishing.value = true
   try {
     await publishThingModel(current.value.id, { modelJson: json, force: force.value })
@@ -355,7 +359,8 @@ function diffMessage(diff: ModelDiff, warnings: string[]): VNode {
     if (d.changed.length) parts.push(`修改 ${d.changed.length} 项：${d.changed.join('、')}`)
     if (parts.length) lines.push(h('p', { style: 'margin:0 0 4px' }, `${label}：${parts.join('；')}`))
   }
-  if (isDiffEmpty(diff)) lines.push(h('p', { style: 'margin:0 0 4px' }, '仅调整了指标顺序'))
+  // 复审 P2-4：除纯顺序调整外，unit 清空→省略等序列化规范化差异也落入此分支，措辞须覆盖
+  if (isDiffEmpty(diff)) lines.push(h('p', { style: 'margin:0 0 4px' }, '无指标级变化（仅字段格式或顺序调整）'))
   for (const w of warnings) {
     lines.push(h('p', { style: 'margin:4px 0 0;color:#d97706' }, w))
   }
@@ -397,6 +402,16 @@ async function doSaveRegisterMap() {
       ElMessage.warning(`指标「${r.metric}」的缩放位数不能为空`)
       return
     }
+  }
+  // 地址重复前端先拦（复审 P2-2）：后端只报"地址重复"不带行号，多行时难定位
+  const seenAddr = new Map<number, string>()
+  for (const r of registers.value) {
+    const prev = seenAddr.get(r.registerAddr!)
+    if (prev !== undefined) {
+      ElMessage.warning(`寄存器地址 ${r.registerAddr} 重复：「${prev}」与「${r.metric}」都映射到它`)
+      return
+    }
+    seenAddr.set(r.registerAddr!, r.metric)
   }
   savingMap.value = true
   try {

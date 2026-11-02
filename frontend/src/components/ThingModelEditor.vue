@@ -276,14 +276,20 @@ function flush() {
 }
 
 /** 可视化 / JSON 双向同步：JSON 转可视化时解析失败则阻止切换并提示行号 */
+/** 拦回标记：解析失败被弹回 JSON 模式时置位，避免拦回触发的 watch 把用户手编的 JSON 覆写成旧模型（复审 P1-1） */
+let revertToJson = false
 watch(mode, (m) => {
   if (m === 'json') {
-    jsonText.value = serializeThingModel(model.value)
+    if (!revertToJson) {
+      jsonText.value = serializeThingModel(model.value)
+    }
+    revertToJson = false
     return
   }
   const r = parseThingModel(jsonText.value)
   if (!r.ok) {
     ElMessage.error(`JSON 第 ${r.line ?? '?'} 行解析失败：${brief(r.message)}`)
+    revertToJson = true
     mode.value = 'json'
     return
   }
