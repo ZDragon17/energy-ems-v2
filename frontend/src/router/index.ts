@@ -12,7 +12,9 @@ const routes: RouteRecordRaw[] = [
     path: '/bigscreen',
     name: 'BigScreen',
     component: () => import('@/views/bigscreen/BigScreen.vue'),
-    meta: { public: true, title: '数据大屏' }
+    // 不标 public：大屏调用的 /dashboard、/revenue、/alert 接口后端均要求登录，
+    // 标 public 会让匿名访客先看到空壳再被 401 踢走；走守卫可登录后回跳
+    meta: { title: '数据大屏' }
   },
   {
     path: '/',
