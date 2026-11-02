@@ -81,6 +81,15 @@
             <el-button type="primary" @click="goDevices">前往设备列表</el-button>
           </template>
         </el-result>
+        <!-- 直连上报密钥：设备侧 MQTT/HTTP 认证要用；明文仅签发时可见，当场复制 -->
+        <div v-if="apiKey" class="key-panel">
+          <div class="key-title">设备上报密钥（仅此一次展示，请复制保存）</div>
+          <div class="key-row">
+            <code class="key-text">{{ apiKey }}</code>
+            <el-button size="small" type="primary" link @click="copyKey">复制</el-button>
+          </div>
+          <div class="key-hint">设备经 MQTT/HTTP 直连上报时以该 Key 认证；遗失后可在设备详情页重新签发。</div>
+        </div>
       </div>
     </div>
   </PageContainer>
@@ -94,6 +103,7 @@ import PageContainer from '@/components/PageContainer.vue'
 import request from '@/api/request'
 import { listProducts, listProductsByCategory, type ProductTemplate } from '@/api/product'
 import { listSites, type Site } from '@/api/site'
+import { issueDeviceKey } from '@/api/deviceAuth'
 
 const router = useRouter()
 const step = ref(0)
@@ -175,19 +185,37 @@ async function submit() {
   submitting.value = true
   try {
     // 后端 DeviceInstanceRequest 必填 productId（设备类型经产品模板 category 关联）
-    await request.post('/devices', {
+    const dev = (await request.post<unknown, { id: number }>('/devices', {
       siteId: form.siteId,
       productId: form.productId,
       sn: form.sn,
       name: form.name,
       protocol: form.protocol
-    })
+    })) ?? { id: 0 }
     ElMessage.success('设备接入成功')
     step.value = 3
+    // 签发上报密钥（失败不阻断流程：详情页可随时补签）
+    try {
+      const res = await issueDeviceKey(dev.id)
+      apiKey.value = res.key
+    } catch {
+      /* 拦截器已提示；密钥留空，引导去详情页签发 */
+    }
   } catch {
     /* error shown by interceptor */
   } finally {
     submitting.value = false
+  }
+}
+
+const apiKey = ref('')
+
+async function copyKey() {
+  try {
+    await navigator.clipboard.writeText(apiKey.value)
+    ElMessage.success('已复制到剪贴板')
+  } catch {
+    ElMessage.warning('复制失败，请手动选中复制')
   }
 }
 
@@ -235,5 +263,36 @@ function goDevices() {
   color: var(--warning, #d97706);
   font-size: 12px;
   margin-top: 4px;
+}
+.key-panel {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--warning, #d97706);
+  border-radius: 6px;
+  text-align: left;
+}
+.key-title {
+  font-weight: 600;
+  color: var(--warning, #d97706);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.key-text {
+  font-family: monospace;
+  padding: 4px 8px;
+  background: var(--bg-hover, rgba(0, 0, 0, 0.06));
+  border-radius: 4px;
+  user-select: all;
+  word-break: break-all;
+}
+.key-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 </style>

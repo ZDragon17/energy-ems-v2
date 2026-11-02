@@ -33,8 +33,9 @@
           <StatusTag :value="row.status" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="150" fixed="right">
+      <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
+          <el-button size="small" link type="primary" @click="goDetail(row)">详情</el-button>
           <el-button size="small" @click="openDialog(row)">编辑</el-button>
           <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
         </template>
@@ -76,6 +77,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
@@ -96,6 +98,7 @@ function categoryLabel(category?: string): string {
 }
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
+const router = useRouter()
 const keyword = ref('')
 const siteId = ref<number | undefined>()
 const sites = ref<Site[]>([])
@@ -151,6 +154,11 @@ async function loadDevices(params: { page: number; size: number }) {
 
 function refresh() {
   tableRef.value?.refresh()
+}
+
+/** 详情页承载生命周期/密钥等只读+管理面板，列表页只做 CRUD */
+function goDetail(row: Device) {
+  router.push(`/devices/${row.id}`)
 }
 
 function openDialog(row?: Device) {

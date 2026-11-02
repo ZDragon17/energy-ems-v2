@@ -45,6 +45,15 @@
       </el-col>
     </el-row>
 
+    <el-row :gutter="16" style="margin-top: 16px">
+      <el-col :span="14">
+        <DeviceLifecycleCard :device-id="deviceId" :device-name="device?.name" @scrapped="reload" />
+      </el-col>
+      <el-col :span="10">
+        <DeviceKeysCard :device-id="deviceId" :device-name="device?.name" />
+      </el-col>
+    </el-row>
+
     <div v-if="isAdmin" class="dd-card" style="margin-top: 16px">
       <div class="dd-card-title">远程指令（管理员）</div>
       <el-form :inline="true" class="cmd-form">
@@ -70,11 +79,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import DeviceLifecycleCard from '@/components/device/DeviceLifecycleCard.vue'
+import DeviceKeysCard from '@/components/device/DeviceKeysCard.vue'
 import { fmtTime } from '@/utils/format'
 import { getDevice, getDeviceState, sendDeviceCommand, type DeviceInstance } from '@/api/deviceDetail'
 import { listSites, type Site } from '@/api/site'
@@ -85,7 +96,7 @@ const router = useRouter()
 const userStore = useUserStore()
 const isAdmin = computed(() => userStore.isAdmin)
 
-const deviceId = route.params.id as string
+const deviceId = ref(route.params.id as string)
 const device = ref<DeviceInstance | null>(null)
 const sites = ref<Site[]>([])
 const loading = ref(false)
@@ -107,6 +118,16 @@ onMounted(() => {
     .catch(() => { /* 站点名降级 #id */ })
 })
 
+// deviceId 变化时自动刷新（路由复用场景）
+watch(deviceId, () => {
+  void reload()
+})
+
+// 也监听 route.params.id 变化同步到 deviceId ref
+watch(() => route.params.id, (newId) => {
+  deviceId.value = newId as string
+})
+
 const siteLabel = computed(() => {
   const siteId = device.value?.siteId
   if (siteId == null) return '--'
@@ -116,7 +137,7 @@ const siteLabel = computed(() => {
 async function reload() {
   loading.value = true
   try {
-    device.value = await getDevice(deviceId)
+    device.value = await getDevice(deviceId.value)
   } finally {
     loading.value = false
   }
@@ -127,7 +148,7 @@ async function loadState() {
   stateLoading.value = true
   try {
     // 后端返回 Redis 键值 Map：统一转字符串展示
-    const raw = (await getDeviceState(deviceId)) || {}
+    const raw = (await getDeviceState(deviceId.value)) || {}
     stateRows.value = Object.entries(raw).map(([key, value]) => ({ key, value: String(value) }))
   } finally {
     stateLoading.value = false
@@ -148,14 +169,14 @@ async function onSend() {
     }
   }
   await ElMessageBox.confirm(
-    `确认向设备「${device.value?.name ?? deviceId}」下发指令「${cmd.functionCode}」？设备离线时指令会失败。`,
+    `确认向设备「${device.value?.name ?? deviceId.value}」下发指令「${cmd.functionCode}」？设备离线时指令会失败。`,
     '二次确认',
     { type: 'warning' }
   )
   sending.value = true
   cmdResult.value = ''
   try {
-    const logId = await sendDeviceCommand(deviceId, { functionCode: cmd.functionCode, params: cmd.params || undefined })
+    const logId = await sendDeviceCommand(deviceId.value, { functionCode: cmd.functionCode, params: cmd.params || undefined })
     cmdOk.value = true
     cmdResult.value = `指令已受理，命令日志 ID：${logId}（执行结果以 device_command_log 为准）`
   } catch (e) {
