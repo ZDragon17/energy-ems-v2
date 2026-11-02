@@ -26,6 +26,14 @@
       <el-table-column label="变压器容量(kVA)" width="140">
         <template #default="{ row }">{{ fmtNum(row.transformerKva) }}</template>
       </el-table-column>
+      <el-table-column label="收益测算台账" width="130">
+        <template #default="{ row }">
+          <el-tooltip v-if="missingLedger(row).length" placement="top" :content="`未配置：${missingLedger(row).join('、')}`">
+            <el-tag type="warning" size="small">未配齐</el-tag>
+          </el-tooltip>
+          <el-tag v-else type="success" size="small">已配置</el-tag>
+        </template>
+      </el-table-column>
       <el-table-column label="状态" width="90">
         <template #default="{ row }">
           <StatusTag :value="row.status" />
@@ -39,8 +47,8 @@
       </el-table-column>
     </ProTable>
 
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑站点' : '新建站点'" width="480px">
-      <el-form :model="form" label-width="90px">
+    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑站点' : '新建站点'" width="540px">
+      <el-form :model="form" label-width="130px">
         <el-form-item label="名称">
           <el-input v-model="form.name" />
         </el-form-item>
@@ -60,6 +68,19 @@
         </el-form-item>
         <el-form-item label="变压器容量(kVA)">
           <el-input-number v-model="form.transformerKva" :min="0" />
+        </el-form-item>
+        <el-divider content-position="left">收益测算台账（可选）</el-divider>
+        <el-form-item label="初始投资额(元)">
+          <el-input-number v-model="form.initialInvestment" :min="0" :controls="false" style="width: 200px" />
+          <div class="ledger-tip">收益分析页的投资回收期测算；留空则该站点显示“未配置”</div>
+        </el-form-item>
+        <el-form-item label="光伏装机容量(kW)">
+          <el-input-number v-model="form.pvCapacityKw" :min="0" :controls="false" style="width: 200px" />
+          <div class="ledger-tip">AI 光伏出力预测的容量基数；留空则预测接口拒绝计算</div>
+        </el-form-item>
+        <el-form-item label="储能额定功率(kW)">
+          <el-input-number v-model="form.storagePowerKw" :min="0" :controls="false" style="width: 200px" />
+          <div class="ledger-tip">AI 调度建议的充放电功率上限；留空则建议接口拒绝计算</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -104,9 +125,22 @@ function openDialog(row?: SiteWithCapacity) {
     Object.assign(form, row)
   } else {
     // status 为后端 Integer（1=启用），type 为必填枚举（factory/evcs/home）
-    Object.assign(form, { id: undefined, name: '', type: 'factory', address: '', capacityKw: 0, transformerKva: 0, status: 1 })
+    // 台账三字段必须显式重置：Object.assign 是合并，不重置会把上一次编辑站点的投资额/容量带进新站点
+    Object.assign(form, {
+      id: undefined, name: '', type: 'factory', address: '', capacityKw: 0, transformerKva: 0, status: 1,
+      initialInvestment: undefined, pvCapacityKw: undefined, storagePowerKw: undefined
+    })
   }
   dialogVisible.value = true
+}
+
+/** 收益测算所依赖的台账字段中尚未配置的项，用于列表标记与悬浮提示 */
+function missingLedger(row: SiteWithCapacity): string[] {
+  const missing: string[] = []
+  if (row.initialInvestment == null) missing.push('初始投资额')
+  if (row.pvCapacityKw == null) missing.push('光伏装机容量')
+  if (row.storagePowerKw == null) missing.push('储能额定功率')
+  return missing
 }
 
 async function onSave() {
@@ -124,3 +158,13 @@ async function onDelete(row: Site) {
   tableRef.value?.reload()
 }
 </script>
+
+<style scoped>
+.ledger-tip {
+  margin-top: 4px;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--el-text-color-secondary);
+}
+</style>

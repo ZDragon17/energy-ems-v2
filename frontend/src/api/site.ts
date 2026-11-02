@@ -14,6 +14,12 @@ export interface Site {
   address?: string
   /** 变压器容量（后端字段 transformerKva） */
   transformerKva?: number
+  /** 初始投资额（元）：投资回收测算来源，空=未配置（后端 SiteSaveReq/SiteVO） */
+  initialInvestment?: number | null
+  /** 光伏装机容量（kW）：AI 光伏预测来源，空=未配置 */
+  pvCapacityKw?: number | null
+  /** 储能额定功率（kW）：AI 调度建议来源，空=未配置 */
+  storagePowerKw?: number | null
   /** 1=启用 0=停用（后端 Integer） */
   status?: number
 }

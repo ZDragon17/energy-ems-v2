@@ -94,6 +94,10 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         site.setAddress(req.getAddress());
         site.setCapacityKw(req.getCapacityKw());
         site.setTransformerKva(req.getTransformerKva());
+        // 台账三字段：updateById 跳过 null，未传即保持原值，避免前端旧表单误抹已配置数据
+        site.setInitialInvestment(req.getInitialInvestment());
+        site.setPvCapacityKw(req.getPvCapacityKw());
+        site.setStoragePowerKw(req.getStoragePowerKw());
         site.setStatus(req.getStatus() == null ? 1 : req.getStatus());
         if (req.getId() == null) {
             baseMapper.insert(site);
@@ -127,6 +131,9 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         vo.setAddress(site.getAddress());
         vo.setCapacityKw(site.getCapacityKw());
         vo.setTransformerKva(site.getTransformerKva());
+        vo.setInitialInvestment(site.getInitialInvestment());
+        vo.setPvCapacityKw(site.getPvCapacityKw());
+        vo.setStoragePowerKw(site.getStoragePowerKw());
         vo.setStatus(site.getStatus());
         vo.setCreateTime(site.getCreateTime());
         return vo;

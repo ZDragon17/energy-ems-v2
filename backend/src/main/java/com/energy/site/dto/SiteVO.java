@@ -34,6 +34,15 @@ public class SiteVO implements Serializable {
     /** 变压器容量（kVA） */
     private BigDecimal transformerKva;
 
+    /** 初始投资额（元；空=未配置） */
+    private BigDecimal initialInvestment;
+
+    /** 光伏装机容量（kW；空=未配置） */
+    private BigDecimal pvCapacityKw;
+
+    /** 储能额定功率（kW；空=未配置） */
+    private BigDecimal storagePowerKw;
+
     /** 状态：1启用 0停用 */
     private Integer status;
 
