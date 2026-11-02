@@ -1,17 +1,19 @@
 server:
   port: 8081
 
+# 凭据不入库：本地启动前设置环境变量 DB_PASSWORD / REDIS_PASSWORD（模板见根目录 .env.example）。
+# 下方 change-me 仅为占位，未设置环境变量时连接会鉴权失败，这是预期行为。
 spring:
   datasource:
     driver-class-name: org.postgresql.Driver
     url: ${DB_URL:jdbc:postgresql://localhost:5432/energy_ems}
     username: ${DB_USER:energy}
-    password: ${DB_PASSWORD:***REMOVED-DB-PASSWORD***}
+    password: ${DB_PASSWORD:change-me}
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:***REMOVED-REDIS-PASSWORD***}
+      password: ${REDIS_PASSWORD:change-me}
       database: 0
   flyway:
     enabled: true

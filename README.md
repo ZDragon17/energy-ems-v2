@@ -46,6 +46,9 @@ java -jar target/energy-admin.jar
 - `DB_URL` / `DB_USER` / `DB_PASSWORD`
 - `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`
 
+dev 配置不再内置真实口令：启动前先 `cp .env.example .env` 并填好 `DB_PASSWORD` / `REDIS_PASSWORD`，
+再用 shell 导出为环境变量（Spring 不会自动读取 `.env`）。
+
 首次启动 Flyway 自动建表并写入：
 - 超管账号 `admin / admin123`（BCrypt，登录后请改）
 - 4 个产品物模型模板（PCS / 光伏逆变器 / 电表 / 充电桩）
@@ -60,12 +63,13 @@ npm run dev
 
 ### Docker Compose 一键起
 ```bash
+cp .env.example .env   # 填写 DB_PASSWORD / REDIS_PASSWORD / EMQX_DASHBOARD_PASSWORD
 docker-compose up -d
 ```
 - 后端 http://localhost:8080
 - 前端 http://localhost
 - Knife4j 文档 http://localhost:8080/doc.html
-- EMQX Dashboard http://localhost:18083 (public)
+- EMQX Dashboard http://localhost:18083（账号 admin，密码为 `.env` 中的 `EMQX_DASHBOARD_PASSWORD`；仅首次初始化生效）
 
 ## 模块约定
 - 按领域分包，不按技术分包；模块间只通过 Service 接口调用，不跨表直读。

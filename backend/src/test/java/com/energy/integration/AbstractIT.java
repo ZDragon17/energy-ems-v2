@@ -10,7 +10,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import java.io.IOException;
 
 /**
- * 集成测试基类：Zonky 进程内真实 PostgreSQL + 本机 Redis（6379，密码 ***REMOVED-REDIS-PASSWORD***）。
+ * 集成测试基类：Zonky 进程内真实 PostgreSQL + 本机 Redis（localhost:6379，密码取环境变量 REDIS_PASSWORD）。
  *
  * <p>原实现依赖 Testcontainers（需 Docker）。本机无 Docker，改用 Zonky embedded-postgres：
  * 进程内起真实 PG 16 二进制，Flyway 照常执行建表。Redis 复用本机已运行实例，
@@ -43,7 +43,7 @@ public abstract class AbstractIT {
         registry.add("spring.datasource.password", () -> "postgres");
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
 
-        // Redis：复用本机实例（application-dev.yml 默认值即 localhost:6379/***REMOVED-REDIS-PASSWORD***）
+        // Redis：复用本机实例，密码走环境变量 REDIS_PASSWORD（application-dev.yml 同名占位）
         // 无本机 Redis 的环境可设 REDIS_HOST 等环境变量指向测试实例
     }
 
