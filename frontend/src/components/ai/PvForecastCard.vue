@@ -8,8 +8,12 @@
 
     <AiErrorAlert label="光伏预测" :biz-error="load.bizError.value" :fail-error="load.failError.value" @retry="load.load(siteId)" />
 
+    <div v-if="result" class="rec-meta">
+      <span class="meta-note">预测口径：{{ basisLabel }} · 样本 {{ result.sampleDays }} 天</span>
+    </div>
+
     <div v-loading="load.loading.value">
-      <div v-if="points" ref="chartEl" class="pv-chart" />
+      <div v-if="result" ref="chartEl" class="pv-chart" />
       <el-empty
         v-else-if="!load.loading.value && !load.bizError.value && !load.failError.value"
         :image-size="60"
@@ -20,16 +24,25 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 import AiSiteSelect from './AiSiteSelect.vue'
 import AiErrorAlert from './AiErrorAlert.vue'
 import { useSiteScopedLoad } from './useSiteScopedLoad'
-import { getPvForecast, type ForecastPoint } from '@/api/ai'
+import { getPvForecast, type ForecastResult } from '@/api/ai'
+
+/** 口径 code → 中文（与后端 ForecastResult.basis 对应） */
+const BASIS_LABELS: Record<string, string> = {
+  'history-calibrated': '历史实发校准',
+  theoretical: '理论曲线（历史不足）'
+}
 
 const siteId = ref<number | null>(null)
-const load = useSiteScopedLoad<ForecastPoint[]>((id) => getPvForecast(id))
-const points = load.data
+const load = useSiteScopedLoad<ForecastResult>((id) => getPvForecast(id))
+const result = load.data
+
+const basisLabel = computed(() =>
+  result.value ? (BASIS_LABELS[result.value.basis] || result.value.basis) : '')
 
 const chartEl = ref<HTMLElement>()
 let chart: echarts.ECharts | null = null
@@ -43,7 +56,7 @@ onMounted(() => {
 })
 
 watch(
-  () => points.value,
+  () => result.value?.points,
   async (v) => {
     if (!v) return
     await nextTick()
@@ -101,5 +114,14 @@ onBeforeUnmount(() => {
 .pv-chart {
   width: 100%;
   height: 240px;
+}
+.rec-meta {
+  font-size: 13px;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+.meta-note {
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 </style>

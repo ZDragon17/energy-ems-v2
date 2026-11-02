@@ -1,26 +1,25 @@
 package com.energy.ai.controller;
 
-import com.energy.ai.model.ForecastPoint;
-import com.energy.ai.service.AiForecastQueryService;
+import com.energy.ai.llm.InsightService;
+import com.energy.ai.model.AccuracyReport;
+import com.energy.ai.model.ForecastResult;
+import com.energy.ai.service.AiForecastService;
 import com.energy.ai.service.DispatchOptimizer;
-import com.energy.ai.service.LoadForecaster;
-import com.energy.ai.service.PvForecaster;
 import com.energy.common.context.TenantContext;
 import com.energy.common.result.Result;
-import com.energy.site.entity.Site;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.math.BigDecimal;
-import java.util.List;
+import java.time.LocalDate;
 
 /**
  * AI 预测接口。
  *
- * <p>输入全部真实化（V14）：负荷=近 7 天遥测同小时均值、光伏容量=site.pv_capacity_kw、
+ * <p>输入全部真实化（V14）：负荷=遥测逐日逐小时同日型加权、光伏=逆变器实发校准/装机容量理论曲线、
  * 储能功率=site.storage_power_kw、充放电时段/价差=tariff 生效方案推导；
  * 未配置/无数据返回明确错误而不是 mock 计划。</p>
  */
@@ -29,49 +28,54 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AiController {
 
-    private final LoadForecaster loadForecaster;
-    private final PvForecaster pvForecaster;
-    private final DispatchOptimizer dispatchOptimizer;
-    private final AiForecastQueryService forecastQuery;
+    private final AiForecastService forecastService;
+    private final InsightService insightService;
 
     /**
-     * 负荷预测（近 7 天遥测同小时均值）。
-     *
-     * @param siteId 站点ID
-     * @return 24 点负荷预测
+     * 次日负荷预测（同日型近期加权，口径见 basis）。
      */
     @GetMapping("/load-forecast")
-    public Result<List<ForecastPoint>> loadForecast(@RequestParam Long siteId) {
+    public Result<ForecastResult> loadForecast(@RequestParam Long siteId) {
         TenantContext.assertSiteVisible(siteId);
-        return Result.success(loadForecaster.forecast(forecastQuery.loadHistoryAvgPerHour(siteId)));
+        return Result.success(forecastService.loadForecast(siteId, LocalDate.now().plusDays(1)));
     }
 
     /**
-     * 光伏出力预测（容量取 site.pv_capacity_kw，晴朗系数 energy.ai.pv-sunny-factor 默认 0.85）。
-     *
-     * @param siteId 站点ID
-     * @return 24 点光伏功率
+     * 次日光伏预测（历史实发校准；历史不足退回理论曲线，basis=theoretical）。
      */
     @GetMapping("/pv-forecast")
-    public Result<List<ForecastPoint>> pvForecast(@RequestParam Long siteId) {
+    public Result<ForecastResult> pvForecast(@RequestParam Long siteId) {
         TenantContext.assertSiteVisible(siteId);
-        Site site = forecastQuery.mustGetSite(siteId);
-        return Result.success(pvForecaster.forecast(forecastQuery.pvCapacityKw(site)));
+        return Result.success(forecastService.pvForecast(siteId, LocalDate.now().plusDays(1)));
     }
 
     /**
-     * 充放电优化建议（时段/价差由 TOU 方案推导，功率比例可被站点策略覆盖）。
-     *
-     * @param siteId 站点ID
-     * @return 推荐计划
+     * 预测回测准确率：用昨天之前的数据预测昨天，对比昨天实测（MAPE）。
+     */
+    @GetMapping("/forecast/accuracy")
+    public Result<AccuracyReport> accuracy(@RequestParam Long siteId) {
+        TenantContext.assertSiteVisible(siteId);
+        return Result.success(forecastService.accuracy(siteId, LocalDate.now().minusDays(1)));
+    }
+
+    /**
+     * 次日充放电优化建议（TOU 推导时段/价差，按净负荷封顶放电避免倒送）。
      */
     @GetMapping("/dispatch/recommend")
     public Result<DispatchOptimizer.Recommendation> recommend(@RequestParam Long siteId) {
         TenantContext.assertSiteVisible(siteId);
-        Site site = forecastQuery.mustGetSite(siteId);
-        BigDecimal batteryKw = forecastQuery.storagePowerKw(site);
-        int[] pcts = forecastQuery.chargeDischargePct(siteId);
-        return Result.success(dispatchOptimizer.recommend(
-                batteryKw, pcts[0], pcts[1], forecastQuery.touWindow(siteId)));
+        return Result.success(forecastService.recommend(siteId, LocalDate.now().plusDays(1)));
+    }
+
+    /**
+     * AI 运营诊断（大模型基于事实表生成；POST 因每次调用消耗模型额度，非幂等安全读）。
+     *
+     * @param refresh true 跳过 10 分钟缓存
+     */
+    @PostMapping("/insight")
+    public Result<InsightService.Insight> insight(@RequestParam Long siteId,
+                                                  @RequestParam(defaultValue = "false") boolean refresh) {
+        TenantContext.assertSiteVisible(siteId);
+        return Result.success(insightService.insight(siteId, refresh));
     }
 }

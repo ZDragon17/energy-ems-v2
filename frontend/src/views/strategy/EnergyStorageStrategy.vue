@@ -6,6 +6,9 @@
     <div style="margin-top: 16px">
       <DispatchRecommendCard />
     </div>
+    <div style="margin-top: 16px">
+      <AiInsightCard />
+    </div>
   </PageContainer>
 </template>
 
@@ -13,4 +16,5 @@
 import PageContainer from '@/components/PageContainer.vue'
 import StrategyPanel from '@/components/StrategyPanel.vue'
 import DispatchRecommendCard from '@/components/ai/DispatchRecommendCard.vue'
+import AiInsightCard from '@/components/ai/AiInsightCard.vue'
 </script>

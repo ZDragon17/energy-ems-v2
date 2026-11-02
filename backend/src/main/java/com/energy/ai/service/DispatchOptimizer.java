@@ -36,22 +36,44 @@ public class DispatchOptimizer {
      * @return 充电计划 / 放电计划 / 预期套利收益
      */
     public Recommendation recommend(BigDecimal batteryKw, int chargePct, int dischargePct, TouWindow window) {
+        return recommend(batteryKw, chargePct, dischargePct, window, null);
+    }
+
+    /**
+     * 生成次日充放电计划（净负荷约束版）。
+     *
+     * <p>为什么按净负荷封顶：峰段放电超过「负荷 − 光伏」的部分会倒送电网，多数工商业并网协议
+     * 不结算倒送电量，按额定比例放电会高估套利。净负荷为空时与无约束版完全一致。</p>
+     *
+     * @param netLoad 目标日逐小时净负荷（负荷预测 − 光伏预测，kW），可为 null
+     */
+    public Recommendation recommend(BigDecimal batteryKw, int chargePct, int dischargePct, TouWindow window,
+                                    List<ForecastPoint> netLoad) {
         List<ForecastPoint> chargePlan = new ArrayList<>();
         for (int h : window.valleyHours()) {
             chargePlan.add(new ForecastPoint(h, pct(batteryKw, chargePct)));
         }
         List<ForecastPoint> dischargePlan = new ArrayList<>();
+        BigDecimal dischargeKwh = BigDecimal.ZERO;
         for (int h : window.peakHours()) {
-            dischargePlan.add(new ForecastPoint(h, pct(batteryKw, dischargePct)));
+            BigDecimal kw = capByNetLoad(pct(batteryKw, dischargePct), netLoad, h);
+            dischargePlan.add(new ForecastPoint(h, kw));
+            dischargeKwh = dischargeKwh.add(kw);
         }
 
-        // 预期套利收益 = 放电电量 × (峰价 − 谷价)
-        BigDecimal dischargeHours = new BigDecimal(dischargePlan.size());
+        // 预期套利收益 = 放电电量（逐小时 kW × 1h 累加）× (峰价 − 谷价)
         BigDecimal priceDiff = window.peakPrice().subtract(window.valleyPrice());
-        BigDecimal expected = pct(batteryKw, dischargePct)
-                .multiply(dischargeHours).multiply(priceDiff)
-                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal expected = dischargeKwh.multiply(priceDiff).setScale(2, RoundingMode.HALF_UP);
         return new Recommendation(chargePlan, dischargePlan, expected);
+    }
+
+    private static BigDecimal capByNetLoad(BigDecimal kw, List<ForecastPoint> netLoad, int hour) {
+        if (netLoad == null) {
+            return kw;
+        }
+        return netLoad.stream().filter(p -> p.hour() == hour).findFirst()
+                .map(p -> kw.min(p.value().max(BigDecimal.ZERO)).setScale(2, RoundingMode.HALF_UP))
+                .orElse(kw);
     }
 
     private static BigDecimal pct(BigDecimal batteryKw, int pct) {

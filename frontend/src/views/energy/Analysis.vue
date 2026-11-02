@@ -26,8 +26,17 @@
     </el-row>
 
     <el-row :gutter="16" style="margin-top: 16px">
-      <el-col :span="24">
+      <el-col :span="12">
         <PvForecastCard />
+      </el-col>
+      <el-col :span="12">
+        <LoadForecastCard />
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="16" style="margin-top: 16px">
+      <el-col :span="24">
+        <ForecastAccuracyCard />
       </el-col>
     </el-row>
   </PageContainer>
@@ -43,6 +52,8 @@ import request from '@/api/request'
 import { getEnergyComposition, getPowerCurve } from '@/api/revenue'
 import type { PowerCurve, PieItem } from '@/api/revenue'
 import PvForecastCard from '@/components/ai/PvForecastCard.vue'
+import LoadForecastCard from '@/components/ai/LoadForecastCard.vue'
+import ForecastAccuracyCard from '@/components/ai/ForecastAccuracyCard.vue'
 
 interface RankItem {
   name: string

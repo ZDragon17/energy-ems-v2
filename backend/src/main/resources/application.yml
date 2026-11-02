@@ -61,6 +61,13 @@ energy:
   strategy:
     # 策略执行引擎（dry-run 审计）开关：默认关闭，真实下发接入前仅测试/手动触发
     execute-enabled: false
+  ai:
+    llm:
+      # OpenAI 兼容网关地址（含 /v1）；为空=AI 运营诊断未启用。生产需评估数据出境后再配
+      base-url: ${AI_LLM_BASE_URL:}
+      model: ${AI_LLM_MODEL:group/deck-auto}
+      api-key: ${AI_LLM_API_KEY:}
+      timeout-seconds: 60
 
 # MQTT（mqtt.enabled=true 时生效）
 mqtt:

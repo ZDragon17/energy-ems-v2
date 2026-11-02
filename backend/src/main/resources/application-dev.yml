@@ -39,6 +39,10 @@ energy:
   simulator:
     enabled: true
     interval-seconds: 30
+  # dev 默认走本机 Magpie 网关（无需 key）
+  ai:
+    llm:
+      base-url: ${AI_LLM_BASE_URL:http://127.0.0.1:3425/v1}
 
 logging:
   level:

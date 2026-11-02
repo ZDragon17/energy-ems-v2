@@ -16,9 +16,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * 策略执行引擎（dry-run 默认）：定时把 active 策略换算成「此刻应执行动作」并落审计日志。
@@ -61,20 +63,64 @@ public class StrategyExecuteService {
         if (!executeEnabled) {
             return;
         }
-        List<DispatchStrategy> actives = strategyMapper.selectList(new LambdaQueryWrapper<DispatchStrategy>()
-                .eq(DispatchStrategy::getStatus, "active"));
+        List<DispatchStrategy> runnable = strategyMapper.selectList(new LambdaQueryWrapper<DispatchStrategy>()
+                .in(DispatchStrategy::getStatus, "active", "canary"));
+        Map<Long, DispatchStrategy> canaryBySite = latestCanaryBySite(runnable);
         int hour = LocalDateTime.now().getHour();
-        for (DispatchStrategy strategy : actives) {
+        for (DispatchStrategy strategy : runnable) {
+            Predicate<DeviceInstance> owns = deviceFilter(strategy, canaryBySite.get(strategy.getSiteId()));
+            if (owns == null) {
+                continue;
+            }
             try {
-                executeOne(strategy, hour);
+                executeOne(strategy, hour, owns);
             } catch (Exception e) {
                 log.error("策略执行失败, strategyId={}, siteId={}", strategy.getId(), strategy.getSiteId(), e);
             }
         }
     }
 
-    /** 单策略执行：RL 跳过 → 字典/参数合并 → 动作计算 → dry-run 落日志 */
+    /** 每站只取版本号最大的 canary（同站并存多个 canary 时旧的不参与分流） */
+    static Map<Long, DispatchStrategy> latestCanaryBySite(List<DispatchStrategy> runnable) {
+        Map<Long, DispatchStrategy> result = new HashMap<>();
+        for (DispatchStrategy s : runnable) {
+            if ("canary".equals(s.getStatus())) {
+                result.merge(s.getSiteId(), s, (a, b) -> versionOf(a) >= versionOf(b) ? a : b);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 灰度分流：canary 策略接管命中 hash(sn)%100 &lt; canaryPct 的 PCS，active 接管其余；
+     * 与 StrategyService.canaryHit 同口径。返回 null 表示该策略本拍不执行（非本站最新 canary）。
+     */
+    static Predicate<DeviceInstance> deviceFilter(DispatchStrategy strategy, DispatchStrategy siteCanary) {
+        if ("active".equals(strategy.getStatus())) {
+            return siteCanary == null ? d -> true
+                    : d -> !StrategyService.isCanaryHit(d.getSn(), pctOf(siteCanary));
+        }
+        if (strategy != siteCanary) {
+            return null;
+        }
+        return d -> StrategyService.isCanaryHit(d.getSn(), pctOf(strategy));
+    }
+
+    private static int versionOf(DispatchStrategy s) {
+        return s.getVersionNo() == null ? 0 : s.getVersionNo();
+    }
+
+    private static int pctOf(DispatchStrategy s) {
+        return s.getCanaryPct() == null ? 0 : s.getCanaryPct();
+    }
+
+    /** 单策略执行（接管站点全部 PCS） */
     void executeOne(DispatchStrategy strategy, int hour) {
+        executeOne(strategy, hour, d -> true);
+    }
+
+    /** 单策略执行：RL 跳过 → 字典/参数合并 → 动作计算 → dry-run 落日志（仅落 owns 命中的 PCS） */
+    void executeOne(DispatchStrategy strategy, int hour, Predicate<DeviceInstance> owns) {
         if ("rl".equals(strategy.getStrategyType())) {
             log.info("RL 策略暂不走规则执行引擎, strategyId={}, siteId={}", strategy.getId(), strategy.getSiteId());
             return;
@@ -97,7 +143,7 @@ public class StrategyExecuteService {
             log.debug("模式无时段参数, 执行引擎暂不产出动作: strategyId={}, mode={}", strategy.getId(), mode);
             return;
         }
-        writeDryRunLogs(strategy, mode, action);
+        writeDryRunLogs(strategy, mode, action, owns);
     }
 
     /**
@@ -135,7 +181,8 @@ public class StrategyExecuteService {
     }
 
     /** dry-run 落审计日志：站点每台 PCS 一条，不经协议层真实下发 */
-    private void writeDryRunLogs(DispatchStrategy strategy, String mode, ResolvedAction action) {
+    private void writeDryRunLogs(DispatchStrategy strategy, String mode, ResolvedAction action,
+                                 Predicate<DeviceInstance> owns) {
         List<Long> pcsProductIds = productTemplateMapper.selectList(new LambdaQueryWrapper<ProductTemplate>()
                         .eq(ProductTemplate::getCategory, "pcs"))
                 .stream().map(ProductTemplate::getId).toList();
@@ -146,7 +193,8 @@ public class StrategyExecuteService {
         List<DeviceInstance> pcsDevices = deviceInstanceMapper.selectList(new LambdaQueryWrapper<DeviceInstance>()
                 .eq(DeviceInstance::getSiteId, strategy.getSiteId())
                 .in(DeviceInstance::getProductId, pcsProductIds)
-                .eq(DeviceInstance::getDeleted, 0));
+                .eq(DeviceInstance::getDeleted, 0))
+                .stream().filter(owns).toList();
         for (DeviceInstance device : pcsDevices) {
             DeviceCommandLog cmdLog = new DeviceCommandLog();
             cmdLog.setDeviceId(device.getId());

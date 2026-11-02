@@ -160,7 +160,9 @@ const gaugeOption = (value: number | null, color: string): EChartsOption => ({
       splitLine: { show: false },
       axisLabel: { show: false },
       pointer: { show: false },
-      progress: { show: value != null, width: 14, itemStyle: { color } },
+      // progress 必须恒为 show:true：由 false 合并更新为 true 会触发 ECharts gauge
+      // _renderPointer 读取旧数据 undefined 报错；无数据时改用透明色隐藏进度弧
+      progress: { show: true, width: 14, itemStyle: { color: value == null ? 'transparent' : color } },
       detail: {
         valueAnimation: value != null,
         offsetCenter: [0, 0],

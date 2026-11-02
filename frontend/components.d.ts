@@ -8,6 +8,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AiErrorAlert: typeof import('./src/components/ai/AiErrorAlert.vue')['default']
+    AiInsightCard: typeof import('./src/components/ai/AiInsightCard.vue')['default']
     AiSiteSelect: typeof import('./src/components/ai/AiSiteSelect.vue')['default']
     BillAdminTab: typeof import('./src/components/report/BillAdminTab.vue')['default']
     BrandLogo: typeof import('./src/components/BrandLogo.vue')['default']
@@ -68,7 +69,9 @@ declare module 'vue' {
     ElTimePicker: typeof import('element-plus/es')['ElTimePicker']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ElTree: typeof import('element-plus/es')['ElTree']
+    ForecastAccuracyCard: typeof import('./src/components/ai/ForecastAccuracyCard.vue')['default']
     InvestmentPayback: typeof import('./src/components/report/InvestmentPayback.vue')['default']
+    LoadForecastCard: typeof import('./src/components/ai/LoadForecastCard.vue')['default']
     PageContainer: typeof import('./src/components/PageContainer.vue')['default']
     ProTable: typeof import('./src/components/ProTable.vue')['default']
     PvForecastCard: typeof import('./src/components/ai/PvForecastCard.vue')['default']

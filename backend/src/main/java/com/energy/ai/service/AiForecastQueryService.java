@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,9 +31,8 @@ import java.util.Map;
  *
  * <p>口径（待业务签字确认）：</p>
  * <ul>
- *   <li>负荷预测：device_telemetry 电表 activePower 近 7 天「同小时」均值
- *       （0-23 各点取 7 天内该小时全部采样的 AVG，与计费取数同款占位符模式）；
- *       无数据报错而非返回 mock；</li>
+ *   <li>负荷/光伏历史：device_telemetry 电表/逆变器 activePower 按「日 × 小时」AVG 分桶，
+ *       由 LoadForecaster/PvForecaster 做日型筛选与近期加权；负荷无数据报错而非返回 mock；</li>
  *   <li>光伏预测容量：site.pv_capacity_kw（空=站点未配置光伏容量，报错）；</li>
  *   <li>储能功率：site.storage_power_kw（空=站点未配置储能额定功率，报错）；</li>
  *   <li>充放电时段/价差：tariff 生效方案 TOU 时段推导（谷=最低价、峰=最高价，
@@ -56,8 +55,6 @@ public class AiForecastQueryService {
     private final DispatchStrategyMapper strategyMapper;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
-    /** 负荷预测历史窗口（天） */
-    private static final int LOAD_HISTORY_DAYS = 7;
 
     /** 站点必须存在（预测都挂在站点维度上）。 */
     public Site mustGetSite(Long siteId) {
@@ -69,35 +66,60 @@ public class AiForecastQueryService {
     }
 
     /**
-     * 近 7 天同小时负荷均值（0-23 → kW）。
+     * 电表负荷逐日逐小时均值（日 → 小时 → kW），窗口 [from, toExclusive)。
      *
-     * @throws BusinessException 近 7 天无遥测数据
+     * @throws BusinessException 422：站点无电表或窗口内无负荷遥测
      */
-    public Map<Integer, BigDecimal> loadHistoryAvgPerHour(Long siteId) {
+    public Map<LocalDate, Map<Integer, BigDecimal>> loadDailyHourly(Long siteId, LocalDate from, LocalDate toExclusive) {
         List<String> sns = findSnsByCategory(siteId, "meter");
         if (sns.isEmpty()) {
             throw new BusinessException(422, "站点无电表设备，无法预测负荷: siteId=" + siteId);
         }
+        Map<LocalDate, Map<Integer, BigDecimal>> daily = dailyHourlyAvg(sns, from, toExclusive,
+                "activePower", "activePower");
+        if (daily.isEmpty()) {
+            throw new BusinessException(422, "站点近期无负荷遥测数据，无法预测: siteId=" + siteId);
+        }
+        return daily;
+    }
+
+    /**
+     * 光伏逆变器出力逐日逐小时均值；站点无逆变器或无数据返回空 Map（调用方退回理论曲线）。
+     */
+    public Map<LocalDate, Map<Integer, BigDecimal>> pvDailyHourly(Long siteId, LocalDate from, LocalDate toExclusive) {
+        List<String> sns = findSnsByCategory(siteId, "inverter");
+        return sns.isEmpty() ? Map.of()
+                : dailyHourlyAvg(sns, from, toExclusive, "pvPower", "activePower");
+    }
+
+    /**
+     * 功率按 (日, 小时) 分桶求 AVG；参数序与占位符一致：IN(sns...) → time >= → time <。
+     * 逆变器物模型指标是 pvPower（其余品类 activePower），两个都取避免历史断档。
+     */
+    private Map<LocalDate, Map<Integer, BigDecimal>> dailyHourlyAvg(List<String> sns, LocalDate from,
+                                                                    LocalDate toExclusive, String metricA,
+                                                                    String metricB) {
         String placeholders = String.join(",", sns.stream().map(s -> "?").toList());
-        // 参数序与占位符一致：IN(sns...) -> time >= start
-        Object[] params = new Object[sns.size() + 1];
+        Object[] params = new Object[sns.size() + 4];
         System.arraycopy(sns.toArray(), 0, params, 0, sns.size());
-        params[sns.size()] = LocalDateTime.now().minusDays(LOAD_HISTORY_DAYS);
-        // 同小时均值：EXTRACT(HOUR) 分桶后对全部采样求 AVG（时间点均匀时不需再加权）
+        params[sns.size()] = from.atStartOfDay();
+        params[sns.size() + 1] = toExclusive.atStartOfDay();
+        params[sns.size() + 2] = metricA;
+        params[sns.size() + 3] = metricB;
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT EXTRACT(HOUR FROM time) AS hh, AVG(value) AS avg_power FROM device_telemetry "
-                        + "WHERE device_sn IN (" + placeholders + ") AND metric = 'activePower' "
-                        + "AND time >= ? GROUP BY EXTRACT(HOUR FROM time)",
+                "SELECT CAST(time AS DATE) AS dd, EXTRACT(HOUR FROM time) AS hh, AVG(value) AS avg_power "
+                        + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
+                        + "AND time >= ? AND time < ? AND metric IN (?, ?) "
+                        + "GROUP BY CAST(time AS DATE), EXTRACT(HOUR FROM time)",
                 params);
-        if (rows.isEmpty()) {
-            throw new BusinessException(422, "站点近 7 天无负荷遥测数据，无法预测: siteId=" + siteId);
-        }
-        Map<Integer, BigDecimal> history = new HashMap<>();
+        Map<LocalDate, Map<Integer, BigDecimal>> daily = new HashMap<>();
         for (Map<String, Object> row : rows) {
+            LocalDate d = ((java.sql.Date) row.get("dd")).toLocalDate();
             int h = ((Number) row.get("hh")).intValue();
-            history.put(h, BigDecimal.valueOf(((Number) row.get("avg_power")).doubleValue()));
+            daily.computeIfAbsent(d, k -> new HashMap<>())
+                    .put(h, BigDecimal.valueOf(((Number) row.get("avg_power")).doubleValue()));
         }
-        return history;
+        return daily;
     }
 
     /**

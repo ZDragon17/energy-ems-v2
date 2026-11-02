@@ -1,19 +1,29 @@
 package com.energy.ai.service;
 
 import com.energy.ai.model.ForecastPoint;
+import com.energy.ai.model.ForecastResult;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
- * 光伏功率预测：基于装机容量与日照钟形曲线的统计方法。
+ * 光伏功率预测：优先用站点历史实发校准，历史不足时退回装机容量 × 日照钟形曲线的理论值。
+ * 未接入天气数据源，阴雨日会高估（如实在口径中体现，不宣称气象预测）。
  */
 @Service
 public class PvForecaster {
+
+    /** 历史校准最少有发电日数 */
+    static final int MIN_HISTORY_DAYS = 2;
+    /** 历史校准最多取最近天数 */
+    static final int MAX_HISTORY_DAYS = 7;
 
     /** 晴朗系数（0~1）：可配 energy.ai.pv-sunny-factor，默认 0.85 */
     @Value("${energy.ai.pv-sunny-factor:0.85}")
@@ -46,6 +56,35 @@ public class PvForecaster {
             points.add(new ForecastPoint(h, kw));
         }
         return points;
+    }
+
+    /**
+     * 历史实发校准预测：有 ≥ {@value #MIN_HISTORY_DAYS} 个有发电的历史日时，按近期加权的逐小时实发
+     * 作为目标日预测（自然带入站点朝向/遮挡/季节日照，比理论曲线贴近真实），并截断到装机容量；
+     * 历史不足时退回理论曲线（basis=theoretical），不把理论值伪装成校准值。
+     *
+     * @param capacityKw  装机容量 kW
+     * @param actualDaily 历史逐日逐小时平均光伏功率（日 → 小时 → kW），可为空
+     * @param target      目标日
+     * @return 预测结果（含口径）
+     */
+    public ForecastResult forecast(BigDecimal capacityKw, Map<LocalDate, Map<Integer, BigDecimal>> actualDaily,
+                                   LocalDate target) {
+        List<LocalDate> usable = actualDaily.entrySet().stream()
+                .filter(e -> e.getKey().isBefore(target))
+                // 全天无发电（离线/故障日）不代表日照规律，剔除
+                .filter(e -> e.getValue().values().stream().anyMatch(v -> v.signum() > 0))
+                .map(Map.Entry::getKey)
+                .sorted(Comparator.reverseOrder())
+                .limit(MAX_HISTORY_DAYS)
+                .toList();
+        if (usable.size() < MIN_HISTORY_DAYS) {
+            return new ForecastResult(target, forecast(capacityKw), "theoretical", 0);
+        }
+        List<ForecastPoint> points = RecencyWeighting.weightedHourly(actualDaily, usable).stream()
+                .map(p -> new ForecastPoint(p.hour(), p.value().max(BigDecimal.ZERO).min(capacityKw)))
+                .toList();
+        return new ForecastResult(target, points, "history-calibrated", usable.size());
     }
 
     /**

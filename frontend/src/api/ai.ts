@@ -7,6 +7,26 @@ export interface ForecastPoint {
   value: number
 }
 
+/** 预测结果（后端 ForecastResult）：带口径说明 */
+export interface ForecastResult {
+  targetDate: string
+  points: ForecastPoint[]
+  /** weekday-weighted / weekend-weighted / recent-weighted / history-calibrated / theoretical */
+  basis: string
+  sampleDays: number
+}
+
+/** 预测回测准确率（后端 AccuracyReport） */
+export interface AccuracyReport {
+  targetDate: string
+  loadMape: number | null
+  loadBasis: string
+  loadHours: number
+  pvMape: number | null
+  pvBasis: string | null
+  pvHours: number
+}
+
 /** 充放电建议（后端 DispatchOptimizer.Recommendation） */
 export interface DispatchRecommendation {
   chargePlan: ForecastPoint[]
@@ -62,17 +82,40 @@ function aiGet<T>(url: string, siteId: number): Promise<T> {
     })
 }
 
-/** 光伏 24 点功率预测（容量取站点台账 pv_capacity_kw） */
+/** 光伏 24 点功率预测（容量取站点台账 pv_capacity_kw，历史实发校准不足时退回理论曲线） */
 export function getPvForecast(siteId: number) {
-  return aiGet<ForecastPoint[]>('/ai/pv-forecast', siteId)
+  return aiGet<ForecastResult>('/ai/pv-forecast', siteId)
 }
 
-/** 负荷 24 点预测（近 7 天遥测同小时均值） */
+/** 负荷 24 点预测（遥测逐日逐小时同日型加权） */
 export function getLoadForecast(siteId: number) {
-  return aiGet<ForecastPoint[]>('/ai/load-forecast', siteId)
+  return aiGet<ForecastResult>('/ai/load-forecast', siteId)
 }
 
-/** 谷充峰放调度建议（时段/价差来自生效分时电价，功率来自站点台账） */
+/** 预测回测准确率（用昨天之前的数据预测昨天，与昨天实测对比 MAPE） */
+export function getForecastAccuracy(siteId: number) {
+  return aiGet<AccuracyReport>('/ai/forecast/accuracy', siteId)
+}
+
+/** 谷充峰放调度建议（时段/价差来自生效分时电价，按净负荷封顶放电） */
 export function getDispatchRecommend(siteId: number) {
   return aiGet<DispatchRecommendation>('/ai/dispatch/recommend', siteId)
+}
+
+/** AI 运营诊断结果（后端 InsightService.Insight） */
+export interface AiInsight {
+  enabled: boolean
+  model: string | null
+  generatedAt: string
+  content: string
+  facts: Record<string, unknown>
+}
+
+/**
+ * AI 运营诊断（大模型基于站点事实表生成）。
+ * POST 因每次调用消耗模型额度；refresh=true 跳过 10 分钟缓存。
+ * 未启用大模型时后端返回 enabled=false + 提示语（非错误），这里照常 resolve。
+ */
+export async function getAiInsight(siteId: number, refresh = false): Promise<AiInsight> {
+  return request.post<unknown, AiInsight>('/ai/insight', null, { params: { siteId, refresh } })
 }

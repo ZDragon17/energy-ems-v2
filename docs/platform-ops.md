@@ -41,7 +41,27 @@
 - **生命周期**：draft → canary（1-99% 灰度，hash 分流稳定）→ active（同站唯一，旧版自动 retired）→ retired
 - **回滚**：任意历史版本复活接管，现行退位
 - **离线评估**：窗口套利对比基线，改善% 精确计算落库；提升>0 才建议灰度推进
+- **执行引擎灰度（2026-11-02）**：`StrategyExecuteService` 同拍拉取 active+canary，同站取版本号最大的 canary；
+  `hash(sn)%100 < canaryPct` 的 PCS 归 canary，其余归 active，两边互斥不重叠（`StrategyCanarySplitTest`）。
 - **RL 预留**：strategy_type=rl 字段就绪；Gym 环境/在线 A/B 属数据积累后二期（PLAN 风险表：冷启动不足先规则）
+
+## AI 预测与运营诊断（2026-11-02）
+
+**如实口径**：本项目 AI 是「统计/规则预测 + 大模型诊断」，**不是训练出的机器学习模型**；不宣称气象预测或强化学习在线决策。
+
+- **负荷预测**（`LoadForecaster`）：遥测逐日逐小时均值 → 按工作日/周末分型 → 近端指数加权（衰减 0.7）；
+  同期样本 <2 天退化近 7 天加权。返回 `basis`（weekday-weighted / weekend-weighted / recent-weighted）与样本天数。
+- **光伏预测**（`PvForecaster`）：优先历史实发校准（≥2 个有发电日，剔除离线零日，截断到装机容量），
+  不足退回钟形理论曲线，`basis=history-calibrated|theoretical` 如实标注。
+- **回测准确率**（`GET /api/ai/forecast/accuracy`）：用昨日之前数据预测昨日，对比昨日实测算 MAPE；
+  实测为 0 的小时跳过（夜间/停机），无可比小时返回 `null` 而非 0。
+- **调度建议**（`DispatchOptimizer`）：TOU 推导谷/峰与价差；放电按「负荷预测 − 光伏预测」净负荷逐小时封顶，
+  避免倒送电网高估套利；无负荷历史时退回额定比例。
+- **运营诊断**（`POST /api/ai/insight`）：聚合近 7 天收益、在途告警、次日预测与调度建议为事实表，
+  经 OpenAI 兼容网关（默认本机 Magpie，`energy.ai.llm.base-url`）生成诊断；事实表随结果返回可逐条对照；
+  10 分钟缓存；未配置时返回「未启用」。发送内容不含用户/口令/设备凭据。
+- **配置**：`energy.ai.llm.{base-url,model,api-key,timeout-seconds}`；生产启用前需评估数据出境合规。
+
 
 ## 前端 i18n 基座（M4.5）
 

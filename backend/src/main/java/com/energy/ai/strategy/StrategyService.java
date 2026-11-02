@@ -216,6 +216,11 @@ public class StrategyService {
 
     /** canary 是否命中（灰度分流：hash(sn) % 100 < canaryPct） */
     public boolean canaryHit(String sn, int canaryPct) {
+        return isCanaryHit(sn, canaryPct);
+    }
+
+    /** 同 canaryHit 的静态版：执行引擎分流与此共用同一哈希口径，保证同一台设备始终落同一组 */
+    public static boolean isCanaryHit(String sn, int canaryPct) {
         return Math.floorMod(sn.hashCode(), 100) < canaryPct;
     }
 

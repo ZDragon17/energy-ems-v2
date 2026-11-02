@@ -64,6 +64,9 @@ public final class ModuleAccessRules {
             any("/api/ai/dispatch/**", "storage"),
             any("/api/ai/pv-forecast", "energy"),
             any("/api/ai/load-forecast", "storage", "energy"),
+            // 回测准确率随负荷预测展示（能耗页）；运营诊断卡片在储能策略页
+            any("/api/ai/forecast/**", "storage", "energy"),
+            any("/api/ai/insight", "storage"),
             // 策略下发/回显：储能策略页与光储充储能管理页共用
             any("/api/devices/strategy", "storage", "evcs"),
             any("/api/devices/*/strategy", "storage", "evcs"),
