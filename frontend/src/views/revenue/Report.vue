@@ -1,34 +1,51 @@
 <template>
   <PageContainer>
     <template #title>收益报表</template>
-    <template #description>月度收益走势与构成分解 · 数据口径与账单一致</template>
+    <template #description>月度收益走势、投资回收测算、账单与日收益明细 · 数据口径与账单一致</template>
     <template #actions>
       <el-button type="primary" :icon="Download" :loading="exporting" @click="onExport">导出月度报表</el-button>
     </template>
 
-    <el-row :gutter="16">
-      <el-col :span="16">
-        <ChartCard title="月收益走势" subtitle="元" :loading="trend.loading.value" :error="trend.error.value" :empty="trendEmpty" :option="barOption" height="360px" @retry="trend.reload" />
-      </el-col>
-      <el-col :span="8">
-        <ChartCard title="收益构成分解" subtitle="元" :loading="composition.loading.value" :error="composition.error.value" :empty="compositionEmpty" :option="pieOption" height="360px" @retry="composition.reload" />
-      </el-col>
-    </el-row>
+    <el-tabs v-model="tab" class="report-tabs">
+      <el-tab-pane label="收益总览" name="overview">
+        <el-row :gutter="16">
+          <el-col :span="16">
+            <ChartCard title="月收益走势" subtitle="元" :loading="trend.loading.value" :error="trend.error.value" :empty="trendEmpty" :option="barOption" height="360px" @retry="trend.reload" />
+          </el-col>
+          <el-col :span="8">
+            <ChartCard title="收益构成分解" subtitle="元" :loading="composition.loading.value" :error="composition.error.value" :empty="compositionEmpty" :option="pieOption" height="360px" @retry="composition.reload" />
+          </el-col>
+        </el-row>
 
-    <el-row :gutter="16" style="margin-top: 16px">
-      <el-col :span="24">
-        <div class="detail-card">
-          <!-- 取最新一期月账单（/billing/composition 按最近账期返回构成） -->
-          <div class="detail-head">{{ detailTitle }}</div>
-          <el-descriptions :column="4" border>
-            <el-descriptions-item label="电度电费">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
-            <el-descriptions-item label="需量电费">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
-            <el-descriptions-item label="服务费收入">¥ {{ fmtMoney(service) }}</el-descriptions-item>
-            <el-descriptions-item label="合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
-          </el-descriptions>
-        </div>
-      </el-col>
-    </el-row>
+        <el-row :gutter="16" style="margin-top: 16px">
+          <el-col :span="24">
+            <div class="detail-card">
+              <!-- 取最新一期月账单（/billing/composition 按最近账期返回构成） -->
+              <div class="detail-head">{{ detailTitle }}</div>
+              <el-descriptions :column="4" border>
+                <el-descriptions-item label="电度电费">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
+                <el-descriptions-item label="需量电费">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
+                <el-descriptions-item label="服务费收入">¥ {{ fmtMoney(service) }}</el-descriptions-item>
+                <el-descriptions-item label="合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
+              </el-descriptions>
+            </div>
+          </el-col>
+        </el-row>
+      </el-tab-pane>
+
+      <el-tab-pane label="投资回收" name="investment">
+        <InvestmentPayback />
+      </el-tab-pane>
+
+      <el-tab-pane label="日收益明细" name="daily">
+        <DailyRevenueTab />
+      </el-tab-pane>
+
+      <!-- 生成账单是管理员动作（后端 @SaCheckRole），非管理员不渲染入口 -->
+      <el-tab-pane v-if="isAdmin" label="账单管理" name="bills">
+        <BillAdminTab />
+      </el-tab-pane>
+    </el-tabs>
   </PageContainer>
 </template>
 
@@ -37,13 +54,21 @@ import { computed, ref } from 'vue'
 import { Download } from '@element-plus/icons-vue'
 import PageContainer from '@/components/PageContainer.vue'
 import ChartCard from '@/components/ChartCard.vue'
+import InvestmentPayback from '@/components/report/InvestmentPayback.vue'
+import BillAdminTab from '@/components/report/BillAdminTab.vue'
+import DailyRevenueTab from '@/components/report/DailyRevenueTab.vue'
 import { usePageData } from '@/composables/usePageData'
 import { barChartBase, pieChartBase } from '@/utils/chartTheme'
 import { fmtMoney } from '@/utils/format'
 import { getRevenueComposition, exportMonthly } from '@/api/billing'
 import request from '@/api/request'
 import type { RevenueCompositionItem } from '@/api/billing'
+import { useUserStore } from '@/stores/user'
 
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
+
+const tab = ref('overview')
 const MONTHS = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
 
 /** 月收益走势：revenue_daily 按月聚合 */
@@ -99,6 +124,9 @@ async function onExport() {
 </script>
 
 <style scoped>
+.report-tabs {
+  background: transparent;
+}
 .detail-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);

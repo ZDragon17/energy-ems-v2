@@ -1,11 +1,16 @@
 import request from './request'
 
+/** GET /revenue/overview 实际返回（DashboardQueryService.overview）：stale 标记读数是否过旧 */
 export interface RevenueOverview {
   todayRevenue: number
-  transformerLoadPct: number
-  soc: number
+  transformerLoadPct: number | null
+  /** true=变压器读数过旧（设备离线/长期无上报），负荷率不可信 */
+  transformerStale?: boolean
+  soc: number | null
+  /** true=SOC 读数过旧 */
+  socStale?: boolean
   todayChargeKwh: number
-  /** 数据日期（YYYY-MM-DD），后端灰度中，旧响应缺失 */
+  /** 数据日期（YYYY-MM-DD），旧响应可能缺失 */
   dataDate?: string
 }
 
