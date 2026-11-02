@@ -72,33 +72,50 @@
     </el-dialog>
 
     <!-- 物模型编辑与版本历史 -->
-    <el-dialog v-model="modelVisible" :title="`物模型 - ${current?.name ?? ''}`" width="760px" top="6vh">
-      <el-input
-        v-model="modelJson"
-        type="textarea"
-        :rows="14"
-        placeholder='{"properties":[{"metric":"activePower","name":"有功功率","dataType":"double"}], "functions":[], "events":[]}'
-        spellcheck="false"
-      />
+    <el-dialog
+      v-model="modelVisible"
+      :title="`物模型 - ${current?.name ?? ''}`"
+      width="920px"
+      top="4vh"
+      :close-on-click-modal="false"
+    >
+      <div class="model-meta">
+        <span>
+          当前生效版本：<b>{{ currentVersion ? `v${currentVersion.versionNo}` : '未发布' }}</b>
+        </span>
+        <span v-if="currentVersion" class="model-meta-sub">{{ fmtTime(currentVersion.createTime, true) }} 发布</span>
+        <el-tag v-if="draftDirty" size="small" type="warning">草稿有未发布修改</el-tag>
+        <el-tag v-else-if="currentVersion" size="small" type="success">草稿与当前版本一致</el-tag>
+      </div>
+      <ThingModelEditor ref="editorRef" v-model="draftJson" />
       <div class="model-actions">
         <el-checkbox v-model="force">强制发布（存在不兼容变更时）</el-checkbox>
         <el-button @click="doValidate">校验</el-button>
         <el-button type="primary" :loading="publishing" @click="doPublish">发布新版本</el-button>
       </div>
+      <el-divider content-position="left">版本历史</el-divider>
       <el-table :data="versions" size="small" border max-height="240">
-        <el-table-column prop="versionNo" label="版本" width="70" />
+        <el-table-column prop="versionNo" label="版本" width="70">
+          <template #default="{ row }">v{{ row.versionNo }}</template>
+        </el-table-column>
         <el-table-column label="发布时间" width="170">
           <template #default="{ row }">{{ fmtTime(row.createTime, true) }}</template>
         </el-table-column>
         <el-table-column prop="compatNote" label="兼容性说明" min-width="220">
           <template #default="{ row }">{{ row.compatNote || '兼容发布' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="90">
+        <el-table-column label="操作" width="140">
           <template #default="{ row }">
-            <el-button link type="primary" @click="modelJson = row.modelJson">载入</el-button>
+            <el-button link type="primary" @click="viewSnapshot(row)">查看快照</el-button>
+            <el-button link type="primary" @click="loadVersion(row)">载入</el-button>
           </template>
         </el-table-column>
       </el-table>
+    </el-dialog>
+
+    <!-- 历史版本只读快照 -->
+    <el-dialog v-model="snapshotVisible" :title="snapshotTitle" width="920px" top="6vh" append-to-body>
+      <ThingModelEditor v-model="snapshotJson" readonly />
     </el-dialog>
 
     <!-- 寄存器映射编辑 -->
@@ -109,22 +126,36 @@
             <el-input v-model="row.metric" placeholder="如 activePower" />
           </template>
         </el-table-column>
-        <el-table-column label="寄存器地址" width="150">
+        <el-table-column label="寄存器地址" width="160">
           <template #default="{ row }">
-            <el-input-number v-model="row.registerAddr" :min="1" :max="65535" controls-position="right" style="width: 120px" />
+            <el-input-number
+              v-model="row.registerAddr"
+              :min="1"
+              :max="65535"
+              controls-position="right"
+              placeholder="1~65535"
+              style="width: 130px"
+            />
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="130">
+        <el-table-column label="类型" width="140">
           <template #default="{ row }">
-            <el-select v-model="row.registerType" style="width: 110px">
+            <el-select v-model="row.registerType" placeholder="请选择" style="width: 110px">
               <el-option label="holding" value="holding" />
               <el-option label="input" value="input" />
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="缩放(10^-n)" width="130">
+        <el-table-column label="缩放(10^-n)" width="140">
           <template #default="{ row }">
-            <el-input-number v-model="row.scale" :min="0" :max="6" controls-position="right" style="width: 110px" />
+            <el-input-number
+              v-model="row.scale"
+              :min="0"
+              :max="6"
+              controls-position="right"
+              placeholder="0~6"
+              style="width: 110px"
+            />
           </template>
         </el-table-column>
         <el-table-column label="操作" width="80">
@@ -134,7 +165,7 @@
         </el-table-column>
       </el-table>
       <div class="model-actions">
-        <el-button @click="registers.push({ metric: '', registerAddr: 40001, registerType: 'holding', scale: 2 })">
+        <el-button @click="registers.push({ metric: '', registerAddr: undefined, registerType: '', scale: undefined })">
           添加映射
         </el-button>
         <el-button type="primary" :loading="savingMap" @click="doSaveRegisterMap">保存映射</el-button>
@@ -144,12 +175,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, h, ref } from 'vue'
+import type { VNode } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import ThingModelEditor from '@/components/ThingModelEditor.vue'
 import { fmtTime } from '@/utils/format'
+import {
+  diffModels,
+  isDiffEmpty,
+  parseThingModel,
+  serializeThingModel,
+  validateThingModelDraft,
+  type ModelDiff,
+  type SectionDiff,
+  type ThingModel
+} from '@/utils/thingModel'
 import {
   createProduct,
   deleteProduct,
@@ -169,10 +212,21 @@ const tableRef = ref<InstanceType<typeof ProTable>>()
 const current = ref<ProductTemplate | null>(null)
 
 const modelVisible = ref(false)
-const modelJson = ref('')
+const draftJson = ref('')
+/** 打开弹窗/发布成功时的草稿基线，用于"草稿有未发布修改"标记 */
+const baselineJson = ref('')
 const force = ref(false)
 const publishing = ref(false)
 const versions = ref<ThingModelVersion[]>([])
+const editorRef = ref<InstanceType<typeof ThingModelEditor>>()
+
+const snapshotVisible = ref(false)
+const snapshotTitle = ref('')
+const snapshotJson = ref('')
+
+const EMPTY_MODEL: ThingModel = { properties: [], functions: [], events: [] }
+const currentVersion = computed(() => versions.value[0] ?? null)
+const draftDirty = computed(() => draftJson.value !== baselineJson.value)
 
 const mapVisible = ref(false)
 const registers = ref<RegisterMap[]>([])
@@ -237,26 +291,85 @@ async function onDeleteProduct(row: ProductTemplate) {
 async function openThingModel(row: ProductTemplate) {
   current.value = row
   modelVisible.value = true
-  modelJson.value = row.thingModelJson || ''
+  draftJson.value = row.thingModelJson || ''
+  baselineJson.value = draftJson.value
   versions.value = (await listThingModelVersions(row.id)) || []
 }
 
 async function doValidate() {
   if (!current.value) return
-  await validateThingModel(current.value.id, modelJson.value)
+  const json = editorRef.value?.getJson()
+  if (!json) return
+  await validateThingModel(current.value.id, json)
   ElMessage.success('物模型结构校验通过')
 }
 
 async function doPublish() {
   if (!current.value) return
+  const json = editorRef.value?.getJson()
+  if (!json) return
+  const draft = parseThingModel(json)
+  if (!draft.ok) return
+  const { errors, warnings } = validateThingModelDraft(draft.model)
+  if (errors.length) {
+    ElMessage.error(errors.join('；'))
+    return
+  }
+  const prevParsed = currentVersion.value
+    ? parseThingModel(currentVersion.value.modelJson)
+    : { ok: true as const, model: EMPTY_MODEL }
+  const prevModel = prevParsed.ok ? prevParsed.model : EMPTY_MODEL
+  if (serializeThingModel(prevModel) === serializeThingModel(draft.model)) {
+    ElMessage.info('草稿与当前生效版本一致，无需发布')
+    return
+  }
+  const diff = diffModels(prevModel, draft.model)
+  await ElMessageBox.confirm(diffMessage(diff, warnings), '发布确认', {
+    type: 'warning',
+    confirmButtonText: '确认发布',
+    cancelButtonText: '取消'
+  })
   publishing.value = true
   try {
-    await publishThingModel(current.value.id, { modelJson: modelJson.value, force: force.value })
+    await publishThingModel(current.value.id, { modelJson: json, force: force.value })
     ElMessage.success('发布成功')
     versions.value = (await listThingModelVersions(current.value.id)) || []
+    baselineJson.value = json
   } finally {
     publishing.value = false
   }
+}
+
+/** 发布二次确认的变化清单：新增/删除/修改的指标逐项列出 */
+function diffMessage(diff: ModelDiff, warnings: string[]): VNode {
+  const lines: VNode[] = [h('p', { style: 'margin:0 0 8px' }, '本次发布相比当前生效版本的变化：')]
+  const sections: [string, SectionDiff][] = [
+    ['属性', diff.properties],
+    ['功能', diff.functions],
+    ['事件', diff.events]
+  ]
+  for (const [label, d] of sections) {
+    const parts: string[] = []
+    if (d.added.length) parts.push(`新增 ${d.added.length} 项：${d.added.join('、')}`)
+    if (d.removed.length) parts.push(`删除 ${d.removed.length} 项：${d.removed.join('、')}`)
+    if (d.changed.length) parts.push(`修改 ${d.changed.length} 项：${d.changed.join('、')}`)
+    if (parts.length) lines.push(h('p', { style: 'margin:0 0 4px' }, `${label}：${parts.join('；')}`))
+  }
+  if (isDiffEmpty(diff)) lines.push(h('p', { style: 'margin:0 0 4px' }, '仅调整了指标顺序'))
+  for (const w of warnings) {
+    lines.push(h('p', { style: 'margin:4px 0 0;color:#d97706' }, w))
+  }
+  return h('div', lines)
+}
+
+function viewSnapshot(row: ThingModelVersion) {
+  snapshotTitle.value = `版本快照 - v${row.versionNo}`
+  snapshotJson.value = row.modelJson
+  snapshotVisible.value = true
+}
+
+function loadVersion(row: ThingModelVersion) {
+  draftJson.value = row.modelJson
 }
 
 async function openRegisterMap(row: ProductTemplate) {
@@ -267,10 +380,23 @@ async function openRegisterMap(row: ProductTemplate) {
 
 async function doSaveRegisterMap() {
   if (!current.value) return
-  const bad = registers.value.find((r) => !r.metric.trim())
-  if (bad) {
-    ElMessage.warning('指标名不能为空')
-    return
+  for (const r of registers.value) {
+    if (!r.metric.trim()) {
+      ElMessage.warning('指标名不能为空')
+      return
+    }
+    if (!r.registerAddr || r.registerAddr < 1 || r.registerAddr > 65535) {
+      ElMessage.warning(`指标「${r.metric}」的寄存器地址须为 1~65535 内的整数`)
+      return
+    }
+    if (!r.registerType) {
+      ElMessage.warning(`指标「${r.metric}」的寄存器类型不能为空`)
+      return
+    }
+    if (r.scale === undefined || r.scale === null) {
+      ElMessage.warning(`指标「${r.metric}」的缩放位数不能为空`)
+      return
+    }
   }
   savingMap.value = true
   try {
@@ -283,6 +409,17 @@ async function doSaveRegisterMap() {
 </script>
 
 <style scoped>
+.model-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.model-meta-sub {
+  color: var(--text-secondary);
+}
 .model-actions {
   display: flex;
   align-items: center;

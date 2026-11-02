@@ -21,13 +21,13 @@ export interface ThingModelVersion {
   createTime: string
 }
 
-/** Modbus 寄存器映射 */
+/** Modbus 寄存器映射（新增行的 addr/type/scale 留空必填） */
 export interface RegisterMap {
   id?: number
   metric: string
-  registerAddr: number
+  registerAddr?: number
   registerType?: string
-  scale: number
+  scale?: number
 }
 
 export function listProducts() {
