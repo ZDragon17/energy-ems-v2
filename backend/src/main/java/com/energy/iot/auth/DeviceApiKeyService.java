@@ -3,6 +3,7 @@ package com.energy.iot.auth;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
+import com.energy.common.spi.DeviceKeyAdmin;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
 import com.energy.iot.auth.mapper.DeviceApiKeyMapper;
@@ -16,6 +17,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.util.List;
 
 /**
  * 设备 API-Key 服务（M2.4）：签发（明文只返回一次）/ 校验 / 吊销 / 轮换。
@@ -26,7 +28,7 @@ import java.util.HexFormat;
  */
 @Service
 @RequiredArgsConstructor
-public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerifier {
+public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerifier, DeviceKeyAdmin {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -189,6 +191,29 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
                 new LambdaQueryWrapper<DeviceApiKey>()
                         .eq(DeviceApiKey::getDeviceId, deviceId)
                         .orderByDesc(DeviceApiKey::getCreateTime));
+    }
+
+    /**
+     * 吊销某设备全部 active 密钥（SPI 实现，供 device.lifecycle 报废终态调用）。
+     *
+     * <p>不校验租户归属：吊销由设备归属校验（assertDeviceOwned）在控制器层前置完成，
+     * 此处仅按 deviceId 收口，避免跨模块再引 iot→device 的鉴权逻辑。</p>
+     *
+     * @param deviceId 设备ID
+     * @return 吊销的密钥数量
+     */
+    @Override
+    public int revokeActiveKeysForDevice(Long deviceId) {
+        List<DeviceApiKey> keys = apiKeyMapper.selectList(
+                new LambdaQueryWrapper<DeviceApiKey>()
+                        .eq(DeviceApiKey::getDeviceId, deviceId)
+                        .eq(DeviceApiKey::getStatus, "active"));
+        for (DeviceApiKey key : keys) {
+            key.setStatus("revoked");
+            key.setUpdateTime(LocalDateTime.now());
+            apiKeyMapper.updateById(key);
+        }
+        return keys.size();
     }
 
     private String sha256(String input) {

@@ -76,7 +76,7 @@ public class AiForecastQueryService {
     public Map<Integer, BigDecimal> loadHistoryAvgPerHour(Long siteId) {
         List<String> sns = findSnsByCategory(siteId, "meter");
         if (sns.isEmpty()) {
-            throw new BusinessException("站点无电表设备，无法预测负荷: siteId=" + siteId);
+            throw new BusinessException(422, "站点无电表设备，无法预测负荷: siteId=" + siteId);
         }
         String placeholders = String.join(",", sns.stream().map(s -> "?").toList());
         // 参数序与占位符一致：IN(sns...) -> time >= start
@@ -90,7 +90,7 @@ public class AiForecastQueryService {
                         + "AND time >= ? GROUP BY EXTRACT(HOUR FROM time)",
                 params);
         if (rows.isEmpty()) {
-            throw new BusinessException("站点近 7 天无负荷遥测数据，无法预测: siteId=" + siteId);
+            throw new BusinessException(422, "站点近 7 天无负荷遥测数据，无法预测: siteId=" + siteId);
         }
         Map<Integer, BigDecimal> history = new HashMap<>();
         for (Map<String, Object> row : rows) {
@@ -107,7 +107,7 @@ public class AiForecastQueryService {
      */
     public BigDecimal pvCapacityKw(Site site) {
         if (site.getPvCapacityKw() == null) {
-            throw new BusinessException("站点未配置光伏容量: siteId=" + site.getId());
+            throw new BusinessException(422, "站点未配置光伏容量: siteId=" + site.getId());
         }
         return site.getPvCapacityKw();
     }
@@ -119,7 +119,7 @@ public class AiForecastQueryService {
      */
     public BigDecimal storagePowerKw(Site site) {
         if (site.getStoragePowerKw() == null) {
-            throw new BusinessException("站点未配置储能额定功率: siteId=" + site.getId());
+            throw new BusinessException(422, "站点未配置储能额定功率: siteId=" + site.getId());
         }
         return site.getStoragePowerKw();
     }
@@ -130,7 +130,7 @@ public class AiForecastQueryService {
     public DispatchOptimizer.TouWindow touWindow(Long siteId) {
         TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId);
         if (scheme == null) {
-            throw new BusinessException("站点未配置生效费率方案，无法生成充放电计划: siteId=" + siteId);
+            throw new BusinessException(422, "站点未配置生效费率方案，无法生成充放电计划: siteId=" + siteId);
         }
         List<TariffTouPeriod> periods = periodMapper.selectList(
                 new LambdaQueryWrapper<TariffTouPeriod>()

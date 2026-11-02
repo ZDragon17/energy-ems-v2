@@ -1,7 +1,9 @@
 package com.energy.device.lifecycle;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
+import com.energy.common.spi.DeviceKeyAdmin;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.lifecycle.mapper.DeviceAssetRecordMapper;
 import com.energy.device.lifecycle.mapper.DeviceLifecycleEventMapper;
@@ -41,9 +43,11 @@ public class DeviceLifecycleService {
     private final DeviceInstanceMapper deviceMapper;
     private final DeviceAssetRecordMapper assetRecordMapper;
     private final DeviceLifecycleEventMapper eventMapper;
+    /** 密钥吊销走 common.spi（iot.auth 实现），避免 device→iot 模块环 */
+    private final DeviceKeyAdmin deviceKeyAdmin;
 
     /**
-     * 报废设备（终态，不可逆）：status→scrapped + 逻辑删 + 双留痕。
+     * 报废设备（终态，不可逆）：status→scrapped + 逻辑删 + 双留痕 + 吊销密钥。
      *
      * @param deviceId 设备ID
      * @param reason   报废原因（必填，入档案与事件）
@@ -52,17 +56,32 @@ public class DeviceLifecycleService {
     @Transactional
     public void scrap(Long deviceId, String reason, String operator) {
         DeviceInstance device = mustGet(deviceId);
+        // 租户归属校验：仅本租户可操作
+        TenantContext.assertSiteVisible(device.getSiteId());
         if ("scrapped".equals(device.getStatus())) {
             throw new BusinessException("设备已报废, 不可重复操作: " + deviceId);
         }
         device.setStatus("scrapped");
         device.setUpdateTime(LocalDateTime.now());
         deviceMapper.updateById(device);
+        // 吊销该设备所有 active Key（防止报废后仍可通过 EMQX 验证）
+        revokeDeviceKeys(deviceId);
         // 先留痕后逻辑删：留痕入口 mustGet 校验设备可见性，删除后即不可再登记
         addAssetRecord(deviceId, DeviceAssetRecord.SCRAP, reason, operator);
         addEvent(deviceId, DeviceLifecycleEvent.SCRAP, "报废: " + reason);
         deviceMapper.deleteById(deviceId);
         log.info("device scrapped: id={} sn={} reason={}", deviceId, device.getSn(), reason);
+    }
+
+    /**
+     * 吊销设备全部 active API-Key（报废时自动调用）。
+     * 走 common.spi.DeviceKeyAdmin（iot.auth 实现），避免 device→iot 模块环。
+     */
+    private void revokeDeviceKeys(Long deviceId) {
+        int revoked = deviceKeyAdmin.revokeActiveKeysForDevice(deviceId);
+        if (revoked > 0) {
+            log.info("revoked {} active keys for scrapped device {}", revoked, deviceId);
+        }
     }
 
     /**
@@ -76,7 +95,8 @@ public class DeviceLifecycleService {
      */
     @Transactional
     public DeviceAssetRecord addAssetRecord(Long deviceId, String recordType, String content, String operator) {
-        mustGet(deviceId);
+        DeviceInstance device = mustGet(deviceId);
+        TenantContext.assertSiteVisible(device.getSiteId());
         if (!RECORD_TYPES.contains(recordType)) {
             throw new BusinessException("非法记录类型: " + recordType);
         }
@@ -84,7 +104,7 @@ public class DeviceLifecycleService {
             throw new BusinessException("档案正文不能为空");
         }
         DeviceAssetRecord record = new DeviceAssetRecord();
-        record.setTenantId(1L);
+        record.setTenantId(TenantContext.getTenantId() != null ? TenantContext.getTenantId() : 1L);
         record.setDeviceId(deviceId);
         record.setRecordType(recordType);
         record.setContent(content);
@@ -100,12 +120,13 @@ public class DeviceLifecycleService {
      */
     @Transactional
     public DeviceLifecycleEvent addEvent(Long deviceId, String eventType, String detail) {
-        mustGet(deviceId);
+        DeviceInstance device = mustGet(deviceId);
+        TenantContext.assertSiteVisible(device.getSiteId());
         if (!EVENT_TYPES.contains(eventType)) {
             throw new BusinessException("非法事件类型: " + eventType);
         }
         DeviceLifecycleEvent event = new DeviceLifecycleEvent();
-        event.setTenantId(1L);
+        event.setTenantId(TenantContext.getTenantId() != null ? TenantContext.getTenantId() : 1L);
         event.setDeviceId(deviceId);
         event.setEventType(eventType);
         event.setDetail(detail);
@@ -116,6 +137,7 @@ public class DeviceLifecycleService {
 
     /** 设备档案时间线（档案+事件合并，新→旧） */
     public List<DeviceAssetRecord> assetRecords(Long deviceId) {
+        TenantContext.assertSiteVisible(getSiteId(deviceId));
         return assetRecordMapper.selectList(new LambdaQueryWrapper<DeviceAssetRecord>()
                 .eq(DeviceAssetRecord::getDeviceId, deviceId)
                 .orderByDesc(DeviceAssetRecord::getRecordTime));
@@ -123,6 +145,7 @@ public class DeviceLifecycleService {
 
     /** 设备生命周期事件列表（新→旧） */
     public List<DeviceLifecycleEvent> events(Long deviceId) {
+        TenantContext.assertSiteVisible(getSiteId(deviceId));
         return eventMapper.selectList(new LambdaQueryWrapper<DeviceLifecycleEvent>()
                 .eq(DeviceLifecycleEvent::getDeviceId, deviceId)
                 .orderByDesc(DeviceLifecycleEvent::getCreateTime));
@@ -134,5 +157,10 @@ public class DeviceLifecycleService {
             throw new BusinessException("设备不存在: " + deviceId);
         }
         return device;
+    }
+
+    private Long getSiteId(Long deviceId) {
+        DeviceInstance device = deviceMapper.selectById(deviceId);
+        return device != null ? device.getSiteId() : null;
     }
 }
