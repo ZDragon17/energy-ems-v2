@@ -30,6 +30,9 @@ public class ChainAlertEvaluator {
     /**
      * 评估一条遥测事件：构造上下文 → 按顺序跑责任链。
      *
+     * <p>逐帧热路径，不加 {@code @Observed}（每帧一个 Observation + root span 开销过大）；
+     * 耗时由 TelemetryBuffer 按冲刷批次计入 {@code energy.alert.evaluate.batch}。</p>
+     *
      * @param event 遥测事件
      */
     public void evaluate(TelemetryEvent event) {
@@ -41,7 +44,8 @@ public class ChainAlertEvaluator {
         ctx.setDeviceId(event.deviceId());
         ctx.setMetric(event.metric());
         ctx.setValue(event.value());
-        ctx.setTenantId(currentTenantId());
+        // 优先用设备所属租户：遥测在异步冲刷线程评估，没有请求级 TenantContext
+        ctx.setTenantId(event.tenantId() != null ? event.tenantId() : currentTenantId());
 
         try {
             for (AlertRuleNode node : nodes) {

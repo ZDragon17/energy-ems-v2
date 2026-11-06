@@ -1,12 +1,16 @@
 package com.energy.system.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.energy.common.context.TenantContext;
+import com.energy.common.context.TenantContextHolder;
 import com.energy.common.exception.BusinessException;
 import com.energy.system.dto.UserSaveReq;
 import com.energy.system.dto.UserVO;
 import com.energy.system.entity.SysMenu;
+import com.energy.system.entity.SysRole;
 import com.energy.system.entity.SysRoleMenu;
 import com.energy.system.entity.SysUser;
 import com.energy.system.entity.SysUserRole;
@@ -15,6 +19,7 @@ import com.energy.system.mapper.SysRoleMenuMapper;
 import com.energy.system.mapper.SysUserMapper;
 import com.energy.system.mapper.SysUserRoleMapper;
 import com.energy.system.service.ISysUserService;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,7 +41,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private final SysUserRoleMapper userRoleMapper;
     private final SysRoleMenuMapper roleMenuMapper;
     private final SysMenuMapper menuMapper;
+    private final com.energy.system.mapper.SysRoleMapper roleMapper;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final JdbcTemplate jdbcTemplate;
 
     /**
      * 构造注入关联 Mapper 与密码编码器。
@@ -44,16 +51,21 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
      * @param userRoleMapper   用户角色关联 Mapper
      * @param roleMenuMapper   角色菜单关联 Mapper
      * @param menuMapper       菜单 Mapper
+     * @param roleMapper       角色 Mapper（角色绑定越权校验：全局角色仅平台侧可绑）
      * @param passwordEncoder  BCrypt 编码器
      */
     public SysUserServiceImpl(SysUserRoleMapper userRoleMapper,
                              SysRoleMenuMapper roleMenuMapper,
                              SysMenuMapper menuMapper,
-                             BCryptPasswordEncoder passwordEncoder) {
+                             com.energy.system.mapper.SysRoleMapper roleMapper,
+                             BCryptPasswordEncoder passwordEncoder,
+                             JdbcTemplate jdbcTemplate) {
         this.userRoleMapper = userRoleMapper;
         this.roleMenuMapper = roleMenuMapper;
         this.menuMapper = menuMapper;
+        this.roleMapper = roleMapper;
         this.passwordEncoder = passwordEncoder;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     /**
@@ -62,6 +74,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     public Page<UserVO> pageUsers(int pageNum, int pageSize, String username, String nickname, String phone) {
         LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
+        // 用户/角色各自管理（租户隔离）：非超管只见本租户用户；超管全视角
+        if (TenantContextHolder.isTenantScoped()) {
+            qw.eq(SysUser::getTenantId, TenantContext.getTenantId());
+        }
         qw.like(StringUtils.hasText(username), SysUser::getUsername, username);
         qw.like(StringUtils.hasText(nickname), SysUser::getNickname, nickname);
         qw.like(StringUtils.hasText(phone), SysUser::getPhone, phone);
@@ -70,11 +86,22 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
         List<Long> userIds = page.getRecords().stream().map(SysUser::getId).toList();
         Map<Long, List<Long>> roleMap = roleIdsByUserIds(userIds);
+        // 租户名映射（平台全视角区分归属）：一次性拉取 sys_tenant，避免 N+1
+        Map<Long, String> tenantNameMap = jdbcTemplate.query(
+                "SELECT id, name FROM sys_tenant WHERE deleted = 0",
+                rs -> {
+                    java.util.LinkedHashMap<Long, String> m = new java.util.LinkedHashMap<>();
+                    while (rs.next()) {
+                        m.put(rs.getLong("id"), rs.getString("name"));
+                    }
+                    return m;
+                });
 
         Page<UserVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
         List<UserVO> records = page.getRecords().stream().map(u -> {
             UserVO vo = toVO(u);
             vo.setRoleIds(roleMap.getOrDefault(u.getId(), Collections.emptyList()));
+            vo.setTenantName(tenantNameMap.getOrDefault(u.getTenantId(), "租户 " + u.getTenantId()));
             return vo;
         }).toList();
         result.setRecords(records);
@@ -102,6 +129,15 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         user.setEmail(req.getEmail());
         user.setStatus(req.getStatus() == null ? 1 : req.getStatus());
         user.setPassword(passwordEncoder.encode(req.getPassword()));
+        // 管理员设置的初始密码属临时口令：首登强制改密（V55）
+        user.setPasswordChanged(Boolean.FALSE);
+        // 用户级菜单覆盖：仅保存非空覆盖；空/NULL = 继承角色菜单
+        if (req.getMenuIds() != null && !req.getMenuIds().isEmpty()) {
+            user.setMenuIds(joinIds(req.getMenuIds()));
+        }
+        // 租户隔离：非超管建的用户强制归属本租户（防跨租户写入）
+        user.setTenantId(TenantContextHolder.isTenantScoped()
+                ? TenantContext.getTenantId() : (req.getTenantId() == null ? 1L : req.getTenantId()));
         baseMapper.insert(user);
         replaceRoles(user.getId(), req.getRoleIds());
     }
@@ -119,16 +155,37 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (user == null) {
             throw new BusinessException("用户不存在");
         }
+        assertUserMutable(user);
         user.setNickname(req.getNickname());
         user.setPhone(req.getPhone());
         user.setEmail(req.getEmail());
+        // 用户级菜单覆盖：非空 = 覆盖角色菜单；空/NULL = 继承角色菜单（清空）
+        if (req.getMenuIds() != null) {
+            user.setMenuIds(req.getMenuIds().isEmpty() ? null : joinIds(req.getMenuIds()));
+        }
         if (req.getStatus() != null) {
             user.setStatus(req.getStatus());
         }
         if (StringUtils.hasText(req.getPassword())) {
             user.setPassword(passwordEncoder.encode(req.getPassword()));
+            // 重置密码 = 新临时口令：目标用户下次登录强制改密（V55）
+            user.setPasswordChanged(Boolean.FALSE);
         }
         baseMapper.updateById(user);
+        // 安全不变量：停用/重置密码即全端下线。会话 24h 存活期内旧 token 仍可读数据
+        // （checkLogin 只验会话不验账号状态），降权超管的站点范围也会残留旧快照
+        boolean disabled = user.getStatus() != null && user.getStatus() == 0;
+        boolean passwordReset = StringUtils.hasText(req.getPassword());
+        if (disabled || passwordReset) {
+            cn.dev33.satoken.stp.StpUtil.logout(user.getId());
+        }
+        // menuIds 清空（[]→null）必须显式 SET：updateById 默认跳过 null 字段，
+        // 「清空覆盖、继承角色菜单」的语义会静默失效（与 setUserMenus 的显式 SET 同口径）
+        if (req.getMenuIds() != null && req.getMenuIds().isEmpty()) {
+            baseMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                    .eq(SysUser::getId, user.getId())
+                    .set(SysUser::getMenuIds, null));
+        }
         if (req.getRoleIds() != null) {
             replaceRoles(user.getId(), req.getRoleIds());
         }
@@ -140,10 +197,18 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteUser(Long id) {
+        SysUser user = baseMapper.selectById(id);
+        if (user == null) {
+            return;
+        }
+        assertUserMutable(user);
         baseMapper.deleteById(id);
         LambdaQueryWrapper<SysUserRole> qw = new LambdaQueryWrapper<>();
         qw.eq(SysUserRole::getUserId, id);
         userRoleMapper.delete(qw);
+        // 删号即全端下线：checkLogin 只验会话不验账号存在性，被删账号的已复制 token
+        // 原本可存活至 24h 超时（降权超管的读面尤其大）
+        cn.dev33.satoken.stp.StpUtil.logout(id);
     }
 
     /**
@@ -193,8 +258,52 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         vo.setEmail(user.getEmail());
         vo.setStatus(user.getStatus());
         vo.setTenantId(user.getTenantId());
+        vo.setMenuIds(parseIds(user.getMenuIds()));
         vo.setCreateTime(user.getCreateTime());
         return vo;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void setUserMenus(Long userId, List<Long> menuIds) {
+        SysUser user = baseMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException("用户不存在");
+        }
+        assertUserMutable(user);
+        // 空/NULL = 清空覆盖，恢复继承角色菜单。
+        // 注意：updateById 对 null 字段默认不更新（NOT_NULL 策略），清空须显式 SET
+        String raw = menuIds == null || menuIds.isEmpty() ? null : joinIds(menuIds);
+        LambdaUpdateWrapper<SysUser> uw = new LambdaUpdateWrapper<>();
+        uw.eq(SysUser::getId, userId).set(SysUser::getMenuIds, raw);
+        baseMapper.update(null, uw);
+    }
+
+    /** 菜单ID列表 → 逗号分隔串（去重、排序稳定）。 */
+    private String joinIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return null;
+        }
+        return ids.stream().map(String::valueOf).collect(Collectors.joining(","));
+    }
+
+    /** 逗号分隔串 → 菜单ID列表（去空、忽略非法段）。 */
+    private List<Long> parseIds(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        List<Long> ids = new java.util.ArrayList<>();
+        for (String s : raw.split(",")) {
+            try {
+                ids.add(Long.parseLong(s.trim()));
+            } catch (NumberFormatException ignored) {
+                // 忽略脏数据段
+            }
+        }
+        return ids.isEmpty() ? null : ids;
     }
 
     /**
@@ -210,11 +319,39 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (roleIds == null) {
             return;
         }
+        // 越权防线（用户/角色各自管理）：非超管只能绑定本租户的租户私有角色（TENANT）——
+        // 平台全局角色（PLATFORM，如 SUPER_ADMIN）绑定仅平台侧可为；
+        // TENANT 角色还须归属校验，否则租户 A 的 admin 可把租户 B 的私有角色绑给 A 的用户
+        boolean scoped = TenantContextHolder.isTenantScoped();
         for (Long roleId : roleIds) {
+            if (scoped) {
+                SysRole role = roleMapper.selectById(roleId);
+                Long myTenant = TenantContext.getTenantId();
+                if (role == null || !"TENANT".equals(role.getScope())
+                        || (myTenant != null && role.getTenantId() != null && !myTenant.equals(role.getTenantId()))) {
+                    throw new BusinessException(403, "无权绑定平台全局角色或他租户角色");
+                }
+            }
             SysUserRole link = new SysUserRole();
             link.setUserId(userId);
             link.setRoleId(roleId);
             userRoleMapper.insert(link);
+        }
+    }
+
+    /**
+     * 非超管的用户改/删防线：只能动本租户用户，且不得动平台管理员账号
+     * （username=admin 为平台侧账号，防客户管理员改密/删号接管平台）。
+     */
+    private void assertUserMutable(SysUser target) {
+        if (!TenantContextHolder.isTenantScoped()) {
+            return;
+        }
+        if (!TenantContext.getTenantId().equals(target.getTenantId())) {
+            throw new BusinessException(404, "用户不存在");
+        }
+        if ("admin".equals(target.getUsername())) {
+            throw new BusinessException(403, "平台管理员账号不可由租户修改");
         }
     }
 

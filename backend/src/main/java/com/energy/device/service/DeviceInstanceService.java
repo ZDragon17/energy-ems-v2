@@ -40,6 +40,10 @@ public class DeviceInstanceService {
     public List<DeviceInstance> list(Long siteId, Long productId, String status) {
         TenantContext.assertSiteVisible(siteId);
         LambdaQueryWrapper<DeviceInstance> qw = new LambdaQueryWrapper<>();
+        // 非超管按当前会话租户隔离（管理员豁免绑定限制后仍不可跨租户）
+        if (!com.energy.common.context.TenantContextHolder.isSuperAdmin()) {
+            qw.eq(DeviceInstance::getTenantId, TenantContext.getTenantId());
+        }
         if (siteId != null) {
             qw.eq(DeviceInstance::getSiteId, siteId);
         } else {
@@ -60,7 +64,7 @@ public class DeviceInstanceService {
     }
 
     /**
-     * 按主键查询。
+     * 按主键查询（多租户收口：设备必属某站点，跨站点读取直接拒绝）。
      *
      * @param id 主键
      * @return 实体
@@ -70,6 +74,7 @@ public class DeviceInstanceService {
         if (entity == null) {
             throw new BusinessException(404, "设备不存在: " + id);
         }
+        TenantContext.assertSiteVisible(entity.getSiteId());
         return entity;
     }
 
@@ -102,6 +107,9 @@ public class DeviceInstanceService {
         if (entity.getProtocol() == null) {
             entity.setProtocol("mqtt");
         }
+        // 新增归属当前会话租户（null 兜底 1，与全仓 currentTenantId 约定一致）
+        Long tid = TenantContext.getTenantId();
+        entity.setTenantId(tid == null ? 1L : tid);
         entity.setStatus("offline");
         entity.setLastHeartbeat(LocalDateTime.now());
         deviceInstanceMapper.insert(entity);
@@ -144,11 +152,12 @@ public class DeviceInstanceService {
     }
 
     /**
-     * 逻辑删除。
+     * 逻辑删除（多租户收口：先经 getById 站点守卫，防跨站点删设备）。
      *
      * @param id 主键
      */
     public void delete(Long id) {
+        getById(id);
         deviceInstanceMapper.deleteById(id);
     }
 

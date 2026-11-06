@@ -4,6 +4,7 @@ import com.energy.ai.model.AccuracyReport;
 import com.energy.ai.model.ForecastPoint;
 import com.energy.ai.model.ForecastResult;
 import com.energy.site.entity.Site;
+import io.micrometer.observation.annotation.Observed;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +17,10 @@ import java.util.Map;
 
 /**
  * AI 预测编排：取数（AiForecastQueryService）→ 算法（Load/PvForecaster、DispatchOptimizer）→ 回测。
+ *
+ * <p>四个公开入口均以 {@link Observed} 标注：自动产出耗时/错误指标与 OTel span
+ *（Micrometer Observation 由 Spring Boot 自动配置），供 Prometheus/Grafana 观测
+ * 预测链路健康度。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -29,10 +34,12 @@ public class AiForecastService {
     private final PvForecaster pvForecaster;
     private final DispatchOptimizer dispatchOptimizer;
 
+    @Observed(name = "energy.ai.forecast.load")
     public ForecastResult loadForecast(Long siteId, LocalDate target) {
         return loadForecaster.forecast(query.loadDailyHourly(siteId, historyFrom(target), target), target);
     }
 
+    @Observed(name = "energy.ai.forecast.pv")
     public ForecastResult pvForecast(Long siteId, LocalDate target) {
         Site site = query.mustGetSite(siteId);
         return pvForecaster.forecast(query.pvCapacityKw(site),
@@ -42,6 +49,7 @@ public class AiForecastService {
     /**
      * 次日充放电建议；能拿到负荷预测时按净负荷（负荷 − 光伏）封顶放电，拿不到时退回无约束版。
      */
+    @Observed(name = "energy.ai.forecast.recommend")
     public DispatchOptimizer.Recommendation recommend(Long siteId, LocalDate target) {
         Site site = query.mustGetSite(siteId);
         BigDecimal batteryKw = query.storagePowerKw(site);
@@ -53,6 +61,7 @@ public class AiForecastService {
     /**
      * 回测：用 target 之前的数据预测 target，与 target 实测逐小时对比。
      */
+    @Observed(name = "energy.ai.forecast.accuracy")
     public AccuracyReport accuracy(Long siteId, LocalDate target) {
         LocalDate next = target.plusDays(1);
         Map<LocalDate, Map<Integer, BigDecimal>> loadDaily = query.loadDailyHourly(siteId, historyFrom(target), next);

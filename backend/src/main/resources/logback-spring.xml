@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!-- 格式规范：时间|级别|TraceId|模块|消息；traceId 由 TraceIdFilter 写入 MDC，无请求上下文（如启动日志）时显示 N/A -->
+    <!-- 格式规范：时间|级别|TraceId|模块|消息；traceId 由 OTel tracing 写入 MDC（32 位 W3C，与响应头 X-Trace-Id 一致；
+         无追踪上下文时由 TraceIdFilter 兜底写 8 位短 ID），无请求上下文（如启动日志）时显示 N/A -->
     <property name="LOG_PATTERN" value="%d{yyyy-MM-dd HH:mm:ss.SSS}|%-5level|%X{traceId:-N/A}|%logger{36}|%msg%n"/>
     <property name="LOG_FILE" value="logs/energy-ems.log"/>
 
@@ -17,6 +18,8 @@
             <fileNamePattern>logs/energy-ems.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
             <maxFileSize>100MB</maxFileSize>
             <maxHistory>30</maxHistory>
+            <!-- 异常刷量时 %i 文件数无上界，30 天窗口内磁盘占用封顶 5GB -->
+            <totalSizeCap>5GB</totalSizeCap>
         </rollingPolicy>
         <encoder>
             <pattern>${LOG_PATTERN}</pattern>

@@ -42,6 +42,10 @@ public class OperationLogController {
                                               @RequestParam(defaultValue = "1") long page,
                                               @RequestParam(defaultValue = "20") long size) {
         LambdaQueryWrapper<SysOperationLog> q = new LambdaQueryWrapper<>();
+        // 租户隔离（与 pageUsers/pageRoles 同口径）：租户侧只读本租户审计日志
+        if (com.energy.common.context.TenantContextHolder.isTenantScoped()) {
+            q.eq(SysOperationLog::getTenantId, com.energy.common.context.TenantContext.getTenantId());
+        }
         if (username != null && !username.isBlank()) {
             q.like(SysOperationLog::getUsername, username);
         }

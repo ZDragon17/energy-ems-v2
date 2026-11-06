@@ -66,11 +66,22 @@ public class LoginRateLimiter {
             return;
         }
         try {
-            String key = KEY_PREFIX + username;
+            // 截断到 64 字符：/api/auth/login 匿名可达，任意长 username 会制造
+            // 超大 Redis key（60s TTL 内仍是无认证内存滥用面）
+            String safe = username.length() > 64 ? username.substring(0, 64) : username;
+            String key = KEY_PREFIX + safe;
             // INCR 原子自增，并发登录同账号也不会丢计数
             Long count = redisTemplate.opsForValue().increment(key);
             if (count != null && count == 1L) {
-                redisTemplate.expire(key, WINDOW);
+                try {
+                    redisTemplate.expire(key, WINDOW);
+                } catch (Exception expireEx) {
+                    // 补偿（P2）：INCR 成功而 EXPIRE 丢失 = key 永不过期，后续登录被永久
+                    // 拒绝且 reset 只在登录成功后触发 → 死锁。删除计数重来（与
+                    // TelemetryService expire 失败删 key 补偿同口径）
+                    redisTemplate.delete(key);
+                    throw expireEx;
+                }
             }
         } catch (Exception e) {
             // fail-open：Redis 故障不阻断登录（可用性优先），限流为尽力而为

@@ -1,6 +1,7 @@
 package com.energy.iot.protocol;
 
 import com.energy.device.decoder.TelemetryFrame;
+import com.energy.device.dto.CommandFrame;
 import com.energy.device.thingmodel.RegisterMapCache;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -158,5 +160,51 @@ class ModbusRtuCodecTest {
                 frame(0x0FA0), DeviceContext.of("SN-1", "modbus", null, null, 9L));
         assertEquals(1, frames.size());
         assertEquals(0, new BigDecimal("400.0").compareTo(frames.get(0).value()));
+    }
+
+    @Test
+    @DisplayName("下行 0x06：4xxxx 编号换算为 PDU 0 基址（40001 → 0x0000）")
+    void should_encodeHoldingAddressAsZeroBase() {
+        when(registerMapCache.byProduct(any()))
+                .thenReturn(List.of(def("setChargePower", 40003, 2, "holding")));
+        byte[] out = codec.encode(new CommandFrame("SN-1", "setChargePower",
+                java.util.Map.of("value", 100), null, 9L));
+        assertEquals(0x06, out[1] & 0xFF);
+        assertEquals(0x00, out[2] & 0xFF);
+        assertEquals(0x02, out[3] & 0xFF);
+        assertEquals(0x00, out[4] & 0xFF);
+        assertEquals(0x64, out[5] & 0xFF);
+        assertEquals(0, java.util.Arrays.compare(out, withCrc(java.util.Arrays.copyOf(out, 6))));
+    }
+
+    @Test
+    @DisplayName("下行 0x06：无映射回落 40001，线上地址为 0x0000")
+    void should_encodePlaceholderAddressAsZeroBase() {
+        when(registerMapCache.byProduct(any())).thenReturn(List.of());
+        byte[] out = codec.encode(new CommandFrame("SN-1", "setChargePower",
+                java.util.Map.of("value", 1), null, 9L));
+        assertEquals(0x00, out[2] & 0xFF);
+        assertEquals(0x00, out[3] & 0xFF);
+    }
+
+    @Test
+    @DisplayName("下行 0x06：映射表已是 0 基址（不在 4xxxx 段）时原样写入")
+    void should_encodeZeroBasedAddressUnchanged() {
+        when(registerMapCache.byProduct(any()))
+                .thenReturn(List.of(def("setChargePower", 10, 0, "holding")));
+        byte[] out = codec.encode(new CommandFrame("SN-1", "setChargePower",
+                java.util.Map.of("value", 0), null, 9L));
+        assertEquals(0x00, out[2] & 0xFF);
+        assertEquals(0x0A, out[3] & 0xFF);
+    }
+
+    @Test
+    @DisplayName("下行 0x06：地址越界拒绝编码，不静默写错寄存器")
+    void should_rejectOutOfRangeAddress() {
+        when(registerMapCache.byProduct(any()))
+                .thenReturn(List.of(def("setChargePower", 70000, 0, "holding")));
+        assertThrows(com.energy.common.exception.BusinessException.class,
+                () -> codec.encode(new CommandFrame("SN-1", "setChargePower",
+                        java.util.Map.of("value", 1), null, 9L)));
     }
 }

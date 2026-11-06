@@ -47,6 +47,15 @@ public interface ISysUserService extends IService<SysUser> {
     void deleteUser(Long id);
 
     /**
+     * 设置用户级菜单覆盖（与模块授权联动，仍受租户已开通模块过滤）。
+     * 空/NULL 表示清空覆盖、恢复继承角色菜单。
+     *
+     * @param userId  用户ID
+     * @param menuIds 用户自定义菜单ID列表（可空=继承角色）
+     */
+    void setUserMenus(Long userId, java.util.List<Long> menuIds);
+
+    /**
      * 查询用户的权限码集合（admin 返回全部菜单权限码）。
      *
      * @param userId 用户ID

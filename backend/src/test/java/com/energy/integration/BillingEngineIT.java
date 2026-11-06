@@ -176,4 +176,76 @@ class BillingEngineIT extends AbstractIT {
         // 清理（不污染其他用例）
         jdbcTemplate.update("DELETE FROM billing_period WHERE id = ?", p.getId());
     }
+
+    /**
+     * 月账单指纹幂等（P1 修复回归）：裸 version=1 幂等会让「提前生成的月账单」永久挡住
+     * 调度——日账单集合变化（费率重算/补日）后月账单静默缺失。现按日账单指纹判定：
+     * 指纹未变 → 幂等复用；变了 → 自动 version+1 重汇总。
+     */
+    @Test
+    void monthlyBillFingerprintIdempotency() {
+        Long site = 200L;
+        String month = "2099-01"; // 未来月：覆盖断言放行单行种子，且无其他用例写此窗口
+        cleanupMonthlyFingerprintFixture(site, month);
+        try {
+            seedDaily(site, "2099-01-15", "10.00", 1);
+
+            // 1) 首次：v1 执行，摘要带 fp=
+            BillingJobRecord first = jobService.runMonthlyBill(site, month, 1);
+            assertEquals("success", first.getStatus());
+            assertEquals(1, first.getBillVersion());
+            assertTrue(first.getResultSnippet().startsWith("fp="), "摘要应含指纹: " + first.getResultSnippet());
+            assertEquals(0, new java.math.BigDecimal("10.00")
+                    .compareTo(monthlyTotal(site, month)));
+
+            // 2) 日账单未变：幂等复用 v1，不重算（月账单仍只有一行）
+            BillingJobRecord second = jobService.runMonthlyBill(site, month, 1);
+            assertEquals(first.getId(), second.getId(), "指纹未变应幂等命中同一任务");
+            assertEquals(1, second.getBillVersion());
+            assertEquals(1, monthlyRowCount(site, month), "指纹未变不得重复生成月账单");
+
+            // 3) 日账单集合变化（补一日）：指纹变 → 自动 version+1 重汇总
+            seedDaily(site, "2099-01-16", "5.00", 1);
+            BillingJobRecord third = jobService.runMonthlyBill(site, month, 1);
+            assertEquals(2, third.getBillVersion(), "指纹变化应自动升版重算");
+            assertNotEquals(first.getId(), third.getId());
+            assertEquals(0, new java.math.BigDecimal("15.00")
+                    .compareTo(monthlyTotal(site, month)), "重算后月账单应含新增日账单金额");
+
+            // 4) 再次调用：新指纹稳定 → 复用 v2
+            BillingJobRecord fourth = jobService.runMonthlyBill(site, month, 1);
+            assertEquals(third.getId(), fourth.getId(), "新指纹未变应复用 v2");
+            assertEquals(1, monthlyRowCount(site, month));
+        } finally {
+            cleanupMonthlyFingerprintFixture(site, month);
+        }
+    }
+
+    private void seedDaily(Long siteId, String date, String totalFee, int version) {
+        jdbcTemplate.update(
+                "INSERT INTO bill_daily (tenant_id, site_id, bill_date, kwh, total_fee, bill_version, status, generated_at) "
+                        + "VALUES (1, ?, ?, 1.00, ?, ?, 'active', now())",
+                siteId, java.sql.Date.valueOf(date), new java.math.BigDecimal(totalFee), version);
+    }
+
+    private java.math.BigDecimal monthlyTotal(Long siteId, String month) {
+        return jdbcTemplate.queryForObject(
+                "SELECT total_fee FROM bill_monthly WHERE site_id = ? AND bill_month = ?",
+                java.math.BigDecimal.class, siteId, month);
+    }
+
+    private int monthlyRowCount(Long siteId, String month) {
+        Integer n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM bill_monthly WHERE site_id = ? AND bill_month = ?",
+                Integer.class, siteId, month);
+        return n == null ? 0 : n;
+    }
+
+    private void cleanupMonthlyFingerprintFixture(Long siteId, String month) {
+        jdbcTemplate.update("DELETE FROM bill_monthly WHERE site_id = ? AND bill_month = ?", siteId, month);
+        jdbcTemplate.update("DELETE FROM billing_job WHERE job_type = 'monthly_bill' AND site_id = ? AND period = ?",
+                siteId, month);
+        jdbcTemplate.update("DELETE FROM bill_daily WHERE site_id = ? AND bill_date >= ? AND bill_date <= ?",
+                siteId, java.sql.Date.valueOf("2099-01-01"), java.sql.Date.valueOf("2099-01-31"));
+    }
 }

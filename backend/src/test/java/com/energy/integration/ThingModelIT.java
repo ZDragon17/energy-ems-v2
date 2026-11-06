@@ -83,6 +83,11 @@ class ThingModelIT extends AbstractIT {
         ThingModelVersion v3 = thingModelService.publish(productId, v3Removed, true);
         assertEquals(3, v3.getVersionNo());
         assertTrue(v3.getCompatNote().contains("soc"), "不兼容项应记录在 compat_note");
+        // 发布内容应同事务回写产品模板草稿（前端草稿读 thing_model_json）
+        Boolean draftSynced = jdbcTemplate.queryForObject(
+                "SELECT thing_model_json = ?::jsonb FROM product_template WHERE id = ?",
+                Boolean.class, v3Removed, productId);
+        assertTrue(Boolean.TRUE.equals(draftSynced), "发布后应回写 product_template.thing_model_json");
     }
 
     /**
@@ -124,11 +129,12 @@ class ThingModelIT extends AbstractIT {
         assertEquals("batteryTemp", frames.get(1).metric());
         assertEquals(0, new java.math.BigDecimal("25.5").compareTo(frames.get(1).value()));
 
-        // 编码：functionCode 命中映射地址 40101
-        byte[] cmd = modbusCodec.encode(new com.energy.iot.protocol.CommandFrame(
+        // 编码：functionCode 命中映射地址 40101；映射表按 Modbus 惯例登记 4xxxx 编号，
+        // 线上 PDU 携带 0 基址地址（toPduAddress：40101 → 100），符合标准语义
+        byte[] cmd = modbusCodec.encode(new com.energy.device.dto.CommandFrame(
                 "SN-REG", "activePower", java.util.Map.of("value", 300), null, productId));
         int addr = ((cmd[2] & 0xFF) << 8) | (cmd[3] & 0xFF);
-        assertEquals(40101, addr, "编码地址应取映射表");
+        assertEquals(40101 - 40001, addr, "编码地址应取映射表并按 4xxxx 惯例转 PDU 0 基址");
         assertTrue(modbusCodec.validate(cmd), "命令帧 CRC 自洽");
 
         // 清理映射，防污染其他用例

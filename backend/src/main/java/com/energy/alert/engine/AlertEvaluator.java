@@ -18,13 +18,15 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 告警评估引擎。
+ * 旧单体告警评估引擎（<b>已废弃</b>，生产链路走 {@link ChainAlertEvaluator}）。
  *
- * <p>当设备上报一条遥测事件时调用 {@link #evaluate(TelemetryEvent)}，
- * 匹配该设备/站点启用的规则，命中则落 alert_record；
- * 同规则已有 active 记录时按去重/静默策略合并或抑制；
- * 设备值回落到阈值内时自动把 active 记录置为 recovered。</p>
+ * <p>TelemetryBuffer 只注入 ChainAlertEvaluator，本类已无生产调用方，仅为历史
+ * 兼容保留；其「值回落自动恢复/静默」行为已由责任链承接
+ * （ThresholdNode.recoverOnMiss + DedupNode 静默前置），勿再在本类叠加新逻辑。</p>
+ *
+ * @deprecated 责任链版 {@link ChainAlertEvaluator} 是唯一生产评估器
  */
+@Deprecated
 @Component
 @RequiredArgsConstructor
 public class AlertEvaluator {

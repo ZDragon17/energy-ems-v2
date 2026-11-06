@@ -126,6 +126,23 @@ public class BillDailyService {
     }
 
     /**
+     * 查询站点在 [start, end]（均含）内的全部活跃日账单（月账单指纹/对账用，非分页）。
+     *
+     * @param siteId 站点ID
+     * @param start  起始日期（含）
+     * @param end    结束日期（含）
+     * @return 活跃日账单列表（按账期日升序）
+     */
+    public java.util.List<BillDaily> listActiveBetween(Long siteId, LocalDate start, LocalDate end) {
+        return billDailyMapper.selectList(new LambdaQueryWrapper<BillDaily>()
+                .eq(BillDaily::getSiteId, siteId)
+                .eq(BillDaily::getStatus, BillDaily.STATUS_ACTIVE)
+                .ge(BillDaily::getBillDate, start)
+                .le(BillDaily::getBillDate, end)
+                .orderByAsc(BillDaily::getBillDate));
+    }
+
+    /**
      * 分页查询日账单。
      *
      * @param siteId 站点ID

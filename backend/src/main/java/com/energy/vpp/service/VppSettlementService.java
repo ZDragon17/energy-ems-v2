@@ -66,6 +66,18 @@ public class VppSettlementService {
             }
         }
 
+        // 结算月份必须与签约有效期 [startDate, endDate] 有交集（P1 修复）：签约 1 月却结算
+        // 6 月会凭空产出整月容量补偿。月中起约仍按整月计（容量补偿口径为「元/kW·月」，按天
+        // 折算属业务口径变更，须人工确认后另改——此处只拦「无交集」的明确错误）。
+        YearMonth settleMonth = YearMonth.parse(period);
+        YearMonth startMonth = signing.getStartDate() == null ? null : YearMonth.from(signing.getStartDate());
+        YearMonth endMonth = signing.getEndDate() == null ? null : YearMonth.from(signing.getEndDate());
+        if (startMonth != null && settleMonth.isBefore(startMonth)
+                || endMonth != null && settleMonth.isAfter(endMonth)) {
+            throw new BusinessException("结算期间 " + period + " 与签约有效期 ["
+                    + signing.getStartDate() + ", " + signing.getEndDate() + "] 无交集，不可结算");
+        }
+
         // 幂等：同签约同周期已有结算记录直接拒绝（DB 侧 V13 唯一索引兜底并发）
         Long dup = vppSettlementMapper.selectCount(new LambdaQueryWrapper<VppSettlement>()
                 .eq(VppSettlement::getSigningId, signingId)
@@ -147,6 +159,11 @@ public class VppSettlementService {
     public List<VppSettlement> list(Long signingId) {
         LambdaQueryWrapper<VppSettlement> q = new LambdaQueryWrapper<>();
         if (signingId != null) {
+            VppSigning signing = vppSigningMapper.selectById(signingId);
+            if (signing == null) {
+                throw new BusinessException(404, "VPP 签约不存在");
+            }
+            com.energy.common.context.TenantContext.assertSiteVisible(signing.getSiteId());
             q.eq(VppSettlement::getSigningId, signingId);
         } else {
             java.util.Set<Long> visible = com.energy.common.context.TenantContext.getVisibleSiteIds();

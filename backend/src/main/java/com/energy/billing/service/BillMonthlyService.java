@@ -217,6 +217,42 @@ public class BillMonthlyService {
     }
 
     /**
+     * 只取<b>最新账期</b>的月账单行（可见性口径与 {@link #list} 完全一致）。
+     *
+     * <p>收益构成卡片只用最新账期：此前拉全史后内存过滤，月账单随年累积线性无界
+     * （站点数 × 12 行/年）。两段查询：先取最新账期一行，再按该账期取同口径全部行。</p>
+     *
+     * @param siteId 站点ID（可空=全部可见站点）
+     * @return 最新账期的月账单行（无账单返回空列表）
+     */
+    public List<BillMonthly> latestMonthRows(Long siteId) {
+        LambdaQueryWrapper<BillMonthly> top = new LambdaQueryWrapper<>();
+        applySiteScope(top, siteId);
+        top.orderByDesc(BillMonthly::getBillMonth).last("LIMIT 1");
+        BillMonthly first = billMonthlyMapper.selectOne(top);
+        if (first == null) {
+            return List.of();
+        }
+        LambdaQueryWrapper<BillMonthly> q2 = new LambdaQueryWrapper<>();
+        applySiteScope(q2, siteId);
+        q2.eq(BillMonthly::getBillMonth, first.getBillMonth());
+        return billMonthlyMapper.selectList(q2);
+    }
+
+    /** 站点范围口径（与 list 一致）：指定站点精确过滤；未指定按可见集合，超管不过滤 */
+    private void applySiteScope(LambdaQueryWrapper<BillMonthly> q, Long siteId) {
+        TenantContext.assertSiteVisible(siteId);
+        if (siteId != null) {
+            q.eq(BillMonthly::getSiteId, siteId);
+            return;
+        }
+        java.util.Set<Long> visible = TenantContext.getVisibleSiteIds();
+        if (visible != null) {
+            q.in(BillMonthly::getSiteId, visible.isEmpty() ? java.util.Set.of(-1L) : visible);
+        }
+    }
+
+    /**
      * 构造 EasyExcel 行模型。
      *
      * @param siteId 站点ID

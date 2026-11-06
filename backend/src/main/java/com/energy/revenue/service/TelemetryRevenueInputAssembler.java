@@ -152,13 +152,15 @@ public class TelemetryRevenueInputAssembler {
         System.arraycopy(sns.toArray(), 0, params, 0, sns.size());
         params[sns.size()] = start;
         params[sns.size() + 1] = end;
-        // 逐小时平均功率求和 = Σ AVG(power)×1h；子查询必须带别名（PG 要求）
+        // 分桩求和（P2 修复）：先按 (device_sn, hour) 求 AVG 再 SUM——原 GROUP BY 仅按小时
+        // 会把 N 桩该小时的均值混池平均（2 桩各 60kW 整点 → AVG=60 → 全日 60kWh，实际 120，
+        // 收益少计一半）。多桩站点按桩数 N 倍缩水。
         Double sum = jdbcTemplate.queryForObject(
                 "SELECT COALESCE(SUM(h.avg_power), 0) FROM ("
-                        + "SELECT date_trunc('hour', time) AS hr, AVG(GREATEST(value, 0)) AS avg_power "
+                        + "SELECT device_sn, date_trunc('hour', time) AS hr, AVG(GREATEST(value, 0)) AS avg_power "
                         + "FROM device_telemetry "
                         + "WHERE device_sn IN (" + placeholders + ") AND metric = 'chargingPower' "
-                        + "AND time >= ? AND time < ? GROUP BY date_trunc('hour', time)"
+                        + "AND time >= ? AND time < ? GROUP BY device_sn, date_trunc('hour', time)"
                         + ") h",
                 Double.class, params);
         return sum == null ? 0 : sum;

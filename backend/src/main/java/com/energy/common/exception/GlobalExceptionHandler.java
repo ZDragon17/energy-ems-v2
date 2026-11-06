@@ -11,6 +11,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
@@ -52,7 +53,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(NotPermissionException.class)
     public Result<Void> handleNoPerm(NotPermissionException e) {
-        return Result.fail(403, "无权限：" + e.getPermission());
+        // 统一文案不回透权限码（内部命名枚举不外泄）；具体缺什么权限看日志
+        log.warn("permission denied: {}", e.getPermission());
+        return Result.fail(403, "无权限");
     }
 
     /**
@@ -138,14 +141,72 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * 未匹配任何端点的 /api 路径（此前落入兜底 500，日志 error 级噪音且语义误导）。
+     *
+     * @param e 静态资源未找到异常
+     * @return 404
+     */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public Result<Void> handleNoResource(org.springframework.web.servlet.resource.NoResourceFoundException e) {
+        return Result.fail(404, "接口不存在");
+    }
+
+    /**
+     * 方法参数级校验失败（@Validated 约束，如 @RequestParam 上的注解）。
+     *
+     * @param e 约束违反异常
+     * @return 400
+     */
+    @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
+    public Result<Void> handleConstraintViolation(jakarta.validation.ConstraintViolationException e) {
+        return Result.fail(400, "参数校验失败: " + e.getMessage());
+    }
+
+    /**
      * 兜底未知异常。
      *
-     * @param e 未知异常
-     * @return 500
+     * <p>客户端断连（SSE 长连接客户端中途退出是常态）时响应已提交/不可写——
+     * 此时任何 Result 写入都会再抛 HttpMessageNotWritableException，噪音翻倍；
+     * 检测到即降级为 warn 并返回 null（Spring 跳过写入）。</p>
+     *
+     * @param e        未知异常
+     * @param response 当前响应（判断提交状态）
+     * @return 500；响应已提交/断连时为 null
      */
     @ExceptionHandler(Exception.class)
-    public Result<Void> handleOther(Exception e) {
+    public Result<Void> handleOther(Exception e, HttpServletResponse response) {
+        if (response.isCommitted() || isClientAbort(e)) {
+            log.warn("client aborted connection, skip error response: {}", rootMessage(e));
+            return null;
+        }
         log.error("unhandled error", e);
         return Result.fail(500, "系统内部错误");
+    }
+
+    /** 客户端断连识别：AsyncRequestNotUsable 或根因为连接被中止/重置类 IOException */
+    private static boolean isClientAbort(Throwable e) {
+        Throwable t = e;
+        while (t != null) {
+            if (t instanceof org.springframework.web.context.request.async.AsyncRequestNotUsableException) {
+                return true;
+            }
+            if (t instanceof java.io.IOException io) {
+                String msg = String.valueOf(io.getMessage()).toLowerCase();
+                if (msg.contains("abort") || msg.contains("中止") || msg.contains("connection reset")
+                        || msg.contains("broken pipe")) {
+                    return true;
+                }
+            }
+            t = t.getCause();
+        }
+        return false;
+    }
+
+    private static String rootMessage(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null) {
+            t = t.getCause();
+        }
+        return String.valueOf(t.getMessage());
     }
 }

@@ -10,7 +10,7 @@ INSERT INTO sys_role (id, code, name, remark) VALUES (1, 'SUPER_ADMIN', '超级�
 INSERT INTO sys_user_role (user_id, role_id) VALUES (1, 1);
 
 INSERT INTO sys_white_label (id, system_name, logo_url)
-VALUES (1, '工商业能源管理系统', '/logo.png');
+VALUES (1, '源枢能源管理平台', '/logo.png');
 
 -- ---------- 预置产品物模型 ----------
 -- 储能 PCS

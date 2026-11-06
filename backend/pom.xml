@@ -15,7 +15,7 @@
     <artifactId>energy-ems</artifactId>
     <version>1.0.0</version>
     <name>energy-ems</name>
-    <description>工商业能源管理系统（白标贴牌）</description>
+    <description>源枢能源管理平台（白标贴牌）</description>
 
     <properties>
         <java.version>21</java.version>
@@ -57,6 +57,12 @@
             <artifactId>spring-integration-mqtt</artifactId>
         </dependency>
 
+        <!-- 遥测消息总线 (Kafka)：energy.bus.enabled=true 时经 Kafka 解耦接入→落库 -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
         <!-- MyBatis-Plus -->
         <dependency>
             <groupId>com.baomidou</groupId>
@@ -75,12 +81,18 @@
             <artifactId>sa-token-spring-boot3-starter</artifactId>
             <version>${sa-token.version}</version>
         </dependency>
+        <!-- Sa-Token Redis 会话共享：多实例登录态互认（高可用双实例必需，
+             否则 nginx 轮询下 token 间歇失效、副实例 SSE 长连接被拒） -->
+        <dependency>
+            <groupId>cn.dev33</groupId>
+            <artifactId>sa-token-redis-jackson</artifactId>
+            <version>${sa-token.version}</version>
+        </dependency>
 
-        <!-- PostgreSQL + Flyway -->
+        <!-- PostgreSQL + Flyway（postgresql 需 compile：JsonbTypeHandler 编译期引用 PGobject） -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
@@ -107,6 +119,17 @@
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <!-- M5 可观测：OTel 分布式追踪（span 上下文 + MDC traceId/spanId）。
+             未配置 management.otlp.tracing.endpoint 时 Boot 不创建 exporter，本地零副作用；
+             生产经 MANAGEMENT_OTLP_TRACING_ENDPOINT 环境变量指向 collector。版本由 Boot BOM 管理 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
         </dependency>
 
         <!-- M4.3 熔断降级：Redis 等外部依赖故障不阻断遥测主链路 -->

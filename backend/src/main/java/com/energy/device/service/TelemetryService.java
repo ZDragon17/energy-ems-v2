@@ -1,6 +1,7 @@
 package com.energy.device.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.observability.BusinessMetrics;
 import com.energy.device.dto.TelemetryReportRequest;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
@@ -28,6 +29,7 @@ public class TelemetryService {
     private final TelemetryBuffer telemetryBuffer;
     private final StringRedisTemplate stringRedisTemplate;
     private final com.energy.common.spi.DeviceKeyVerifier deviceKeyVerifier;
+    private final BusinessMetrics metrics;
 
     /** 需要进入实时状态缓存的指标白名单 */
     private static final Set<String> STATE_METRICS = Set.of("soc", "activePower", "temperature");
@@ -42,7 +44,7 @@ public class TelemetryService {
      * @param req 上报请求
      */
     public void report(TelemetryReportRequest req) {
-        doReport(req);
+        doReport(req, "mqtt");
     }
 
     /**
@@ -56,15 +58,21 @@ public class TelemetryService {
         if (plainKey == null || !deviceKeyVerifier.verifyForSn(plainKey, req.getSn())) {
             throw new com.energy.common.exception.BusinessException(401, "遥测上报需有效的设备 API-Key");
         }
-        doReport(req);
+        doReport(req, "http");
     }
 
     /** 快速路径主体：校验注册入批量缓冲 + 白名单指标进 Redis 实时状态缓存 */
-    private void doReport(TelemetryReportRequest req) {
+    private void doReport(TelemetryReportRequest req, String source) {
+        // DTO 级校验（P1）：MQTT/Kafka 路径程序化构造 DTO 绕过 HTTP @Valid，
+        // 超长 metric / 超宽 value 直插入队会让 batchUpdate 抛 SQLException →
+        // 整批好帧回灌队尾反复炸批，队列只进不出直至打满开始丢帧（毒帧冻结管道）。
+        // HTTP 路径已过 @Valid，此处二次校验幂等无感。
+        validateFrame(req);
         // 校验注册并入批量缓冲（未知 SN 直接拒绝）
         if (!telemetryBuffer.offer(req)) {
             throw new com.energy.common.exception.BusinessException(404, "设备未注册: " + req.getSn());
         }
+        metrics.telemetryReceived(source);
 
         // 白名单指标写入 Redis 状态缓存（M4.3 熔断降级：Redis 故障只丢实时状态缓存，
         // 遥测落库主链路不受影响，断路器半开自动探测恢复）
@@ -73,21 +81,53 @@ public class TelemetryService {
                 writeStateWithBreaker(req);
             } catch (io.github.resilience4j.circuitbreaker.CallNotPermittedException e) {
                 // 断路器 OPEN：直接跳过，不打日志洪水（每窗口只记录一次的状态由 micrometer 承担）
+                metrics.redisStateDegraded("circuit-open");
             } catch (Exception e) {
                 // Redis 其他异常：吞掉但不装看不见——低频记录，主链路继续
+                metrics.redisStateDegraded("redis-error");
                 log.debug("redis state write degraded, sn={} metric={}", req.getSn(), req.getMetric());
             }
         }
     }
 
     /**
+     * 帧级校验（schema 边界）：sn/metric 长度与字符集、value 整数位宽（device_telemetry
+     * 为 NUMERIC(18,4)，整数位 >14 的值 INSERT 即 SQLException）。
+     *
+     * @param req 上报帧
+     */
+    private static void validateFrame(TelemetryReportRequest req) {
+        String sn = req.getSn();
+        String metric = req.getMetric();
+        java.math.BigDecimal value = req.getValue();
+        if (sn == null || sn.isBlank() || sn.length() > 64) {
+            throw new com.energy.common.exception.BusinessException(400, "遥测 sn 非法（空或超 64 字符）");
+        }
+        if (metric == null || metric.isBlank() || metric.length() > 64 || !metric.matches("[A-Za-z0-9_.]+")) {
+            throw new com.energy.common.exception.BusinessException(400, "遥测 metric 非法: " + metric);
+        }
+        if (value == null || value.abs().toBigInteger().toString().length() > 14) {
+            throw new com.energy.common.exception.BusinessException(400,
+                    "遥测 value 超出 NUMERIC(18,4) 整数位宽: " + value);
+        }
+    }
+
+    /**
      * 状态写经 redisState 断路器（failureRate>50% 开闸 10s，半开 3 次探测恢复）。
+     *
+     * <p>put+expire 非原子：expire 失败（连接断/进程异常）会留下永不过期的脏状态 key，
+     * 实时面板从此永远读到陈旧值——expire 失败即删除补偿，宁可丢实时缓存也不留脏数据。</p>
      */
     @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(name = "redisState", fallbackMethod = "writeStateFallback")
     void writeStateWithBreaker(TelemetryReportRequest req) {
         String key = DeviceInstanceService.STATE_KEY_PREFIX + req.getSn();
         stringRedisTemplate.opsForHash().put(key, req.getMetric(), req.getValue().toPlainString());
-        stringRedisTemplate.expire(key, Duration.ofSeconds(stateTtlSeconds));
+        try {
+            stringRedisTemplate.expire(key, Duration.ofSeconds(stateTtlSeconds));
+        } catch (Exception e) {
+            stringRedisTemplate.delete(key);
+            throw e;
+        }
     }
 
     /**

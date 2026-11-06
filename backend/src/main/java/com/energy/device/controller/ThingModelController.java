@@ -40,6 +40,7 @@ public class ThingModelController {
     /**
      * 校验物模型结构（发布前预检）。
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/validate")
     public Result<Boolean> validate(@RequestBody PublishRequest req) {
         thingModelService.validate(req.getModelJson());

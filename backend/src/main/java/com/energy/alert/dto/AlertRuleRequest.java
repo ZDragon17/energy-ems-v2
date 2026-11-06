@@ -31,6 +31,9 @@ public class AlertRuleRequest {
     /** 消息模板 */
     private String messageTpl;
 
+    /** 名称（创建平台模板时必填；租户规则可空） */
+    private String name;
+
     /** 是否启用 */
     private Integer enabled;
 }

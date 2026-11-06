@@ -1,12 +1,13 @@
 package com.energy.device.service;
 
 import com.energy.common.exception.BusinessException;
+import com.energy.common.observability.BusinessMetrics;
+import com.energy.device.dto.CommandFrame;
 import com.energy.device.dto.CommandRequest;
 import com.energy.device.entity.DeviceCommandLog;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceCommandLogMapper;
-import com.energy.iot.mqtt.MqttOutboundGateway;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.observation.annotation.Observed;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -16,9 +17,12 @@ import java.util.Map;
 /**
  * 远程下发命令服务：校验设备在线 → 经协议层编码 → 写日志 → 通过 MQTT 真实下发。
  *
- * <p>下行报文由 {@link com.energy.iot.protocol.ProtocolRegistry} 按设备协议编码
- * （M2.1：MQTT 设备发 JSON、Modbus 设备发带 CRC 的二进制帧），传输层只投递。
- * MQTT 发布失败即时把指令日志置 failed（永久 pending 会让运维误以为设备只是回得慢）。</p>
+ * <p>下行报文由 {@link CommandEncoder} 按设备协议编码（协议内核实现
+ * ProtocolRegistryEncoder 适配 ProtocolRegistry，M2.1：MQTT 设备发 JSON、
+ * Modbus 设备发带 CRC 的二进制帧），投递由 {@link CommandTransmitter} 完成
+ * （MQTT 实现 MqttCommandTransmitter）。device 域不直接依赖协议内核与传输实现
+ * （依赖反转消解 device→iot 环）。MQTT 发布失败即时把指令日志置 failed
+ * （永久 pending 会让运维误以为设备只是回得慢）。</p>
  */
 @Slf4j
 @Service
@@ -26,20 +30,23 @@ public class DeviceCommandService {
 
     private final DeviceCommandLogMapper commandLogMapper;
     private final DeviceInstanceService deviceInstanceService;
-    private final com.energy.iot.protocol.ProtocolRegistry protocolRegistry;
+    private final CommandEncoder commandEncoder;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final BusinessMetrics metrics;
 
     @Autowired(required = false)
-    private MqttOutboundGateway mqttOutboundGateway;
+    private CommandTransmitter commandTransmitter;
 
     public DeviceCommandService(DeviceCommandLogMapper commandLogMapper,
                                 DeviceInstanceService deviceInstanceService,
-                                com.energy.iot.protocol.ProtocolRegistry protocolRegistry,
-                                com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+                                CommandEncoder commandEncoder,
+                                com.fasterxml.jackson.databind.ObjectMapper objectMapper,
+                                BusinessMetrics metrics) {
         this.commandLogMapper = commandLogMapper;
         this.deviceInstanceService = deviceInstanceService;
-        this.protocolRegistry = protocolRegistry;
+        this.commandEncoder = commandEncoder;
         this.objectMapper = objectMapper;
+        this.metrics = metrics;
     }
 
     /**
@@ -52,15 +59,17 @@ public class DeviceCommandService {
      * @param req      命令请求
      * @return 落库后的日志ID
      */
+    @Observed(name = "energy.command.send")
     public Long sendCommand(Long deviceId, CommandRequest req) {
         DeviceInstance device = deviceInstanceService.getById(deviceId);
         if (!"online".equals(device.getStatus())) {
+            metrics.commandSent("rejected");
             throw new BusinessException("设备当前不在线，禁止下发: " + device.getStatus());
         }
 
         // 协议层编码（失败即抛，未落日志）；Modbus 设备在此获得合法 CRC 帧
-        byte[] payload = protocolRegistry.mustGet(device.getProtocol()).encode(
-                new com.energy.iot.protocol.CommandFrame(device.getSn(), req.getFunctionCode(),
+        byte[] payload = commandEncoder.encode(device.getProtocol(),
+                new CommandFrame(device.getSn(), req.getFunctionCode(),
                         parseParams(req.getParams()),
                         java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16),
                         device.getProductId()));
@@ -75,17 +84,20 @@ public class DeviceCommandService {
         commandLogMapper.insert(cmdLog);
 
         // 通过 MQTT 真实下发到设备；发布失败即时置 failed（logId 已生成，不重抛）
-        if (mqttOutboundGateway != null) {
+        if (commandTransmitter != null) {
             try {
-                mqttOutboundGateway.sendEncoded(device.getSn(), payload);
+                commandTransmitter.sendEncoded(device.getSn(), payload);
+                metrics.commandSent("success");
             } catch (Exception e) {
                 log.error("mqtt publish command failed, deviceId={}, logId={}",
                         deviceId, cmdLog.getId(), e);
+                metrics.commandSent("failed");
                 markFailed(cmdLog);
             }
         } else {
             log.warn("mqtt gateway not available, command only logged, deviceId={}, logId={}",
                     deviceId, cmdLog.getId());
+            metrics.commandSent("failed");
             markFailed(cmdLog);
         }
         return cmdLog.getId();

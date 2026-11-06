@@ -1,0 +1,241 @@
+package com.energy.system.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.exception.BusinessException;
+import com.energy.system.dto.CreateTenantReq;
+import com.energy.system.dto.TenantVO;
+import com.energy.system.dto.UserSaveReq;
+import com.energy.system.dto.WhiteLabelUpdateReq;
+import com.energy.system.entity.SysRole;
+import com.energy.system.entity.SysTenant;
+import com.energy.system.entity.SysUser;
+import com.energy.system.entity.SysUserRole;
+import com.energy.system.mapper.SysRoleMapper;
+import com.energy.system.mapper.SysTenantMapper;
+import com.energy.system.mapper.SysUserRoleMapper;
+import com.energy.system.mapper.TenantModuleMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 客户管理服务：租户（客户）开通 / 列表 / 基本信息维护 / 白标配置。
+ *
+ * <p>开通一次完成：租户主表 + 租户管理员角色（code=admin，TENANT 作用域）+ 管理员账号 +
+ * 免费模块默认开通 + 勾选付费模块（可选到期日）+ 客户白标。付费模块授权统一走
+ * {@code TenantModuleMapper.upsertGrantRaw}（与 {@link LicenseService} 同口径）。
+ * 后续模块开通/续费/吊销在平台概览模块抽屉与模块授权页操作（/api/licenses/*，SUPER_ADMIN）。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TenantService {
+
+    /** 租户管理员角色码（与登录角色判定/组织管理门一致） */
+    static final String ADMIN_ROLE_CODE = "admin";
+
+    private final SysTenantMapper tenantMapper;
+    private final SysRoleMapper roleMapper;
+    private final SysUserRoleMapper userRoleMapper;
+    private final TenantModuleMapper tenantModuleMapper;
+    private final ISysUserService userService;
+    private final ISysWhiteLabelService whiteLabelService;
+    private final JdbcTemplate jdbcTemplate;
+
+    // ==================== 查询 ====================
+
+    /** 客户（租户）列表：主表信息 + 站点数/模块数/管理员/白标名。 */
+    public List<TenantVO> list() {
+        return jdbcTemplate.query(
+                "SELECT t.id, t.name, t.contact, t.phone, t.status, t.create_time, "
+                        + "(SELECT COUNT(*) FROM site s WHERE s.deleted = 0 AND s.tenant_id = t.id) AS site_count, "
+                        + "(SELECT COUNT(*) FROM tenant_module tm WHERE tm.enabled = 1 AND tm.tenant_id = t.id) AS module_count, "
+                        + "(SELECT MIN(u.username) FROM sys_user u "
+                        + "   JOIN sys_user_role ur ON ur.user_id = u.id "
+                        + "   JOIN sys_role r ON r.id = ur.role_id AND r.code = '" + ADMIN_ROLE_CODE + "' AND r.tenant_id = t.id "
+                        + "  WHERE u.deleted = 0 AND u.tenant_id = t.id) AS admin_username, "
+                        + "(SELECT wl.system_name FROM sys_white_label wl WHERE wl.tenant_id = t.id LIMIT 1) AS white_label_name "
+                        + "FROM sys_tenant t WHERE t.deleted = 0 ORDER BY t.id",
+                (rs, i) -> {
+                    TenantVO vo = new TenantVO();
+                    vo.setId(rs.getLong("id"));
+                    vo.setName(rs.getString("name"));
+                    vo.setContact(rs.getString("contact"));
+                    vo.setPhone(rs.getString("phone"));
+                    vo.setStatus(rs.getInt("status"));
+                    java.sql.Timestamp ts = rs.getTimestamp("create_time");
+                    vo.setCreateTime(ts == null ? null : ts.toLocalDateTime());
+                    vo.setSiteCount(rs.getLong("site_count"));
+                    vo.setModuleCount(rs.getLong("module_count"));
+                    vo.setAdminUsername(rs.getString("admin_username"));
+                    vo.setWhiteLabelName(rs.getString("white_label_name"));
+                    return vo;
+                });
+    }
+
+    // ==================== 开通 ====================
+
+    /**
+     * 开通客户：租户 + 管理员 + 模块 + 白标一次落地（事务）。
+     *
+     * @param req 开通向导请求
+     * @return 新租户ID
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Long createTenant(CreateTenantReq req) {
+        if (req.getName() == null || req.getName().isBlank()) {
+            throw new BusinessException(400, "客户名称必填");
+        }
+        if (req.getUsername() == null || req.getUsername().isBlank()) {
+            throw new BusinessException(400, "管理员登录名必填");
+        }
+        if (req.getPassword() == null || req.getPassword().length() < 6) {
+            throw new BusinessException(400, "初始密码至少 6 位");
+        }
+        Long existing = userService.count(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, req.getUsername()));
+        if (existing != null && existing > 0) {
+            throw new BusinessException(400, "管理员登录名已存在：" + req.getUsername());
+        }
+        LocalDateTime expiresAt = optExpiresAt(req.getExpiry());
+
+        // 1. 租户主表
+        SysTenant tenant = new SysTenant();
+        tenant.setName(req.getName().trim());
+        tenant.setContact(req.getContact());
+        tenant.setPhone(req.getPhone());
+        tenant.setStatus(1);
+        tenant.setDeleted(0);
+        tenantMapper.insert(tenant);
+
+        // 2. 租户管理员角色（code=admin，TENANT 作用域；角色码非全局唯一，按租户隔离）
+        SysRole role = new SysRole();
+        role.setTenantId(tenant.getId());
+        role.setScope("TENANT");
+        role.setCode(ADMIN_ROLE_CODE);
+        role.setName("租户管理员");
+        role.setRemark("客户开通自动创建");
+        role.setDeleted(0);
+        roleMapper.insert(role);
+
+        // 3. 管理员账号（BCrypt 由用户服务加密；超管指定租户生效）
+        UserSaveReq userReq = new UserSaveReq();
+        userReq.setUsername(req.getUsername().trim());
+        userReq.setNickname(req.getNickname() == null || req.getNickname().isBlank()
+                ? req.getUsername().trim() : req.getNickname().trim());
+        userReq.setPassword(req.getPassword());
+        userReq.setTenantId(tenant.getId());
+        userReq.setRoleIds(List.of(role.getId()));
+        userService.saveUser(userReq);
+
+        // 4. 免费模块默认开通 + 勾选付费模块
+        for (ModuleCatalog.ModuleDef def : ModuleCatalog.all()) {
+            if (def.tier() == ModuleCatalog.Tier.FREE) {
+                tenantModuleMapper.upsertGrantRaw(tenant.getId(), def.code(), def.name(), null);
+            }
+        }
+        if (req.getModules() != null) {
+            for (String code : req.getModules()) {
+                ModuleCatalog.ModuleDef def = ModuleCatalog.byCode(code)
+                        .orElseThrow(() -> new BusinessException(400, "未知模块: " + code));
+                if (def.tier() != ModuleCatalog.Tier.PREMIUM) {
+                    throw new BusinessException(400, "免费模块随租户默认开通，无需勾选: " + code);
+                }
+                tenantModuleMapper.upsertGrantRaw(tenant.getId(), code, def.name(), expiresAt);
+            }
+        }
+
+        // 5. 客户白标（缺省取客户名/默认 Logo）
+        WhiteLabelUpdateReq wl = req.getWhiteLabel() == null ? new WhiteLabelUpdateReq() : req.getWhiteLabel();
+        wl.setSystemName(wl.getSystemName() == null || wl.getSystemName().isBlank()
+                ? req.getName().trim() : wl.getSystemName().trim());
+        if (wl.getLogoUrl() == null || wl.getLogoUrl().isBlank()) {
+            wl.setLogoUrl("/logo.png");
+        }
+        whiteLabelService.update(wl, tenant.getId());
+
+        log.info("开通客户: tenantId={}, name={}, admin={}, modules={}, expiry={}",
+                tenant.getId(), req.getName(), req.getUsername(), req.getModules(), req.getExpiry());
+        return tenant.getId();
+    }
+
+    // ==================== 维护 ====================
+
+    /**
+     * 更新客户基本信息（名称/联系人/电话/状态）。
+     *
+     * <p>部分更新语义：仅更新请求中出现的字段（containsKey 判定）——
+     * updateById 默认跳过 null 字段，「清空联系人/电话」的意图会静默失效，
+     * 故用 UpdateWrapper 显式 set 以支持置空。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void updateTenant(Long id, Map<String, Object> body) {
+        requireTenant(id);
+        com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysTenant> uw =
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysTenant>()
+                        .eq(SysTenant::getId, id);
+        if (body.containsKey("name") && body.get("name") != null && !String.valueOf(body.get("name")).isBlank()) {
+            uw.set(SysTenant::getName, String.valueOf(body.get("name")).trim());
+        }
+        if (body.containsKey("contact")) {
+            uw.set(SysTenant::getContact, body.get("contact") == null ? null : String.valueOf(body.get("contact")));
+        }
+        if (body.containsKey("phone")) {
+            uw.set(SysTenant::getPhone, body.get("phone") == null ? null : String.valueOf(body.get("phone")));
+        }
+        if (body.get("status") instanceof Number n) {
+            uw.set(SysTenant::getStatus, n.intValue());
+        }
+        tenantMapper.update(null, uw);
+    }
+
+    /** 查询客户白标配置（平台代配回显；未配置时返回 null，前端按默认值兜底）。 */
+    public com.energy.system.dto.WhiteLabelVO getWhiteLabel(Long id) {
+        requireTenant(id);
+        return whiteLabelService.getByTenant(id);
+    }
+
+    /** 配置客户白标（平台代配；开通子功能入口）。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void updateWhiteLabel(Long id, WhiteLabelUpdateReq req) {
+        requireTenant(id);
+        if (req.getSystemName() == null || req.getSystemName().isBlank()) {
+            throw new BusinessException(400, "系统名称不能为空");
+        }
+        whiteLabelService.update(req, id);
+        log.info("配置客户白标: tenantId={}, systemName={}", id, req.getSystemName());
+    }
+
+    // ==================== 内部 ====================
+
+    private SysTenant requireTenant(Long id) {
+        SysTenant tenant = tenantMapper.selectById(id);
+        if (tenant == null) {
+            throw new BusinessException(404, "客户不存在");
+        }
+        return tenant;
+    }
+
+    /** 付费模块统一到期日：yyyy-MM-dd → 当日 23:59:59；为空=永久开通。 */
+    private LocalDateTime optExpiresAt(String expiry) {
+        if (expiry == null || expiry.isBlank()) {
+            return null;
+        }
+        try {
+            LocalDate d = LocalDate.parse(expiry);
+            if (d.isBefore(LocalDate.now().plusDays(1))) {
+                throw new BusinessException(400, "授权到期日须晚于今天");
+            }
+            return d.plusDays(1).atStartOfDay().minusSeconds(1);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BusinessException(400, "到期日格式须为 yyyy-MM-dd");
+        }
+    }
+}

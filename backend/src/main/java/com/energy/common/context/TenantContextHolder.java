@@ -78,7 +78,9 @@ public final class TenantContextHolder {
             }
             return ids;
         }
-        return null;
+        // 会话值损坏/类型不符：fail-closed 返回空集（全拒，重登自愈），null 会被下游
+        // 当「超管不限站点」放行——与类注释的 fail-closed 语义相反
+        return java.util.Set.of();
     }
 
     /**
@@ -90,5 +92,44 @@ public final class TenantContextHolder {
             return n.longValue();
         }
         return null;
+    }
+
+    /**
+     * 当前会话是否平台超管（SUPER_ADMIN 角色）。
+     *
+     * <p>双角色后台分离的判定锚点（admin 积木 = 平台管理面，客户租户不可见）：
+     * 非超管时菜单裁剪/modules 快照/模块拦截器三层一致剔除 admin 积木。
+     * 无会话或非 web 线程按 false 处理（fail-closed：宁严勿漏）。</p>
+     */
+    public static boolean isSuperAdmin() {
+        try {
+            return StpUtil.hasRole("SUPER_ADMIN");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 当前会话是否租户管理员（admin 角色码）。
+     *
+     * <p>组织管理面（/org/*）的判定锚点：admin 角色 = 租户管理员，可管理本租户用户与私有角色；
+     * 普通用户（无 admin 角色）不可见组织管理菜单（所见即所得，与平台面剔除同构）。
+     * 超管天然满足（SUPER_ADMIN 角色绑定全量菜单，admin 门对其不生效）。</p>
+     */
+    public static boolean isAdmin() {
+        try {
+            return StpUtil.hasRole("admin");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 当前会话是否按租户隔离（非超管=true）。
+     * 用户/角色各自管理的数据面开关：隔离侧只读/写本租户数据，
+     * 全局数据（平台角色、平台账号）不可触达。
+     */
+    public static boolean isTenantScoped() {
+        return !isSuperAdmin();
     }
 }

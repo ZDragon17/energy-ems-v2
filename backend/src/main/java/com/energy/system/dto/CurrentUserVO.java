@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * 当前登录用户基本信息（不含密码，手机号已脱敏）。
@@ -31,4 +32,13 @@ public class CurrentUserVO implements Serializable {
 
     /** 租户ID */
     private Long tenantId;
+
+    /** 用户角色码（如 SUPER_ADMIN/admin），会话恢复时供前端重建权限快照 */
+    private List<String> roles;
+
+    /** 租户开通的功能模块列表（白标裁剪），会话恢复时供前端重建模块快照 */
+    private List<String> modules;
+
+    /** 是否需要强制修改密码（首次登录/管理员重置密码后，前端引导改密） */
+    private Boolean mustChangePassword;
 }

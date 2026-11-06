@@ -17,7 +17,7 @@ public class SysWhiteLabelServiceImpl extends ServiceImpl<SysWhiteLabelMapper, S
         implements ISysWhiteLabelService {
 
     /** 系统名称默认值（与库表默认值一致） */
-    private static final String DEFAULT_SYSTEM_NAME = "工商业能源管理系统";
+    private static final String DEFAULT_SYSTEM_NAME = "源枢能源管理平台";
 
     /**
      * {@inheritDoc}

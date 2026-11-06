@@ -1,9 +1,11 @@
 package com.energy.device.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.energy.common.mybatis.JsonbTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -34,7 +36,8 @@ public class ProductTemplate {
     /** 型号 */
     private String model;
 
-    /** 物模型 JSON（属性/功能/事件），原样存取 */
+    /** 物模型 JSON（属性/功能/事件），原样存取（jsonb 列） */
+    @TableField(typeHandler = JsonbTypeHandler.class)
     private String thingModelJson;
 
     /** 状态：1启用 0停用 */

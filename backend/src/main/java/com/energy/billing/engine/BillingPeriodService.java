@@ -2,8 +2,10 @@ package com.energy.billing.engine;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.billing.engine.mapper.BillingPeriodMapper;
+import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -18,6 +20,7 @@ import java.util.Set;
  * <p>锁定语义：locked 账期内的日账单不可再被补算覆盖
  * （BillingJobService 执行前查账期锁）。</p>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BillingPeriodService {
@@ -55,7 +58,7 @@ public class BillingPeriodService {
         }
         BillingPeriod p = new BillingPeriod();
         p.setSiteId(siteId);
-        p.setTenantId(1L);
+        p.setTenantId(currentTenantId());
         p.setPeriodType(type);
         p.setPeriodStart(start);
         p.setPeriodEnd(end);
@@ -107,5 +110,11 @@ public class BillingPeriodService {
             throw new BusinessException("账期不存在: " + id);
         }
         return p;
+    }
+
+    /** 当前租户（上下文缺失回退 1L，与 ThingModelService 同款兜底） */
+    private static Long currentTenantId() {
+        Long t = TenantContext.getTenantId();
+        return t == null ? 1L : t;
     }
 }

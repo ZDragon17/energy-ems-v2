@@ -6,6 +6,7 @@ import com.energy.common.result.Result;
 import com.energy.vpp.dto.SigningRequest;
 import com.energy.vpp.entity.VppSigning;
 import com.energy.vpp.service.VppSigningService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,7 +49,7 @@ public class VppSigningController {
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping
-    public Result<VppSigning> create(@RequestBody SigningRequest req) {
+    public Result<VppSigning> create(@Valid @RequestBody SigningRequest req) {
         return Result.success(vppSigningService.create(req));
     }
 
@@ -61,7 +62,7 @@ public class VppSigningController {
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PutMapping("/{id}")
-    public Result<VppSigning> update(@PathVariable Long id, @RequestBody SigningRequest req) {
+    public Result<VppSigning> update(@PathVariable Long id, @Valid @RequestBody SigningRequest req) {
         return Result.success(vppSigningService.update(id, req));
     }
 

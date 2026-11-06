@@ -65,7 +65,16 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
         // 1. 站点电表 SN 列表（product category = meter）
         List<String> meterSns = findMeterSns(siteId);
 
-        // 2. 逐小时 importKwh 增量 → 区间电量
+        // 2. 电表集合变化守卫（P2 修复）：重算经 supersede 链替换原单，而 findMeterSns 实时取
+        // 自 device_instance（逻辑删过滤）——删除电表后重算历史日会静默缩水并覆盖原正确账单。
+        // 原单有值而本次无表 → 拒绝而非覆盖；本次无表但原单本就为 0（无表站点）→ 放行（首次生成/口径未变）。
+        if (meterSns.isEmpty() && hasActiveBillWithEnergy(siteId, date)) {
+            throw new com.energy.common.exception.BusinessException(
+                    409, "站点已无可用电表，重算会把历史账单静默置零并替换原单，已拒绝；"
+                    + "如确需重算请先核对电表变更");
+        }
+
+        // 3. 逐小时 importKwh 增量 → 区间电量
         List<IntervalEnergy> intervals = buildHourlyIntervals(meterSns, dayStart);
 
         // 3. tariff 模块按 DB 费率方案计算峰平谷与电度电费 + 需量电价（账期日口径）
@@ -278,5 +287,20 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
 
     private static double round2(double v) {
         return BigDecimal.valueOf(v).setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /**
+     * 该站点该日是否已有非零电量的活跃日账单（电表变更守卫的比较基准）。
+     *
+     * @param siteId 站点
+     * @param date   账期日
+     * @return true = 原单有实质金额，重算置零属静默缩水
+     */
+    private boolean hasActiveBillWithEnergy(Long siteId, LocalDate date) {
+        Integer cnt = jdbcTemplate.queryForObject(
+                "SELECT COUNT(1) FROM bill_daily WHERE site_id = ? AND bill_date = ? "
+                        + "AND status = 'active' AND total_fee > 0",
+                Integer.class, siteId, date);
+        return cnt != null && cnt > 0;
     }
 }

@@ -21,17 +21,24 @@ import org.springframework.stereotype.Component;
 public class DedupNode implements AlertRuleNode {
 
     private final AlertRecordMapper alertRecordMapper;
+    private final com.energy.alert.service.AlertSilenceService alertSilenceService;
 
     /**
-     * 同规则+同设备已有 active 告警则中断。
-     * 去重键必须含 deviceId：全局规则下 A 设备的 active 告警不该屏蔽 B 设备的告警。
+     * 规则处于静默期或同规则+同设备已有 active 告警则中断。
+     * 静默判断前置：用户对规则开启静默后新告警不再产生（isSilenced 走 Redis TTL，
+     * 仅在阈值实际命中的帧上触发，频次低）；去重键必须含 deviceId：
+     * 全局规则下 A 设备的 active 告警不该屏蔽 B 设备的告警。
      *
      * @param ctx 告警上下文
-     * @return true 无重复可继续；false 已存在 active 记录
+     * @return true 可继续；false 静默中或已存在 active 记录
      */
     @Override
     public boolean shouldRun(AlertContext ctx) {
         if (ctx.getRuleId() == null) {
+            return false;
+        }
+        if (alertSilenceService.isSilenced(ctx.getRuleId())) {
+            log.debug("alert silenced: ruleId={} deviceId={}", ctx.getRuleId(), ctx.getDeviceId());
             return false;
         }
         Long cnt = alertRecordMapper.selectCount(new LambdaQueryWrapper<AlertRecord>()

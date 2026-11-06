@@ -1,9 +1,19 @@
 -- =====================================================================
 -- M1.1 时序存储底座（双路径：TimescaleDB 优先，PG14 原生分区兜底）
 --
--- 为什么双路径：生产部署 TimescaleDB 后自动走 hypertable + 压缩 + 连续聚合；
+-- 为什么双路径：生产部署 TimescaleDB 后自动走 hypertable + 压缩；
 -- 开发/IT（Zonky 纯 PG14，无 timescaledb 扩展）走原生 RANGE 月分区 + 物化视图。
 -- 两条路径对上层查询层暴露同一套 hourly_telemetry_agg / daily_telemetry_agg。
+--
+-- 连续聚合说明（TimescaleDB 2.19 起）：
+--   1) create_continuous_aggregate() 函数已移除，2.19 正确语法是
+--      CREATE MATERIALIZED VIEW ... WITH (timescaledb.continuous)；
+--   2) 该语句不允许在事务块内执行（云主机冷部署实证报错
+--      "cannot run inside a transaction block"），且 Flyway 无法对单脚本
+--      做"条件化事务外顶层语句"；
+--   3) 因此连续聚合由启动后置任务 TimescaleContinuousAggInitializer
+--      在扩展存在时创建（JdbcTemplate 自动提交=事务外），本迁移只负责
+--      扩展/超表/压缩等事务内可完成的底座，与兜底物化视图保持同名接口。
 -- =====================================================================
 
 -- ---------- 路径探测 ----------
@@ -18,49 +28,23 @@ BEGIN
         CREATE EXTENSION IF NOT EXISTS timescaledb;
 
         -- 超表：1 天一个 chunk（演示/中小站点量级；万站再调）
+        -- migrate_data => TRUE：前置迁移已灌入种子/演示数据时仍无损转换
+        -- （云主机冷部署实证：无 migrate_data 时非空表直接报错）。
         PERFORM create_hypertable('device_telemetry', 'time',
-            chunk_time_interval => INTERVAL '1 day', if_not_exists => TRUE);
+            chunk_time_interval => INTERVAL '1 day',
+            if_not_exists => TRUE, migrate_data => TRUE);
 
         -- 压缩：按 SN+metric 分段，7 天后压缩（演示种子 7 天窗口不受影响）
         ALTER TABLE device_telemetry SET (
             timescaledb.compress,
             timescaledb.compress_segmentby = 'device_sn, metric'
         );
+        -- 幂等：迁移失败重跑时先清旧压缩策略再建
+        PERFORM remove_compression_policy('device_telemetry', if_exists => TRUE);
         PERFORM add_compression_policy('device_telemetry', INTERVAL '7 days');
 
-        -- 连续聚合：小时级（AVG 覆盖瞬时类、SUM 覆盖增量类指标）
-        PERFORM create_continuous_aggregate('hourly_telemetry_agg',
-            'SELECT
-                time_bucket(INTERVAL ''1 hour'', time) AS bucket,
-                device_sn,
-                metric,
-                avg(value)  AS avg_value,
-                max(value)  AS max_value,
-                min(value)  AS min_value,
-                sum(value)  AS sum_value,
-                count(value) AS sample_count
-             FROM device_telemetry
-             GROUP BY 1, 2, 3',
-            start_offset    => INTERVAL '3 days',
-            end_offset      => INTERVAL '1 hour',
-            schedule_interval => INTERVAL '5 minutes');
-
-        -- 连续聚合：天级（基于小时聚合再聚合，避免全表扫）
-        PERFORM create_continuous_aggregate('daily_telemetry_agg',
-            'SELECT
-                time_bucket(INTERVAL ''1 day'', bucket) AS day,
-                device_sn,
-                metric,
-                avg(avg_value)  AS avg_value,
-                max(max_value)  AS max_value,
-                min(min_value)  AS min_value,
-                sum(sum_value)  AS sum_value,
-                sum(sample_count) AS sample_count
-             FROM hourly_telemetry_agg
-             GROUP BY 1, 2, 3',
-            start_offset    => INTERVAL '7 days',
-            end_offset      => INTERVAL '1 day',
-            schedule_interval => INTERVAL '30 minutes');
+        -- 连续聚合：见文件头注释，由启动后置任务创建（事务外 + 条件化 + 幂等）
+        RAISE NOTICE 'V5: timescaledb 可用，已建超表/压缩；连续聚合由 TimescaleContinuousAggInitializer 创建';
 
     ELSE
         RAISE NOTICE 'V5: timescaledb 不可用，走 PG 原生分区 + 物化视图兜底路径';

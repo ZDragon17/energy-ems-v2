@@ -2,6 +2,7 @@ package com.energy.iot.protocol;
 
 import com.energy.common.exception.BusinessException;
 import com.energy.device.decoder.TelemetryFrame;
+import com.energy.device.dto.CommandFrame;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;

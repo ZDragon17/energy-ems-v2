@@ -16,6 +16,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -23,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>TelemetryService.report() 在遥测落库后自动触发告警责任链；
  * 本测试只发一次 POST，断言时序与告警两侧都产生记录。</p>
+ * <p>另覆盖喂给告警链的规则配置语义：匹配顺序、更新清空可空列、新建规则的排序基线。</p>
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -112,6 +114,93 @@ class TelemetryAlertFlowIT extends AbstractIT {
                 "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9000 AND level = 'urgent' AND status = 'active'");
         assertNotNull(alertCount);
         assertEquals(1, alertCount, "应恰好产生一条 urgent 高温告警（同规则 active 不重复触发）");
+    }
+
+    /**
+     * 匹配顺序（命中即停，ThresholdNode.MATCH_ORDER）：同一指标下站点规则优先于「全部站点」兜底规则，
+     * 即使兜底规则 sort 更小。上报 testSoc=12 同时满足 全部站点 testSoc&lt;20 与 本站 testSoc&lt;15
+     * → 只应产生站点规则的告警。
+     */
+    @Test
+    void siteRuleTakesPrecedenceOverGlobalFallback() throws InterruptedException {
+        jdbcTemplate.update(
+                "INSERT INTO alert_rule (id, tenant_id, site_id, device_id, metric, op, threshold, level, message_tpl, enabled, sort) "
+                        + "VALUES (9001, 1, NULL, NULL, 'testSoc', 'lt', 20, 'urgent', '全部站点 SOC 过低', 1, 0), "
+                        + "(9002, 1, ?, NULL, 'testSoc', 'lt', 15, 'important', '本站 SOC 过低', 1, 99)",
+                TEST_SITE_ID);
+
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        h.set("Authorization", "Bearer " + deviceKey);
+        String body = "{\"sn\":\"" + TEST_SN + "\",\"metric\":\"testSoc\",\"value\":12}";
+        ResponseEntity<Map> resp = restTemplate.exchange(
+                "/api/devices/telemetry", HttpMethod.POST, new HttpEntity<>(body, h), Map.class);
+        assertEquals(0, resp.getBody().get("code"), "遥测上报应成功");
+
+        Integer siteAlerts = pollCount(
+                "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9002 AND level = 'important' AND status = 'active'");
+        assertEquals(1, siteAlerts, "站点规则应优先命中");
+        Integer globalAlerts = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9001", Integer.class);
+        assertEquals(0, globalAlerts, "命中即停：「全部站点」兜底规则不应再产生告警");
+    }
+
+    /**
+     * 更新规则可清空可空列：站点/设备/文案省略 = 改为全部站点/全部设备/默认文案。
+     * 回归：updateById 默认跳过 null，曾导致画板「拖到全部站点」与抽屉清空站点静默失效。
+     */
+    @Test
+    void updateClearsSiteDeviceAndTemplate() {
+        jdbcTemplate.update(
+                "INSERT INTO alert_rule (id, tenant_id, site_id, device_id, metric, op, threshold, level, message_tpl, enabled) "
+                        + "VALUES (9003, 1, ?, ?, 'testClear', 'gt', 1, 'info', '旧文案', 1)",
+                TEST_SITE_ID, TEST_DEVICE_ID);
+
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        h.set("Authorization", "Bearer " + token);
+        String body = "{\"metric\":\"testClear\",\"op\":\"gt\",\"threshold\":1,\"level\":\"info\",\"enabled\":1}";
+        ResponseEntity<Map> resp = restTemplate.exchange(
+                "/api/alert/rules/9003", HttpMethod.PUT, new HttpEntity<>(body, h), Map.class);
+        assertEquals(0, resp.getBody().get("code"), "更新应成功");
+
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT site_id, device_id, message_tpl, metric FROM alert_rule WHERE id = 9003");
+        assertNull(row.get("site_id"), "站点应被清空为全部站点");
+        assertNull(row.get("device_id"), "设备应被清空为全部设备");
+        assertNull(row.get("message_tpl"), "文案应被清空为默认文案");
+        assertEquals("testClear", row.get("metric"), "非空列不受影响");
+    }
+
+    /**
+     * 新建规则排到本租户末尾：sort 基线只看本租户。
+     * 回归：max(sort) 查询曾不带 tenant_id，其他租户的大 sort 会把本租户新规则的序号顶到远处。
+     */
+    @Test
+    void createAppendsAfterOwnTenantRulesOnly() {
+        try {
+            jdbcTemplate.update(
+                    "INSERT INTO alert_rule (id, tenant_id, site_id, device_id, metric, op, threshold, level, enabled, sort) "
+                            + "VALUES (9004, 2, NULL, NULL, 'testCreateSort', 'gt', 1, 'info', 1, 100000)");
+            Integer expected = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(MAX(sort), -1) + 1 FROM alert_rule WHERE tenant_id = 1", Integer.class);
+
+            HttpHeaders h = new HttpHeaders();
+            h.setContentType(MediaType.APPLICATION_JSON);
+            h.set("Authorization", "Bearer " + token);
+            String body = "{\"metric\":\"testCreateSort\",\"op\":\"gt\",\"threshold\":1,\"level\":\"info\",\"enabled\":1}";
+            ResponseEntity<Map> resp = restTemplate.exchange(
+                    "/api/alert/rules", HttpMethod.POST, new HttpEntity<>(body, h), Map.class);
+            assertEquals(0, resp.getBody().get("code"), "新建应成功");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> created = (Map<String, Object>) resp.getBody().get("data");
+            Integer sort = jdbcTemplate.queryForObject(
+                    "SELECT sort FROM alert_rule WHERE id = ?", Integer.class, ((Number) created.get("id")).longValue());
+            assertEquals(expected, sort, "新规则应排在本租户末尾，不受其他租户 sort 影响");
+        } finally {
+            // 经 REST 新建的规则 id 来自序列（不在 setUp 的 id >= 9000 清理范围内），按专属指标清掉
+            jdbcTemplate.update("DELETE FROM alert_rule WHERE metric = 'testCreateSort'");
+        }
     }
 
     /**

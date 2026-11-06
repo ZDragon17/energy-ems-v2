@@ -1,13 +1,16 @@
 package com.energy.iot.mqtt;
 
+import com.energy.common.observability.BusinessMetrics;
 import com.energy.device.decoder.TelemetryFrame;
 import com.energy.device.dto.TelemetryReportRequest;
 import com.energy.device.service.TelemetryService;
+import com.energy.iot.bus.TelemetryBusPublisher;
 import com.energy.iot.protocol.DeviceContext;
 import com.energy.iot.protocol.ProtocolCodec;
 import com.energy.iot.protocol.ProtocolRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.integration.mqtt.support.MqttHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
@@ -35,6 +38,10 @@ public class TelemetryInboundHandler implements MessageHandler {
     private final TelemetryService telemetryService;
     private final ProtocolRegistry protocolRegistry;
     private final DeviceProtocolCache deviceProtocolCache;
+    private final BusinessMetrics metrics;
+
+    /** 消息总线发布器（energy.bus.enabled=true 时注入；关闭时为 null → 直连落库） */
+    private final ObjectProvider<TelemetryBusPublisher> busPublisherProvider;
 
     /**
      * 处理一帧 MQTT 遥测消息。
@@ -51,18 +58,41 @@ public class TelemetryInboundHandler implements MessageHandler {
         }
         byte[] bytes = toBytes(payload);
         String topic = message.getHeaders().get(MqttHeaders.RECEIVED_TOPIC, String.class);
+        metrics.mqttInboundReceived();
         try {
             String sn = snFromTopic(topic);
             DeviceProtocolCache.DeviceIdentity identity = deviceProtocolCache.identityOf(sn);
             DeviceContext ctx = identity == null
                     ? DeviceContext.of(sn, null)
                     : DeviceContext.of(sn, identity.protocol(), null, null, identity.productId());
-            for (TelemetryFrame frame : decodeFrames(bytes, ctx)) {
-                telemetryService.report(toRequest(frame));
-            }
+            reportFrames(decodeFrames(bytes, ctx));
         } catch (Exception e) {
             log.error("handle mqtt telemetry failed, topic={}, payloadBytes={}",
                     topic, bytes.length, e);
+        }
+    }
+
+    /**
+     * 遥测落库入口：总线启用时优先经 Kafka 发布（削峰解耦），发布失败仅对
+     * 未发布的余量回退直连（已入 Kafka 的帧直连会双写双计）；
+     * 总线关闭时保持历史直连行为。
+     */
+    private void reportFrames(List<TelemetryFrame> frames) {
+        TelemetryBusPublisher publisher = busPublisherProvider.getIfAvailable();
+        if (publisher != null) {
+            int published = publisher.publishAll(frames);
+            if (published == frames.size()) {
+                return;
+            }
+            log.warn("telemetry bus unavailable, fallback to direct report for remaining frames={}",
+                    frames.size() - published);
+            for (TelemetryFrame frame : frames.subList(published, frames.size())) {
+                telemetryService.report(toRequest(frame));
+            }
+            return;
+        }
+        for (TelemetryFrame frame : frames) {
+            telemetryService.report(toRequest(frame));
         }
     }
 

@@ -52,7 +52,9 @@ public class AlertSilenceService {
         }
         // 规则必须存在且站点可见：静默是横向压制告警的入口，不能对任意 id 盲开
         com.energy.alert.entity.AlertRule rule = alertRuleMapper.selectById(ruleId);
-        if (rule == null) {
+        // 「全部站点」兜底规则 siteId=null，assertSiteVisible(null) 不设防；
+        // 租户归属校验（他租户规则按不存在处理，不泄露存在性）是它唯一的护栏
+        if (rule == null || (rule.getTenantId() != null && !rule.getTenantId().equals(currentTenantId()))) {
             throw new BusinessException(404, "规则不存在: " + ruleId);
         }
         com.energy.common.context.TenantContext.assertSiteVisible(rule.getSiteId());
@@ -65,6 +67,10 @@ public class AlertSilenceService {
     /**
      * 判断某规则当前是否处于静默期。
      *
+     * <p>故障语义 fail-open（按未静默放行）：本方法在责任链 DedupNode 上被逐帧调用，
+     * Redis 断连若上抛会整帧中断告警主链路（连落库都不发生）——静默是抑制性功能，
+     * 故障时宁可多告警也不吞告警（DB 去重仍在）。</p>
+     *
      * @param ruleId 规则ID
      * @return true=静默中，本次不产生新告警
      */
@@ -72,8 +78,13 @@ public class AlertSilenceService {
         if (ruleId == null) {
             return false;
         }
-        Boolean has = stringRedisTemplate.hasKey(KEY_PREFIX + ruleId);
-        return Boolean.TRUE.equals(has);
+        try {
+            Boolean has = stringRedisTemplate.hasKey(KEY_PREFIX + ruleId);
+            return Boolean.TRUE.equals(has);
+        } catch (Exception e) {
+            log.warn("silence check degraded (redis unavailable), fail-open: ruleId={}", ruleId);
+            return false;
+        }
     }
 
     /**
@@ -101,5 +112,11 @@ public class AlertSilenceService {
             }
         }
         return result;
+    }
+
+    /** 当前租户（未登录/系统调度上下文兜底默认租户，与 AlertRecordService 等同口径） */
+    private static Long currentTenantId() {
+        Long t = com.energy.common.context.TenantContext.getTenantId();
+        return t == null ? 1L : t;
     }
 }

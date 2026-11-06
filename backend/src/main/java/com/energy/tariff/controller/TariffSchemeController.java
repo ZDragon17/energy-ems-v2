@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -54,6 +55,43 @@ public class TariffSchemeController {
     }
 
     /** 新建（管理员：费率直接决定计费金额） */
+    /** 平台电价模板列表（客户引用入口；登录即可读，模块门 admin|asset）。 */
+    @GetMapping("/templates")
+    public Result<List<TariffScheme>> templates() {
+        return Result.success(schemeService.listTemplates());
+    }
+
+    /** 新建平台电价模板（仅 SUPER_ADMIN——模板是平台权威数据）。 */
+    @SaCheckRole("SUPER_ADMIN")
+    @PostMapping("/templates")
+    public Result<TariffScheme> createTemplate(@Valid @RequestBody TariffSchemeRequest req) {
+        return Result.success(schemeService.createTemplate(req));
+    }
+
+    /** 从平台模板一键引用为客户站点方案（复制时段/阶梯，绑定目标站点）。 */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PostMapping("/templates/{templateId}/copy")
+    public Result<TariffScheme> copyFromTemplate(@PathVariable Long templateId,
+                                                 @RequestParam Long siteId) {
+        return Result.success(schemeService.copyFromTemplate(templateId, siteId));
+    }
+
+    /** 更新平台电价模板（仅 SUPER_ADMIN） */
+    @SaCheckRole("SUPER_ADMIN")
+    @PutMapping("/templates/{id}")
+    public Result<TariffScheme> updateTemplate(@PathVariable Long id,
+                                               @Valid @RequestBody TariffSchemeRequest req) {
+        return Result.success(schemeService.updateTemplate(id, req));
+    }
+
+    /** 删除平台电价模板（仅 SUPER_ADMIN；连同时段/阶梯/需量清理） */
+    @SaCheckRole("SUPER_ADMIN")
+    @DeleteMapping("/templates/{id}")
+    public Result<Void> deleteTemplate(@PathVariable Long id) {
+        schemeService.deleteTemplate(id);
+        return Result.success();
+    }
+
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/schemes")
     public Result<TariffScheme> create(@Valid @RequestBody TariffSchemeRequest req) {

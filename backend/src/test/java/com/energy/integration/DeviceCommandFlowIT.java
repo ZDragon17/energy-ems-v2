@@ -91,7 +91,7 @@ class DeviceCommandFlowIT extends AbstractIT {
     @Test
     void encodedFramePassesOwnValidate() {
         var codec = modbusCodec;
-        byte[] frame = codec.encode(new com.energy.iot.protocol.CommandFrame(
+        byte[] frame = codec.encode(new com.energy.device.dto.CommandFrame(
                 "SN-X", "setChargePower", java.util.Map.of("power", 500), null, null));
         assertEquals(8, frame.length, "0x06 写单寄存器帧 8 字节");
         assertTrue(codec.validate(frame), "encode 输出应通过自身 CRC 校验");

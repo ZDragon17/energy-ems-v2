@@ -97,4 +97,20 @@ public class SystemUserController {
         userService.deleteUser(id);
         return Result.success();
     }
+
+    /**
+     * 设置用户级菜单覆盖：空列表 = 清空覆盖（继承角色菜单）；非空 = 用户自定义菜单。
+     * 可选项受租户已开通模块过滤（前端按可见菜单树勾选），与模块授权联动。
+     *
+     * @param id  用户ID
+     * @param req 菜单ID列表
+     * @return 无数据
+     */
+    @OpLog(module = "用户管理", action = "设置用户菜单")
+    @PutMapping("/{id}/menus")
+    public Result<Void> setMenus(@PathVariable Long id,
+                                 @RequestBody com.energy.system.dto.AssignMenusReq req) {
+        userService.setUserMenus(id, req.getMenuIds());
+        return Result.success();
+    }
 }

@@ -117,6 +117,32 @@ class StrategyServiceIT extends AbstractIT {
         strategyMapper.deleteById(s.getId());
     }
 
+    /**
+     * 评估明细随记录一条 INSERT 落库（不再先插后补写）；sampleDays 按调用方给的闭区间天数；
+     * 负套利照常落库；最近一次评估可查回（调度去重依据）。
+     */
+    @Test
+    void evaluationWithDetailWrittenAtomically() {
+        DispatchStrategy s = strategyService.create(SITE_ID, "明细原子落库", "rule", "{}");
+        StrategyEvaluation first = strategyService.evaluate(s.getId(),
+                LocalDate.of(2026, 10, 27), LocalDate.of(2026, 11, 2), 7,
+                new BigDecimal("849.87"), new BigDecimal("-1391.74"), "{\"inputFingerprint\":\"a\"}");
+        StrategyEvaluation second = strategyService.evaluate(s.getId(),
+                LocalDate.of(2026, 10, 28), LocalDate.of(2026, 11, 3), 7,
+                new BigDecimal("849.87"), new BigDecimal("1045.87"), "{\"inputFingerprint\":\"b\"}");
+
+        StrategyEvaluation stored = evaluationMapper.selectById(first.getId());
+        assertEquals("{\"inputFingerprint\":\"a\"}", stored.getDetailJson(), "明细与记录同一条 INSERT 写入");
+        assertEquals(7, stored.getSampleDays());
+        assertTrue(stored.getImprovementPct().signum() < 0, "负套利照常落库，改善为负");
+        assertEquals(second.getId(), strategyService.latestEvaluation(s.getId()).getId());
+
+        // 清理
+        evaluationMapper.deleteById(first.getId());
+        evaluationMapper.deleteById(second.getId());
+        strategyMapper.deleteById(s.getId());
+    }
+
     private DispatchStrategy reload(Long id) {
         return strategyMapper.selectById(id);
     }

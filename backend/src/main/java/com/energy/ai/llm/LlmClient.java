@@ -3,6 +3,7 @@ package com.energy.ai.llm;
 import com.energy.common.exception.BusinessException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.observation.annotation.Observed;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -63,10 +64,11 @@ public class LlmClient {
     }
 
     /**
-     * 单轮对话。
+     * 单轮对话（OTel span 自动承载耗时与错误）。
      *
      * @throws BusinessException 503：网关不可达/非 2xx/返回体无内容
      */
+    @Observed(name = "energy.ai.llm.chat")
     public String chat(String system, String user) {
         if (!enabled()) {
             throw new BusinessException(503, "大模型未启用（energy.ai.llm.base-url 未配置）");

@@ -11,6 +11,7 @@ import com.energy.vpp.mapper.VppSigningMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -24,6 +25,8 @@ public class VppDispatchService {
 
     private final VppDispatchMapper vppDispatchMapper;
     private final VppSigningMapper vppSigningMapper;
+    /** 单次调度响应时长上限：24 小时（与需求响应时长口径一致） */
+    private static final BigDecimal MAX_DISPATCH_HOURS = new BigDecimal("24");
 
     /**
      * 录入调度记录。
@@ -50,6 +53,13 @@ public class VppDispatchService {
                 && req.getReductionKw().compareTo(signing.getAdjustableKw()) > 0) {
             throw new BusinessException("reductionKw 超过签约可调容量: "
                     + signing.getAdjustableKw() + " kW");
+        }
+        // 响应时长直接乘入电量补偿：必须 > 0 且不超过单次调度上限 24h
+        if (req.getHours().signum() <= 0) {
+            throw new BusinessException("hours 必须 > 0");
+        }
+        if (req.getHours().compareTo(MAX_DISPATCH_HOURS) > 0) {
+            throw new BusinessException("hours 不能超过 " + MAX_DISPATCH_HOURS + " 小时");
         }
         // 调度日期须落在签约期内
         LocalDate date = req.getDispatchDate();
@@ -78,6 +88,11 @@ public class VppDispatchService {
     public List<VppDispatch> list(Long signingId) {
         LambdaQueryWrapper<VppDispatch> q = new LambdaQueryWrapper<>();
         if (signingId != null) {
+            VppSigning signing = vppSigningMapper.selectById(signingId);
+            if (signing == null) {
+                throw new BusinessException(404, "VPP 签约不存在");
+            }
+            TenantContext.assertSiteVisible(signing.getSiteId());
             q.eq(VppDispatch::getSigningId, signingId);
         } else {
             Set<Long> visible = TenantContext.getVisibleSiteIds();

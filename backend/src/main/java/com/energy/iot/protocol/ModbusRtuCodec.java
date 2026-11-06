@@ -2,6 +2,7 @@ package com.energy.iot.protocol;
 
 import com.energy.common.exception.BusinessException;
 import com.energy.device.decoder.TelemetryFrame;
+import com.energy.device.dto.CommandFrame;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +39,12 @@ public class ModbusRtuCodec implements ProtocolCodec {
             40003, "soc",
             40005, "temperature"
     );
+
+    /** 4xxxx 保持寄存器编号基址：40001 即 PDU 地址 0 */
+    private static final int HOLDING_ADDR_BASE = 40001;
+
+    /** 4xxxx 保持寄存器段上限：40001..49999 对应 PDU 0..9998 */
+    private static final int HOLDING_ADDR_MAX = 49999;
 
     /** 占位映射的缩放系数（协议值 × 10^-2 = 业务值） */
     private static final int DEFAULT_SCALE = 2;
@@ -83,9 +90,11 @@ public class ModbusRtuCodec implements ProtocolCodec {
         int baseAddr = defs.isEmpty() ? 40001
                 : defs.stream().mapToInt(com.energy.device.thingmodel.RegisterMapCache.RegisterDef::registerAddr)
                         .min().orElse(40001);
+        // 重复地址容错：thing_register_map 无 register_addr 唯一约束，存量/直插的重复地址
+        // 行若不设 merge 会让该产品所有帧解码崩溃（应用层 saveRegisterMap 已拒新增重复）
         Map<Integer, com.energy.device.thingmodel.RegisterMapCache.RegisterDef> byAddr = defs.stream()
                 .collect(java.util.stream.Collectors.toMap(
-                        com.energy.device.thingmodel.RegisterMapCache.RegisterDef::registerAddr, d -> d));
+                        com.energy.device.thingmodel.RegisterMapCache.RegisterDef::registerAddr, d -> d, (a, b) -> b));
         // 按指标遍历（地址 = 起点 + 指标序号 × 2，与映射表「每指标占 2 寄存器」布局一致）；
         // 每指标消费的字数由 registerType 决定：32 位类型读 2 寄存器，
         // 16 位有符号按补码解码——修复此前「步进 2 却只读 1 个无符号 16 位」的错位解码
@@ -142,10 +151,16 @@ public class ModbusRtuCodec implements ProtocolCodec {
         var def = defs.stream()
                 .filter(d -> d.metric().equals(cmd.functionCode()))
                 .findFirst().orElse(null);
-        int addr = def != null ? def.registerAddr() : 40001;
+        int addr = toPduAddress(def != null ? def.registerAddr() : 40001);
         Object raw = cmd.params() == null ? null
                 : (cmd.params().containsKey("value") ? cmd.params().get("value") : cmd.params().get("power"));
         int value = raw == null ? 0 : Integer.parseInt(String.valueOf(raw));
+        // 值域守卫（与 toPduAddress 同口径）：写单寄存器只有 16 位，70000 会被静默截成 4464、
+        // -1 截成 0xFFFF 直写物理设备——控制面错误值必须显式拒绝而非截断
+        if (value < 0 || value > 0xFFFF) {
+            throw new com.energy.common.exception.BusinessException(
+                    400, "Modbus 写寄存器值超出 0..65535: " + value);
+        }
         byte[] body = new byte[6];
         body[0] = 1;
         body[1] = 0x06;
@@ -159,6 +174,23 @@ public class ModbusRtuCodec implements ProtocolCodec {
         frame[6] = (byte) (crc & 0xFF);
         frame[7] = (byte) (crc >> 8);
         return frame;
+    }
+
+    /**
+     * 4xxxx 保持寄存器编号 → 线上 PDU 地址（0 基址）。
+     *
+     * <p>寄存器映射表按 Modbus 惯例以 4xxxx 编号登记（40001 起，见 thing_register_map
+     * 的 register_addr 注释与前端的寄存器地址输入），但 PDU 只携带 0 基址地址：
+     * 标准语义下 40001 → 0x0000、40003 → 0x0002。若映射行本身已是 0 基址
+     * （不在 4xxxx 段内）则原样使用。换算结果必须落在 0..65535，越界直接拒绝，
+     * 避免把错误地址静默写到设备上。</p>
+     */
+    private static int toPduAddress(int addr) {
+        int pdu = addr >= HOLDING_ADDR_BASE && addr <= HOLDING_ADDR_MAX ? addr - HOLDING_ADDR_BASE : addr;
+        if (pdu < 0 || pdu > 0xFFFF) {
+            throw new BusinessException("Modbus 寄存器地址越界: " + addr);
+        }
+        return pdu;
     }
 
     /**

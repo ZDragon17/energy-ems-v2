@@ -43,6 +43,9 @@ public class MenuVO implements Serializable {
     /** 排序 */
     private Integer sort;
 
+    /** 授权过期锁定：模块曾开通但已过期——菜单保留显示、前端上锁（锁图标+不可点击）。 */
+    private Boolean locked;
+
     /** 子节点 */
     private List<MenuVO> children = new ArrayList<>();
 }

@@ -129,7 +129,20 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
         snap.setSchemeCode(scheme.getName());
         snap.setEffectiveDate(scheme.getEffectiveDate());
         snap.setSnapshotJson(serialize(scheme));
-        snapshotMapper.insert(snap);
+        try {
+            snapshotMapper.insert(snap);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 首建并发（00:30 定时 job 与手动补算不同 jobId 可同时到达）：双算 versionNo
+            // 撞 UNIQUE(site_id,version_no)——重读既有快照幂等返回，而非让整个日账单
+            // job 标 failed（无脏数据但徒增失败噪音）
+            log.info("tariff snapshot concurrent create, reusing existing: siteId={} schemeId={}",
+                    siteId, scheme.getId());
+            TariffVersionSnapshot winner = findSchemeSnapshot(siteId, scheme.getId());
+            if (winner != null) {
+                return winner;
+            }
+            throw e;
+        }
         return snap;
     }
 

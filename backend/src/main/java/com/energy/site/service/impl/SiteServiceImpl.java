@@ -3,6 +3,8 @@ package com.energy.site.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.energy.common.context.TenantContext;
+import com.energy.common.context.TenantContextHolder;
 import com.energy.common.exception.BusinessException;
 import com.energy.site.dto.SiteSaveReq;
 import com.energy.site.dto.SiteVO;
@@ -12,6 +14,7 @@ import com.energy.site.mapper.SiteMapper;
 import com.energy.site.mapper.UserSiteMapper;
 import com.energy.site.service.ISiteService;
 import com.energy.system.entity.SysUser;
+import com.energy.system.mapper.SysRoleMapper;
 import com.energy.system.mapper.SysUserMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -22,13 +25,15 @@ import java.util.List;
 /**
  * 站点服务实现。
  *
- * <p>数据隔离：admin（username=admin）可见全部站点；其余用户仅可见 user_site 中绑定的站点。</p>
+ * <p>数据隔离：超管（username=admin 或 SUPER_ADMIN 角色）与租户管理员（admin 角色码）
+ * 可见本租户全部站点；其余用户仅可见 user_site 中绑定的站点。非超管始终按会话租户隔离。</p>
  */
 @Service
 public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements ISiteService {
 
     private final UserSiteMapper userSiteMapper;
     private final SysUserMapper sysUserMapper;
+    private final SysRoleMapper sysRoleMapper;
 
     /** 超管登录名 */
     private static final String ADMIN_USERNAME = "admin";
@@ -38,10 +43,12 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
      *
      * @param userSiteMapper 用户站点绑定 Mapper
      * @param sysUserMapper  系统用户 Mapper
+     * @param sysRoleMapper  角色 Mapper（判定租户管理员/admin 角色）
      */
-    public SiteServiceImpl(UserSiteMapper userSiteMapper, SysUserMapper sysUserMapper) {
+    public SiteServiceImpl(UserSiteMapper userSiteMapper, SysUserMapper sysUserMapper, SysRoleMapper sysRoleMapper) {
         this.userSiteMapper = userSiteMapper;
         this.sysUserMapper = sysUserMapper;
+        this.sysRoleMapper = sysRoleMapper;
     }
 
     /**
@@ -50,8 +57,28 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
     @Override
     public List<Long> getVisibleSiteIds(Long userId) {
         SysUser user = sysUserMapper.selectById(userId);
-        if (user != null && ADMIN_USERNAME.equals(user.getUsername())) {
+        if (user == null) {
+            return List.of();
+        }
+        // 超管（username=admin 或 SUPER_ADMIN 角色）返回 null=全库可见（下游不过滤）
+        if (ADMIN_USERNAME.equals(user.getUsername())) {
             return null;
+        }
+        List<String> roleCodes = sysRoleMapper.selectRoleCodesByUserId(userId);
+        if (roleCodes.contains("SUPER_ADMIN")) {
+            return null;
+        }
+        // 租户管理员（admin 角色码）：显式返回本租户全部站点 ID，而非 null——
+        // 避免下游聚合服务把 null 当"超管不过滤"导致跨租户聚合幽灵数据
+        //（首页收益/功率曲线、账单、收益报表等全部走 TenantContext.getVisibleSiteIds 过滤）
+        if (roleCodes.contains("admin")) {
+            Long tenantId = user.getTenantId() != null ? user.getTenantId() : TenantContext.getTenantId();
+            if (tenantId == null) {
+                return List.of();
+            }
+            LambdaQueryWrapper<Site> qw = new LambdaQueryWrapper<>();
+            qw.eq(Site::getTenantId, tenantId);
+            return baseMapper.selectList(qw).stream().map(Site::getId).toList();
         }
         LambdaQueryWrapper<UserSite> qw = new LambdaQueryWrapper<>();
         qw.eq(UserSite::getUserId, userId);
@@ -70,9 +97,13 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         LambdaQueryWrapper<Site> qw = new LambdaQueryWrapper<>();
         qw.like(StringUtils.hasText(name), Site::getName, name);
         qw.eq(StringUtils.hasText(type), Site::getType, type);
+        // 非超管按当前会话租户隔离（租户管理员豁免 user_site 绑定后仍不可跨租户）
+        if (!TenantContextHolder.isSuperAdmin()) {
+            qw.eq(Site::getTenantId, TenantContext.getTenantId());
+        }
         List<Long> visible = getVisibleSiteIds(userId);
         if (visible != null) {
-            // null=超管可见全部；空集合=什么都看不到（用不可能的 -1 兜底）
+            // null=管理员可见全部；空集合=什么都看不到（用不可能的 -1 兜底）
             qw.in(Site::getId, visible.isEmpty() ? List.of(-1L) : visible);
         }
         qw.orderByDesc(Site::getId);
@@ -100,13 +131,41 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         site.setStoragePowerKw(req.getStoragePowerKw());
         site.setStatus(req.getStatus() == null ? 1 : req.getStatus());
         if (req.getId() == null) {
+            // 新增时按当前会话租户归属（null 兜底 1，与全仓 currentTenantId 约定一致）
+            Long tid = TenantContext.getTenantId();
+            site.setTenantId(tid == null ? 1L : tid);
+            if (site.getStatus() == null) {
+                site.setStatus(1);
+            }
             baseMapper.insert(site);
+            // 会话快照刷新：登录时快照的可见站点集合不含刚建的站点，租户管理员随后
+            // 改/删自己刚建的站点会被 assertSiteVisible 403，直到重新登录
+            refreshSessionSiteSnapshot();
         } else {
+            // 客户自助维护（双角色分离后站点写放开给 asset 积木）：改前校验站点可见性，
+            // 防止越权改/删他人站点；超管（visibleSiteIds=null）不受限
+            TenantContext.assertSiteVisible(req.getId());
             if (baseMapper.selectById(req.getId()) == null) {
                 throw new BusinessException("站点不存在");
             }
+            // status 为 null 时不复位：updateById 跳过 null，更新分支缺省置 1 会把
+            // 已停用站点静默重新启用（与台账三字段「留空=保持原值」口径对齐）
             baseMapper.updateById(site);
         }
+    }
+
+    /**
+     * 重算当前用户可见站点集合并回写 Sa-Token 会话快照（登录后站点集合变更的刷新口）。
+     * 超管快照本就缺键（缺键=不限站点），无需刷新。
+     */
+    private void refreshSessionSiteSnapshot() {
+        Long userId = TenantContext.getUserId();
+        if (userId == null || com.energy.common.context.TenantContextHolder.isSuperAdmin()) {
+            return;
+        }
+        List<Long> visible = getVisibleSiteIds(userId);
+        com.energy.common.context.TenantContextHolder.store(TenantContext.getTenantId(),
+                visible == null ? null : new java.util.HashSet<>(visible));
     }
 
     /**
@@ -114,6 +173,8 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
      */
     @Override
     public void deleteSite(Long id) {
+        // 同 saveSite 更新分支：客户自助下的越权删除防线
+        TenantContext.assertSiteVisible(id);
         baseMapper.deleteById(id);
     }
 

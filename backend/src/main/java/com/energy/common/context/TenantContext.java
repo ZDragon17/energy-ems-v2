@@ -91,6 +91,10 @@ public final class TenantContext {
         if (siteId == null) {
             return;
         }
+        // siteId=0 表示全局默认（如全局电价方案/全局规则），不绑定具体站点，所有租户可见
+        if (siteId == 0L) {
+            return;
+        }
         Set<Long> visible = SITE_IDS.get();
         // null=超管（不限站点）；非空集合须包含目标站点
         if (visible != null && !visible.contains(siteId)) {

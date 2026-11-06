@@ -39,8 +39,8 @@ public class OpLogAspect {
     /** 入参快照最大长度 */
     private static final int MAX_PARAMS_LENGTH = 2000;
 
-    /** 需要脱敏的字段名 */
-    private static final Set<String> SENSITIVE_KEYS = new HashSet<>(Set.of("password", "oldPassword", "newPassword"));
+    /** 需要脱敏的字段名（code：激活码等一次性凭证，不应明文入审计日志） */
+    private static final Set<String> SENSITIVE_KEYS = new HashSet<>(Set.of("password", "oldPassword", "newPassword", "code"));
 
     private final ISysOperationLogService operationLogService;
     private final SysUserMapper userMapper;
@@ -155,7 +155,10 @@ public class OpLogAspect {
      */
     private String safeParams(Object[] args) {
         try {
-            Object masked = maskArgs(args);
+            // 参数数组包成 List 逐项处理：可序列化的 POJO 正常脱敏输出，
+            // 仅 HttpServletRequest/BindingResult 等不可序列化项标记 [skipped]——
+            // 修复"数组入口落入 POJO 分支 convertValue 失败 → 整段 [unserializable params]/[skipped]"
+            Object masked = maskArgs(java.util.Arrays.asList(args));
             String json = objectMapper.writeValueAsString(masked);
             if (json.length() > MAX_PARAMS_LENGTH) {
                 json = json.substring(0, MAX_PARAMS_LENGTH);
@@ -193,7 +196,13 @@ public class OpLogAspect {
             return value;
         }
         // POJO：先转成 Map 再脱敏，避免直接序列化 HttpServletRequest 等
-        return maskArgs(objectMapper.convertValue(value, Map.class));
+        try {
+            return maskArgs(objectMapper.convertValue(value, Map.class));
+        } catch (Exception e) {
+            // 不可序列化的非业务参数（HttpServletRequest/BindingResult/MultipartFile 等）跳过，
+            // 不影响其余参数的审计——修复"含 request 参数的方法整段回退 [unserializable params]"
+            return "[skipped]";
+        }
     }
 
     /**

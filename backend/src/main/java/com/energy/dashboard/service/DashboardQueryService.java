@@ -115,10 +115,18 @@ public class DashboardQueryService {
                         + "WHERE t.device_sn IN (" + placeholders + ") AND t.metric = 'activePower' "
                         + "ORDER BY t.device_sn, t.time DESC",
                 meterSns.toArray());
-        // 站点容量
+        // 站点容量（与全接口同口径过滤可见站点：不可见站点的容量元数据不读取/不参与平均）。
+        // site 表主键列名为 id（非 site_id），且本查询无参数数组——可见集合是服务端会话
+        // 中的 Long 值（非用户输入），内联安全
+        Set<Long> visibleSites = TenantContext.getVisibleSiteIds();
+        String kvaSql = "SELECT id, transformer_kva FROM site WHERE transformer_kva > 0";
+        if (visibleSites != null) {
+            kvaSql += visibleSites.isEmpty() ? " AND 1 = 0" : " AND id IN ("
+                    + visibleSites.stream().map(String::valueOf)
+                        .collect(java.util.stream.Collectors.joining(",")) + ")";
+        }
         Map<Long, Double> kvaBySite = new LinkedHashMap<>();
-        for (Map<String, Object> row : jdbcTemplate.queryForList(
-                "SELECT id, transformer_kva FROM site WHERE transformer_kva > 0")) {
+        for (Map<String, Object> row : jdbcTemplate.queryForList(kvaSql)) {
             kvaBySite.put(((Number) row.get("id")).longValue(),
                     ((Number) row.get("transformer_kva")).doubleValue());
         }
@@ -373,6 +381,197 @@ public class DashboardQueryService {
                 params.toArray());
     }
 
+    /**
+     * 站点维度的指标逐小时序列（期 2 虚拟点位公式取数用）。
+     *
+     * <p>语义：站点下<b>全部设备</b>（不限品类）对该 metric 的站点级聚合——
+     * SUM=各设备同桶求和（虚拟电表合计 D=d1+d2+d3），AVG=各设备小时均值的均值（站点平均功率）。
+     * 聚合层（hourly_telemetry_agg）+ 最近盲区原表直查覆盖，与 {@link #hourlyAgg} 同口径，
+     * 但在 SQL 层 GROUP BY bucket 直接产出站点级单值（本方法返回值就是每桶一条，调用方无需再合并）。</p>
+     *
+     * @param metric 遥测指标名
+     * @param siteId 站点（做可见性校验）
+     * @param start  起始（含）
+     * @param end    结束（不含）
+     * @param sum    true=站点求和（电量类）；false=站点平均（功率类）
+     * @return 按时间升序的（桶时刻 → 值）序列；站点无设备或窗口无数据为空序列
+     */
+    public java.util.TreeMap<LocalDateTime, BigDecimal> hourlySiteSeries(String metric, Long siteId,
+                                                                         LocalDateTime start, LocalDateTime end,
+                                                                         String agg) {
+        TenantContext.assertSiteVisible(siteId);
+        java.util.TreeMap<LocalDateTime, BigDecimal> out = new java.util.TreeMap<>();
+        List<String> sns = snsOfSite(siteId);
+        if (sns.isEmpty()) {
+            return out;
+        }
+        String placeholders = placeholders(sns.size());
+        List<Object> params = new ArrayList<>();
+        params.addAll(sns);
+        params.add(metric);
+        params.add(start);
+        params.add(end);
+        String aggCol = aggCol(agg);
+        for (Map<String, Object> row : jdbcTemplate.queryForList(
+                "SELECT bucket, " + aggCol + " AS v FROM hourly_telemetry_agg "
+                        + "WHERE device_sn IN (" + placeholders + ") AND metric = ? AND bucket >= ? AND bucket < ? "
+                        + "GROUP BY bucket",
+                params.toArray())) {
+            // 不做 COALESCE(…,0)：全空桶的 null 是"无数据"，补 0 会伪造值（虚拟点位缺数语义依赖它）
+            putBucket(out, row);
+        }
+        // 刷新盲区（最近两小时桶）原表直查覆盖（与 hourlyAgg 同边界口径）
+        LocalDateTime staleBoundary = LocalDateTime.now()
+                .truncatedTo(java.time.temporal.ChronoUnit.HOURS).minusHours(1);
+        if (end.isAfter(staleBoundary)) {
+            LocalDateTime from = start.isAfter(staleBoundary) ? start : staleBoundary;
+            List<Object> rawParams = new ArrayList<>();
+            rawParams.addAll(sns);
+            rawParams.add(metric);
+            rawParams.add(from);
+            rawParams.add(end);
+            String rawFn = rawFn(agg);
+            for (Map<String, Object> row : jdbcTemplate.queryForList(
+                    "SELECT date_trunc('hour', time) AS bucket, " + rawFn + " AS v "
+                            + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
+                            + "AND metric = ? AND time >= ? AND time < ? GROUP BY 1",
+                    rawParams.toArray())) {
+                putBucket(out, row);
+            }
+        }
+        return out;
+    }
+
+    /** 聚合行 → (桶时刻, 值)；NUMERIC 经 toString 转十进制（double 中转会丢精度），null 保留为 null */
+    private static void putBucket(java.util.TreeMap<LocalDateTime, BigDecimal> out, Map<String, Object> row) {
+        Object v = row.get("v");
+        LocalDateTime bucket = toLocalDateTime(row.get("bucket"));
+        if (bucket != null) {
+            out.put(bucket, v == null ? null : new BigDecimal(v.toString()));
+        }
+    }
+
+    /**
+     * 站点维度的指标<b>完整自然日</b>序列（自定义报表行取数用）。
+     *
+     * <p>口径：仅输出 [start, end) 内的完整自然日；日内 24 小时任一缺数该日 null
+     * （SUM=日电量、AVG=日内小时均值的简单平均——均值未按样本数加权，报告页脚声明）。
+     * 与虚拟点位 day 粒度同口径（异构复审 P1-5 的完整日语义）。</p>
+     *
+     * @return （日期 → 值）升序；值可能为 null
+     */
+    public java.util.TreeMap<LocalDate, BigDecimal> dailySiteSeries(String metric, Long siteId,
+                                                                    LocalDateTime start, LocalDateTime end,
+                                                                    String agg) {
+        TenantContext.assertSiteVisible(siteId);
+        java.util.TreeMap<LocalDate, BigDecimal> out = new java.util.TreeMap<>();
+        LocalDateTime dayStart = start.toLocalDate().atStartOfDay();
+        LocalDateTime dayEnd = end.toLocalDate().atStartOfDay();
+        if (!dayEnd.isAfter(dayStart)) {
+            return out;
+        }
+        // DELTA（表码型指标日增量）：需要每小时 max 与 min 两条序列，日内 = max(all) − min(all)。
+        // 表码单调递增时等价于「当日末值 − 当日首值」；缺小时同样返回 null（不输出部分差）。
+        if ("DELTA".equals(agg)) {
+            var maxHourly = hourlySiteSeries(metric, siteId, dayStart, dayEnd, "MAX");
+            var minHourly = hourlySiteSeries(metric, siteId, dayStart, dayEnd, "MIN");
+            for (LocalDate day = dayStart.toLocalDate(); day.isBefore(dayEnd.toLocalDate()); day = day.plusDays(1)) {
+                BigDecimal dayMax = null;
+                BigDecimal dayMin = null;
+                boolean complete = true;
+                for (int h = 0; h < 24; h++) {
+                    BigDecimal hi = maxHourly.get(day.atTime(h, 0));
+                    BigDecimal lo = minHourly.get(day.atTime(h, 0));
+                    if (hi == null || lo == null) {
+                        complete = false;
+                        break;
+                    }
+                    dayMax = dayMax == null ? hi : dayMax.max(hi);
+                    dayMin = dayMin == null ? lo : dayMin.min(lo);
+                }
+                out.put(day, complete && dayMax != null && dayMin != null ? dayMax.subtract(dayMin) : null);
+            }
+            return out;
+        }
+        var hourly = hourlySiteSeries(metric, siteId, dayStart, dayEnd, agg);
+        boolean isMax = "MAX".equals(agg);
+        for (LocalDate day = dayStart.toLocalDate(); day.isBefore(dayEnd.toLocalDate()); day = day.plusDays(1)) {
+            boolean complete = true;
+            BigDecimal total = BigDecimal.ZERO;
+            BigDecimal mean = BigDecimal.ZERO;
+            BigDecimal max = null;
+            int count = 0;
+            for (int h = 0; h < 24; h++) {
+                BigDecimal v = hourly.get(day.atTime(h, 0));
+                // MAX（表码型日量：dailyYield 当日累计值取最大）：任一小时有值即可用，不要求全天齐
+                if (!isMax && v == null) {
+                    complete = false;
+                    break;
+                }
+                if (v == null) {
+                    continue;
+                }
+                if ("SUM".equals(agg)) {
+                    total = total.add(v);
+                } else if (isMax) {
+                    max = max == null ? v : max.max(v);
+                } else {
+                    mean = mean.add(v);
+                    count++;
+                }
+            }
+            if (!complete) {
+                out.put(day, null);
+            } else if ("SUM".equals(agg)) {
+                out.put(day, total);
+            } else if (isMax) {
+                out.put(day, max);
+            } else {
+                out.put(day, count == 0 ? null
+                        : mean.divide(BigDecimal.valueOf(count), 4, RoundingMode.HALF_UP));
+            }
+        }
+        return out;
+    }
+
+    /** 聚合层列选择（hourly_telemetry_agg 既有列：sum_value/avg_value/max_value/min_value） */
+    private static String aggCol(String agg) {
+        return switch (agg == null ? "SUM" : agg) {
+            case "AVG" -> "AVG(avg_value)";
+            case "MAX" -> "MAX(max_value)";
+            case "MIN" -> "MIN(min_value)";
+            default -> "SUM(sum_value)";
+        };
+    }
+
+    /** 原表直查聚合（盲区覆盖） */
+    private static String rawFn(String agg) {
+        return switch (agg == null ? "SUM" : agg) {
+            case "AVG" -> "AVG(value)";
+            case "MAX" -> "MAX(value)";
+            case "MIN" -> "MIN(value)";
+            default -> "SUM(value)";
+        };
+    }
+
+    /** 站点全部未删设备的 SN（不限品类；虚拟点位按 metric 引用，与品类解耦） */
+    private List<String> snsOfSite(Long siteId) {
+        return deviceInstanceMapper.selectList(new LambdaQueryWrapper<DeviceInstance>()
+                        .eq(DeviceInstance::getSiteId, siteId)
+                        .eq(DeviceInstance::getDeleted, 0))
+                .stream().map(DeviceInstance::getSn).toList();
+    }
+
+    private static LocalDateTime toLocalDateTime(Object value) {
+        if (value instanceof java.sql.Timestamp ts) {
+            return ts.toLocalDateTime();
+        }
+        if (value instanceof LocalDateTime dt) {
+            return dt;
+        }
+        return ((java.time.OffsetDateTime) value).toLocalDateTime();
+    }
+
     // ==================== 峰平谷电量构成（/revenue/energy-composition 真实化） ====================
 
     /**
@@ -403,6 +602,10 @@ public class DashboardQueryService {
     public List<Map<String, Object>> siteRevenueRanking(int days) {
         if (days < 1) {
             days = 7;
+        }
+        // 上限 90 天（与 energyRanking 同口径）：窗口过大扫描量不可控
+        if (days > 90) {
+            days = 90;
         }
         // 占位符顺序：日期 -> 可见站点（子查询 WHERE 内）
         String sql = "SELECT s.name AS name, round(x.v, 2) AS value FROM "
@@ -610,6 +813,9 @@ public class DashboardQueryService {
      * <p>状态机：读数新鲜（FRESH_WINDOW 内）且有充电功率 → charging；
      * 读数新鲜无功率 → idle；无读数或读数过旧（设备离线/停报）→ offline，
      * 功率返回 null，不静默当作 0。</p>
+     *
+     * <p>增量字段：todayKwh=最近数据日充电量（chargeKwh 当日累计取当日最大，非严格自然日，
+     * 数据日期随 kwhDate 透出）；lastReportMinAgo=距最后功率读数分钟数（null=无功率读数）。</p>
      */
     public List<Map<String, Object>> chargerList() {
         List<DeviceInstance> chargers = devicesByCategory("charger", null);
@@ -626,12 +832,33 @@ public class DashboardQueryService {
                         + "ORDER BY device_sn, time DESC", sns.toArray())) {
             latestBySn.put((String) row.get("device_sn"), row);
         }
+        // 每桩最近数据日充电量（chargeKwh 当日累计 → 当日最大值；卡片"今日充电量"展示，
+        // 纯增量字段：null 表示该桩无当日数据）
+        LocalDate kwhDay = latestTelemetryDay("chargeKwh");
+        Map<String, Double> todayKwhBySn = new LinkedHashMap<>();
+        // 参数序：IN(sns...) -> time >= start -> time < end（sns.toArray() 不能直接当 varargs，
+        // 否则嵌套 Object[] 会被 PG 驱动拒绝）
+        List<Object> kwhParams = new ArrayList<>(sns);
+        kwhParams.add(kwhDay.atStartOfDay());
+        kwhParams.add(kwhDay.plusDays(1).atStartOfDay());
+        for (Map<String, Object> row : jdbcTemplate.queryForList(
+                "SELECT device_sn, MAX(value) AS v FROM device_telemetry "
+                        + "WHERE device_sn IN (" + placeholders + ") AND metric = 'chargeKwh' "
+                        + "AND time >= ? AND time < ? GROUP BY device_sn",
+                kwhParams.toArray())) {
+            // MAX(value) 理论不为 null（value 列 NOT NULL），此处防御式跳过异常行
+            if (row.get("v") instanceof Number n) {
+                todayKwhBySn.put((String) row.get("device_sn"), n.doubleValue());
+            }
+        }
         List<Map<String, Object>> list = new ArrayList<>();
         for (DeviceInstance d : chargers) {
+            // 复用同一 SN 引用，避免在环边统计上新增重复依赖实例（Opus 终审）
+            final String sn = d.getSn();
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", d.getId());
             item.put("name", d.getName());
-            Map<String, Object> latest = latestBySn.get(d.getSn());
+            Map<String, Object> latest = latestBySn.get(sn);
             if (latest == null || !isFresh(latest.get("time"))) {
                 item.put("status", "offline");
                 item.put("powerKw", null);
@@ -639,6 +866,18 @@ public class DashboardQueryService {
                 double power = ((Number) latest.get("value")).doubleValue();
                 item.put("status", power > 0 ? "charging" : "idle");
                 item.put("powerKw", round2(power));
+            }
+            // 充电量为「最近数据日」口径（chargeKwh 当日累计 → 当日最大值），非严格自然日：
+            // kwhDate 增量字段把数据日期透出给前端展示（todayKwh 命名沿用全站"今日=最新数据日"惯例）
+            item.put("todayKwh", todayKwhBySn.get(sn) == null ? null : round2(todayKwhBySn.get(sn)));
+            item.put("kwhDate", kwhDay.toString());
+            // 最后上报距今分钟数（null=无功率读数）：取自该桩 chargingPower 最新读数（与状态机同源），
+            // 前端渲染"x 分钟前上报"新鲜度；时间差算法与 isFresh 同口径（DB 时间与 JVM 同区）
+            if (latest != null && latest.get("time") instanceof java.sql.Timestamp ts) {
+                item.put("lastReportMinAgo", Math.max(0, java.time.Duration.between(
+                        ts.toLocalDateTime(), LocalDateTime.now()).toMinutes()));
+            } else {
+                item.put("lastReportMinAgo", null);
             }
             list.add(item);
         }

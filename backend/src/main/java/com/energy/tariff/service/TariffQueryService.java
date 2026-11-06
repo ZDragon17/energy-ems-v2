@@ -62,7 +62,10 @@ public class TariffQueryService implements ITariffComputeService {
         }
         List<TariffPeriod> periods = periodMapper.selectList(
                         new LambdaQueryWrapper<TariffTouPeriod>()
-                                .eq(TariffTouPeriod::getSchemeId, scheme.getId()))
+                                .eq(TariffTouPeriod::getSchemeId, scheme.getId())
+                                // 与快照链同序（orderByAsc startTime）：重叠/同起点时段在
+                                // 快照前后归属一致，避免活表/快照两条链各选不同行
+                                .orderByAsc(TariffTouPeriod::getStartTime))
                 .stream()
                 .map(p -> new TariffPeriod(p.getPeriodType(), p.getStartTime(), p.getEndTime(), p.getPrice()))
                 .toList();

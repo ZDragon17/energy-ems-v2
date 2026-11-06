@@ -120,7 +120,8 @@ public class BillingController {
     public Result<List<java.util.Map<String, Object>>> composition(
             @RequestParam(required = false) Long siteId) {
         com.energy.common.context.TenantContext.assertSiteVisible(siteId);
-        List<BillMonthly> months = billMonthlyService.list(siteId, null);
+        // 只取最新账期行（此前拉全史后内存过滤，月账单随年累积线性无界）
+        List<BillMonthly> months = billMonthlyService.latestMonthRows(siteId);
         java.math.BigDecimal energy = java.math.BigDecimal.ZERO;
         java.math.BigDecimal demand = java.math.BigDecimal.ZERO;
         java.time.YearMonth feeMonth = java.time.YearMonth.now();

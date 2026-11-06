@@ -115,4 +115,38 @@ public class AlertDedupService {
         }
         return actives.size();
     }
+
+    /**
+     * 值回落自动恢复（责任链未命中路径）：把该设备在本批规则下的 active 记录批量恢复。
+     *
+     * <p>替代旧单体 AlertEvaluator 的逐规则 recoverActive（其已无生产调用方）：
+     * 单条 IN 查询覆盖该 metric 命中范围内的全部规则，避免逐规则逐帧查库。</p>
+     *
+     * @param ruleIds  本次遥测 metric 命中范围内的启用规则ID（非空）
+     * @param deviceId 设备ID（可空）
+     * @return 被恢复的记录数
+     */
+    public int recoverForRules(List<Long> ruleIds, Long deviceId) {
+        if (ruleIds == null || ruleIds.isEmpty()) {
+            return 0;
+        }
+        LambdaQueryWrapper<AlertRecord> q = new LambdaQueryWrapper<AlertRecord>()
+                .in(AlertRecord::getRuleId, ruleIds)
+                .eq(AlertRecord::getStatus, "active");
+        if (deviceId != null) {
+            q.eq(AlertRecord::getDeviceId, deviceId);
+        }
+        List<AlertRecord> actives = alertRecordMapper.selectList(q);
+        if (actives.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (AlertRecord r : actives) {
+            r.setStatus("recovered");
+            r.setRecoverTime(now);
+            alertRecordMapper.updateById(r);
+            log.info("alert recovered on value-normal: id={} ruleId={}", r.getId(), r.getRuleId());
+        }
+        return actives.size();
+    }
 }

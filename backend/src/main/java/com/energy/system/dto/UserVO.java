@@ -37,8 +37,14 @@ public class UserVO implements Serializable {
     /** 租户ID */
     private Long tenantId;
 
+    /** 租户名称（平台全视角列表展示用） */
+    private String tenantName;
+
     /** 角色ID列表 */
     private List<Long> roleIds;
+
+    /** 用户级菜单覆盖（逗号串转列表）；NULL/空 = 继承角色菜单 */
+    private List<Long> menuIds;
 
     /** 创建时间 */
     private LocalDateTime createTime;

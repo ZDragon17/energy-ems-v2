@@ -30,6 +30,10 @@ public class VppSigningService {
         if (req.getSiteId() == null || req.getAdjustableKw() == null) {
             throw new BusinessException("siteId / adjustableKw 不能为空");
         }
+        // 可调容量直接驱动结算金额：必须 > 0，否则会结算出负数补偿
+        if (req.getAdjustableKw().signum() <= 0) {
+            throw new BusinessException("adjustableKw 必须 > 0");
+        }
         // 可调容量直接驱动结算金额，站点必须在对端可见范围内
         TenantContext.assertSiteVisible(req.getSiteId());
         VppSigning s = new VppSigning();
@@ -60,6 +64,10 @@ public class VppSigningService {
             TenantContext.assertSiteVisible(req.getSiteId());
         }
         s.setSiteId(req.getSiteId());
+        // 可调容量直接驱动结算金额：显式传入时必须 > 0（与创建同款兜底）
+        if (req.getAdjustableKw() != null && req.getAdjustableKw().signum() <= 0) {
+            throw new BusinessException("adjustableKw 必须 > 0");
+        }
         s.setAdjustableKw(req.getAdjustableKw());
         // 单价为可选字段：仅显式传入才覆盖，防止前端接入前一次无单价 update 抹掉已有签约价
         if (req.getCapacityPricePerKw() != null) {

@@ -15,6 +15,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -238,16 +240,126 @@ public class BillingJobService {
      * <p>月账期锁按日粒度兜底：月汇总前该月各日账期若已锁定，
      * 汇总数据本身不再变化，故月任务不再重复校验日锁。</p>
      *
+     * <p>幂等口径（P1 修复）：billVersion=1 的裸幂等会让「提前生成的月账单」永久
+     * 挡住后续调度——11-15 手动生成 11 月账单（只含 1-14 日），12-01 定时跑同
+     * site+month+version=1 幂等命中直接复用，15-30 日金额静默缺失；日账单费率重算
+     * 升版后月账单也复用旧金额。现按「日账单指纹」判定：指纹（活跃日账单集合的
+     * 日期+轮次+金额）未变 → 幂等复用；变了/历史记录无指纹 → 自动 version+1 重汇总，
+     * 结果摘要记 fp= 供下轮比对。</p>
+     *
      * @param siteId 站点
      * @param month  账单月（yyyy-MM）
-     * @param billVersion 补算轮次
+     * @param billVersion 补算轮次（传 1 = 自动判定；显式传 &gt;1 = 强制重算）
      * @return 任务记录
      */
     public BillingJobRecord runMonthlyBill(Long siteId, String month, int billVersion) {
-        return executeIdempotent("monthly_bill", siteId, month, billVersion, () -> {
-            var bill = billMonthlyService.generate(siteId, month);
-            return "total=" + bill.getTotalFee();
-        });
+        // 有界重试（P1 竞态修复）：月汇总与日账单重算/补日交错时，generate 读到的日账单
+        // 状态与执行后的真实状态可能不一致——旧实现只记执行后 fp，会把「旧金额 + 新指纹」
+        // 幂等锁死永不自愈。现比对 pre/post 指纹：不一致即日账单在汇总期间变化，自动
+        // version+1 重跑（≤3 次；重跑期间日账单稳定后必然收敛）。
+        BillingJobRecord last = null;
+        int maxAttempts = billVersion > 1 ? 1 : 3;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            int effective;
+            if (billVersion > 1) {
+                effective = billVersion;
+            } else if (attempt == 1) {
+                effective = resolveMonthlyVersion(siteId, month, 1);
+            } else {
+                // 重试轮强制「最新成功版本 + 1」：resolveMonthlyVersion 会把 fp 一致的错误账单
+                // 判为可复用（幂等命中），重试必须绕过幂等真正重算
+                effective = latestVersion("monthly_bill", siteId, month) + 1;
+            }
+            String preFp = monthlyDailyFingerprint(siteId, month);
+            last = executeIdempotent("monthly_bill", siteId, month, effective, () -> {
+                var bill = billMonthlyService.generate(siteId, month);
+                // 指纹取执行后状态（月账单实际依据的日账单集合）：generate 内部的缺日补跑
+                // 会改变日账单集合，取执行前状态会让首次与二次指纹必然不同、永不幂等
+                return "fp=" + monthlyDailyFingerprint(siteId, month) + ";total=" + bill.getTotalFee();
+            });
+            String nowFp = monthlyDailyFingerprint(siteId, month);
+            String storedFp = extractFp(last.getResultSnippet());
+            if (nowFp.equals(preFp) && nowFp.equals(storedFp)) {
+                // 执行前后日账单稳定且与摘要一致 → 月账单与日账单明细对齐
+                return last;
+            }
+            if (attempt < maxAttempts) {
+                log.warn("monthly bill raced with daily changes, auto version+1 retry: "
+                                + "site={} month={} attempt={} preFp={} postFp={} storedFp={}",
+                        siteId, month, attempt, preFp, nowFp, storedFp);
+            }
+        }
+        // 重试耗尽（日账单高频变化）：落库的 fp 与摘要不一致，下次触发 resolveMonthlyVersion
+        // 会判不匹配自动升版自愈；此处不再抛错以免调度失败告警噪音
+        log.warn("monthly bill fingerprint unsettled after {} attempts, next trigger will self-heal: site={} month={}",
+                maxAttempts, siteId, month);
+        return last;
+    }
+
+    /** 从结果摘要提取 fp= 段（历史记录无指纹返回 null，判不匹配走升级重算） */
+    private static String extractFp(String resultSnippet) {
+        if (resultSnippet == null || !resultSnippet.startsWith("fp=")) {
+            return null;
+        }
+        int end = resultSnippet.indexOf(';');
+        return end < 0 ? resultSnippet.substring(3) : resultSnippet.substring(3, end);
+    }
+
+    /**
+     * 解析本次月账单应使用的轮次：最新成功记录的指纹与当前日账单状态一致则复用其轮次
+     * （幂等），不一致（含历史记录无指纹）则递增。
+     *
+     * @param siteId      站点
+     * @param month       账单月
+     * @param defaultVersion 基准轮次（通常 1）
+     * @return 实际执行轮次
+     */
+    private int resolveMonthlyVersion(Long siteId, String month, int defaultVersion) {
+        BillingJobRecord top = jobMapper.selectOne(
+                new LambdaQueryWrapper<BillingJobRecord>()
+                        .eq(BillingJobRecord::getJobType, "monthly_bill")
+                        .eq(BillingJobRecord::getSiteId, siteId)
+                        .eq(BillingJobRecord::getPeriod, month)
+                        .eq(BillingJobRecord::getStatus, "success")
+                        .orderByDesc(BillingJobRecord::getBillVersion)
+                        .last("LIMIT 1"));
+        if (top == null) {
+            return defaultVersion;
+        }
+        String currentFp = monthlyDailyFingerprint(siteId, month);
+        String storedFp = extractFp(top.getResultSnippet());
+        // 指纹一致 → 复用（后续 executeIdempotent 幂等命中）；不一致/无指纹（历史记录）→ 轮次+1 重汇总
+        return currentFp.equals(storedFp) ? top.getBillVersion() : top.getBillVersion() + 1;
+    }
+
+    /**
+     * 月内活跃日账单的汇总指纹（日期+轮次+金额，排序后哈希）。
+     *
+     * @param siteId 站点
+     * @param month  账单月 yyyy-MM
+     * @return 16 位十六进制指纹
+     */
+    private String monthlyDailyFingerprint(Long siteId, String month) {
+        YearMonth ym = YearMonth.parse(month);
+        List<com.energy.billing.entity.BillDaily> bills = billDailyService.listActiveBetween(
+                siteId, ym.atDay(1), ym.atEndOfMonth());
+        StringBuilder sb = new StringBuilder();
+        bills.stream()
+                .sorted(java.util.Comparator.comparing(com.energy.billing.entity.BillDaily::getBillDate))
+                .forEach(d -> sb.append(d.getBillDate()).append(':')
+                        .append(d.getBillVersion()).append(':')
+                        .append(d.getTotalFee()).append('|'));
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                hex.append(String.format("%02x", hash[i]));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return String.valueOf(sb.hashCode());
+        }
     }
 
     /**

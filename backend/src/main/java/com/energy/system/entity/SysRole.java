@@ -28,6 +28,9 @@ public class SysRole implements Serializable {
     /** 租户ID */
     private Long tenantId;
 
+    /** PLATFORM=平台全局角色（仅平台侧）；TENANT=租户私有角色（客户管理员自助） */
+    private String scope;
+
     /** 角色编码，如 SUPER_ADMIN */
     private String code;
 

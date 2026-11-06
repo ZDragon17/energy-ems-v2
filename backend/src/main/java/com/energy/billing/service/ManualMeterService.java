@@ -31,6 +31,7 @@ public class ManualMeterService {
         if (req.getSiteId() == null || req.getRecordDate() == null || req.getKwh() == null) {
             throw new BusinessException("siteId / recordDate / kwh 不能为空");
         }
+        TenantContext.assertSiteVisible(req.getSiteId());
         ManualMeter m = new ManualMeter();
         m.setTenantId(currentTenantId());
         m.setSiteId(req.getSiteId());

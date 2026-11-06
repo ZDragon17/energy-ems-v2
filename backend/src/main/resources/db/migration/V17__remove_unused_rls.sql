@@ -17,8 +17,31 @@
 -- 供查询裁剪与审计使用。回归测试同步由 RlsIsolationIT 收敛为
 -- TelemetrySiteFillIT（保留触发器反填断言）。
 -- 回滚：重放 V8 的 ENABLE / FORCE / CREATE POLICY 三段即可。
+--
+-- 兼容说明：TimescaleDB 2.19 对已启用压缩的超表不支持任何 RLS 相关操作
+-- （operation not supported on hypertables that have compression enabled，
+--   云主机冷部署实证）；压缩超表场景下 V8 本就跳过 RLS（策略从未创建），
+--   此处同样跳过清理；非压缩路径保持原清理行为不变。
 -- =====================================================================
 
-DROP POLICY IF EXISTS site_isolation ON device_telemetry;
-ALTER TABLE device_telemetry NO FORCE ROW LEVEL SECURITY;
-ALTER TABLE device_telemetry DISABLE ROW LEVEL SECURITY;
+DO $rls_cleanup$
+DECLARE
+    has_ts BOOLEAN;
+    comp   BOOLEAN;
+BEGIN
+    SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'timescaledb') INTO has_ts;
+    IF has_ts THEN
+        SELECT compression_enabled INTO comp
+        FROM timescaledb_information.hypertables
+        WHERE hypertable_name = 'device_telemetry';
+        IF comp THEN
+            RAISE NOTICE 'device_telemetry 为压缩超表，RLS 从未启用，跳过清理';
+            RETURN;
+        END IF;
+    END IF;
+
+    DROP POLICY IF EXISTS site_isolation ON device_telemetry;
+    ALTER TABLE device_telemetry NO FORCE ROW LEVEL SECURITY;
+    ALTER TABLE device_telemetry DISABLE ROW LEVEL SECURITY;
+END
+$rls_cleanup$;

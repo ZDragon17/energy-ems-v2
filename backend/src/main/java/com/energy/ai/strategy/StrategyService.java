@@ -171,18 +171,45 @@ public class StrategyService {
     /**
      * 离线评估：窗口内两策略口径套利对比（结果落库，供决策）。
      *
+     * <p>兼容旧口径：窗口按半开区间 [windowStart, windowEnd) 计天数（end − start）；
+     * strategy_evaluation 无基线列，baselineId 不落库。新代码请用显式 sampleDays + detailJson 的重载
+     * （调度任务按闭区间 N 天并把基线标识写进 detailJson）。</p>
+     *
      * @param strategyId  被评估策略
-     * @param baselineId  基线策略（现行 active）
-     * @param windowStart 窗口起
-     * @param windowEnd   窗口止
+     * @param baselineId  基线策略（现行 active；仅调用方语义，不落库）
+     * @param windowStart 窗口起（含）
+     * @param windowEnd   窗口止（不含）
      * @param baselineArbitrage 基线窗口套利（由调用方按遥测实算传入）
      * @param strategyArbitrage 评估策略窗口套利（回放实算）
      * @return 评估记录
+     * @deprecated 用 {@link #evaluate(Long, LocalDate, LocalDate, int, BigDecimal, BigDecimal, String)}
      */
+    @Deprecated
     @Transactional
     public StrategyEvaluation evaluate(Long strategyId, Long baselineId,
                                        LocalDate windowStart, LocalDate windowEnd,
                                        BigDecimal baselineArbitrage, BigDecimal strategyArbitrage) {
+        return evaluate(strategyId, windowStart, windowEnd,
+                (int) (windowEnd.toEpochDay() - windowStart.toEpochDay()),
+                baselineArbitrage, strategyArbitrage, null);
+    }
+
+    /**
+     * 离线评估落库（明细随行，单条 INSERT 原子写入）。
+     *
+     * @param strategyId        被评估策略
+     * @param windowStart       窗口起
+     * @param windowEnd         窗口止
+     * @param sampleDays        窗口天数（由调用方按窗口口径给出，如闭区间 [start, end] 为 end − start + 1）
+     * @param baselineArbitrage 基线窗口套利（须 &gt; 0，改善比例以它为分母）
+     * @param strategyArbitrage 评估策略窗口套利（可为负）
+     * @param detailJson        估算输入与口径假设（可为 null）
+     * @return 评估记录
+     */
+    @Transactional
+    public StrategyEvaluation evaluate(Long strategyId, LocalDate windowStart, LocalDate windowEnd,
+                                       int sampleDays, BigDecimal baselineArbitrage,
+                                       BigDecimal strategyArbitrage, String detailJson) {
         if (baselineArbitrage == null || strategyArbitrage == null
                 || baselineArbitrage.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("评估输入非法（基线套利须 > 0）");
@@ -196,9 +223,45 @@ public class StrategyService {
         e.setImprovementPct(strategyArbitrage.subtract(baselineArbitrage)
                 .divide(baselineArbitrage, 4, RoundingMode.HALF_UP)
                 .multiply(BigDecimal.valueOf(100)));
-        e.setSampleDays((int) (windowEnd.toEpochDay() - windowStart.toEpochDay()));
+        e.setSampleDays(sampleDays);
+        e.setDetailJson(detailJson);
         evaluationMapper.insert(e);
         return e;
+    }
+
+    /**
+     * 策略最近一次评估（调度去重用：输入未变化不重复落库）。
+     *
+     * @param strategyId 策略ID
+     * @return 最近一条评估；无则 null
+     */
+    public StrategyEvaluation latestEvaluation(Long strategyId) {
+        return evaluationMapper.selectOne(new LambdaQueryWrapper<StrategyEvaluation>()
+                .eq(StrategyEvaluation::getStrategyId, strategyId)
+                .orderByDesc(StrategyEvaluation::getCreateTime)
+                .orderByDesc(StrategyEvaluation::getId)
+                .last("LIMIT 1"));
+    }
+
+    /**
+     * 站点策略评估历史（最近 N 条，按创建时间倒序）。
+     *
+     * @param siteId 站点
+     * @param limit  返回条数上限
+     * @return 评估记录列表
+     */
+    public List<StrategyEvaluation> evaluateHistory(Long siteId, int limit) {
+        TenantContext.assertSiteVisible(siteId);
+        List<Long> strategyIds = strategyMapper.selectList(new LambdaQueryWrapper<DispatchStrategy>()
+                        .eq(DispatchStrategy::getSiteId, siteId))
+                .stream().map(DispatchStrategy::getId).toList();
+        if (strategyIds.isEmpty()) {
+            return List.of();
+        }
+        return evaluationMapper.selectList(new LambdaQueryWrapper<StrategyEvaluation>()
+                .in(StrategyEvaluation::getStrategyId, strategyIds)
+                .orderByDesc(StrategyEvaluation::getCreateTime)
+                .last("LIMIT " + Math.max(1, Math.min(limit, 100))));
     }
 
     /**

@@ -3,7 +3,7 @@ package com.energy.integration;
 import com.energy.common.exception.BusinessException;
 import com.energy.device.decoder.TelemetryFrame;
 import com.energy.iot.mqtt.TelemetryInboundHandler;
-import com.energy.iot.protocol.CommandFrame;
+import com.energy.device.dto.CommandFrame;
 import com.energy.iot.protocol.DeviceContext;
 import com.energy.iot.protocol.ModbusRtuCodec;
 import com.energy.iot.protocol.MqttJsonCodec;

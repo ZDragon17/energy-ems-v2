@@ -2,6 +2,8 @@ package com.energy.device.thingmodel;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.exception.BusinessException;
+import com.energy.device.entity.ProductTemplate;
+import com.energy.device.mapper.ProductTemplateMapper;
 import com.energy.device.thingmodel.mapper.ThingModelVersionMapper;
 import com.energy.device.thingmodel.mapper.ThingRegisterMapMapper;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -40,6 +42,7 @@ public class ThingModelService {
 
     private final ThingModelVersionMapper versionMapper;
     private final ThingRegisterMapMapper registerMapMapper;
+    private final ProductTemplateMapper productTemplateMapper;
     private final ObjectMapper objectMapper;
 
     /**
@@ -60,6 +63,11 @@ public class ThingModelService {
         } catch (Exception e) {
             // 不回透 parser 原始 message（可能含内部路径），仅提示修正 JSON
             throw new BusinessException("物模型不是合法 JSON，请检查语法后重试");
+        }
+        // 校验按 "{}" 放行，落库也必须规范化：model_json 列 NOT NULL，原样存 null 会撞
+        // NOT NULL 约束返回 500（V10 schema）
+        if (modelJson == null || modelJson.isBlank()) {
+            modelJson = "{}";
         }
         List<String> errors = new ArrayList<>();
         boolean anySection = false;
@@ -110,13 +118,23 @@ public class ThingModelService {
         }
 
         ThingModelVersion version = new ThingModelVersion();
-        version.setTenantId(1L);
+        // 多租户收口：tenantId 从上下文取（原硬编码 1L 会把多租户物模型写进同一租户）
+        version.setTenantId(currentTenantId());
         version.setProductId(productId);
         version.setVersionNo(prev == null ? 1 : prev.getVersionNo() + 1);
         version.setModelJson(modelJson);
         version.setCompatNote(compatNote);
         version.setCreateTime(LocalDateTime.now());
         versionMapper.insert(version);
+        // 单一事实源收口：发布内容同步回写产品模板草稿（与版本快照同事务）。
+        // 前端草稿读 product_template.thing_model_json，不回写会导致发布后草稿回退到旧模型。
+        ProductTemplate product = productTemplateMapper.selectById(productId);
+        if (product == null) {
+            throw new BusinessException("产品模板不存在: " + productId);
+        }
+        product.setThingModelJson(modelJson);
+        product.setUpdateTime(LocalDateTime.now());
+        productTemplateMapper.updateById(product);
         log.info("thing model published: product={}, version={}, compat={}",
                 productId, version.getVersionNo(), compatNote == null ? "兼容" : compatNote);
         return version;
@@ -174,7 +192,7 @@ public class ThingModelService {
                 .eq(ThingRegisterMap::getProductId, productId));
         for (ThingRegisterMap m : mappings) {
             m.setId(null);
-            m.setTenantId(1L);
+            m.setTenantId(currentTenantId());
             m.setProductId(productId);
             m.setCreateTime(LocalDateTime.now());
             registerMapMapper.insert(m);
@@ -225,5 +243,11 @@ public class ThingModelService {
                 errors.add(f + " 缺失");
             }
         }
+    }
+
+    /** 当前租户ID；上下文缺失时回退 1（兼容无登录态的内部调用） */
+    private static Long currentTenantId() {
+        Long t = com.energy.common.context.TenantContext.getTenantId();
+        return t == null ? 1L : t;
     }
 }

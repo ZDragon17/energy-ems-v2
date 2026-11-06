@@ -2,6 +2,7 @@ package com.energy.device.service;
 
 import com.energy.alert.engine.ChainAlertEvaluator;
 import com.energy.alert.engine.TelemetryEvent;
+import com.energy.common.observability.BusinessMetrics;
 import com.energy.device.dto.TelemetryReportRequest;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
@@ -12,7 +13,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -48,10 +50,16 @@ public class TelemetryBuffer {
     private final JdbcTemplate jdbcTemplate;
     private final ChainAlertEvaluator chainAlertEvaluator;
     private final TransactionTemplate transactionTemplate;
+    private final BusinessMetrics metrics;
+    private final com.energy.common.realtime.RealtimePushService realtimePushService;
 
     /** 队列容量 */
     @Value("${energy.telemetry.buffer-capacity:20000}")
     private int bufferCapacity;
+
+    /** 冲刷周期（毫秒）：自管单线程调度器的 fixedDelay */
+    @Value("${energy.telemetry.flush-interval-ms:500}")
+    private long flushIntervalMs;
 
     /** 每批最大条数 */
     @Value("${energy.telemetry.flush-batch:500}")
@@ -74,19 +82,33 @@ public class TelemetryBuffer {
     /** SN → 上次心跳落库时间（毫秒），节流用 */
     private final Map<String, Long> lastHeartbeatWrite = new ConcurrentHashMap<>();
 
-    /** 丢弃计数（观测用） */
-    private volatile long droppedCount = 0;
+    /** 丢弃计数（观测用；多入站线程并发，volatile++ 非原子会低估并漏发抽样日志） */
+    private final java.util.concurrent.atomic.AtomicLong droppedCount = new java.util.concurrent.atomic.AtomicLong(0);
+
+    /** 遥测冲刷专用调度器（单线程，与 spring.task.scheduling 共享池隔离） */
+    private ScheduledExecutorService flushScheduler;
 
     /** 缓存的设备信息（不可变快照） */
-    private record CachedDevice(Long id, Long siteId, String sn, long cachedAt) {
+    private record CachedDevice(Long id, Long siteId, Long tenantId, String sn, long cachedAt) {
     }
 
     /**
-     * 初始化有界队列（字段注入后才能读 bufferCapacity）。
+     * 初始化有界队列（字段注入后才能读 bufferCapacity）并启动冲刷调度器。
+     *
+     * <p>冲刷不走 Spring 共享调度线程池：该池（spring.task.scheduling.pool.size）
+     * 同时跑账单/评估等分钟级任务，长任务窗口内 fixedDelay 冲刷被整体推迟，
+     * 队列在此期间溢出丢的是计费原始数据。此处单线程自管，仅受本任务自身耗时影响。</p>
      */
     @PostConstruct
-    void initQueue() {
+    void initQueueAndScheduler() {
         queue = new ArrayBlockingQueue<>(bufferCapacity);
+        flushScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "telemetry-flush");
+            t.setDaemon(true);
+            return t;
+        });
+        flushScheduler.scheduleWithFixedDelay(this::flushQuietly, flushIntervalMs, flushIntervalMs,
+                TimeUnit.MILLISECONDS);
     }
 
     /**
@@ -102,30 +124,34 @@ public class TelemetryBuffer {
         }
         if (!queue.offer(req)) {
             queue.poll();
-            droppedCount++;
-            if (droppedCount % 100 == 1) {
-                log.warn("telemetry buffer full, dropped frames total={}", droppedCount);
+            metrics.telemetryDropped();
+            if (droppedCount.incrementAndGet() % 100 == 1) {
+                log.warn("telemetry buffer full, dropped frames total={}", droppedCount.get());
             }
             // 腾位后的第二次 offer 仍可能被并发入站线程抢走刚腾出的空位，失败即丢并计数
             if (!queue.offer(req)) {
-                droppedCount++;
+                metrics.telemetryDropped();
+                droppedCount.incrementAndGet();
             }
         }
         return true;
     }
 
     /**
-     * 定时冲刷：每 500ms 把队列内容批量落库。
+     * 冲刷一轮：把队列内容批量落库（由 {@link #flushScheduler} 按 fixedDelay 触发）。
      */
-    @Scheduled(fixedDelay = 500)
     public void flush() {
         List<TelemetryReportRequest> batch = new ArrayList<>(flushBatch);
         queue.drainTo(batch, flushBatch);
+        metrics.setBufferUsage(queue.size());
         if (batch.isEmpty()) {
             return;
         }
+        long started = System.nanoTime();
         try {
             persistBatch(batch);
+            metrics.telemetryFlushed(batch.size(), System.nanoTime() - started);
+            notifyRealtimeTick(batch.size());
         } catch (Exception e) {
             // 批写失败整批回灌队列尾（下一轮重试）；队列满则按 QoS0 丢弃并计数
             log.error("telemetry batch persist failed, requeue {} frames", batch.size(), e);
@@ -134,12 +160,25 @@ public class TelemetryBuffer {
                 if (queue.offer(req)) {
                     back++;
                 } else {
-                    droppedCount++;
+                    metrics.telemetryDropped();
+                    droppedCount.incrementAndGet();
                 }
             }
             if (back < batch.size()) {
                 log.warn("requeue full, dropped {} frames on retry", batch.size() - back);
             }
+        }
+    }
+
+    /**
+     * 调度器入口：单次冲刷异常不能抛出——{@code scheduleWithFixedDelay} 的任务一旦抛出
+     * 未捕获异常即停止重排，冲刷线程静默死亡，队列随后溢出丢帧。
+     */
+    private void flushQuietly() {
+        try {
+            flush();
+        } catch (Exception e) {
+            log.error("telemetry flush round aborted, will retry next round", e);
         }
     }
 
@@ -174,8 +213,9 @@ public class TelemetryBuffer {
                 }
             }
             if (!heartbeats.isEmpty()) {
+                // deleted = 0：已逻辑删除/报废设备的心跳不再复活为 online（生命周期终态不被覆盖）
                 jdbcTemplate.batchUpdate(
-                        "UPDATE device_instance SET last_heartbeat = ?, status = 'online' WHERE sn = ?",
+                        "UPDATE device_instance SET last_heartbeat = ?, status = 'online' WHERE sn = ? AND deleted = 0",
                         new ArrayList<>(heartbeats.entrySet()), heartbeats.size(), (ps, e) -> {
                             ps.setTimestamp(1, Timestamp.valueOf(e.getValue()));
                             ps.setString(2, e.getKey());
@@ -183,7 +223,9 @@ public class TelemetryBuffer {
             }
         });
 
-        // 告警评估：失败不影响落库（链内部已捕获，此处兜底防单帧异常中断整批后续处理）
+        // 告警评估：失败不影响落库（链内部已捕获，此处兜底防单帧异常中断整批后续处理）。
+        // 按批计时而非逐帧 Observation：评估是逐帧热路径，逐帧 span/长任务计时器在万站规模下开销与导出量过大
+        long evalStarted = System.nanoTime();
         for (TelemetryReportRequest req : batch) {
             try {
                 CachedDevice dev = deviceCache.get(req.getSn());
@@ -191,12 +233,27 @@ public class TelemetryBuffer {
                     continue;
                 }
                 chainAlertEvaluator.evaluate(new TelemetryEvent(
-                        dev.siteId(), dev.id(), req.getMetric(), req.getValue()));
+                        dev.siteId(), dev.id(), req.getMetric(), req.getValue(), dev.tenantId()));
             } catch (Exception e) {
                 log.error("alert evaluate failed in flush, sn={}, metric={}", req.getSn(), req.getMetric(), e);
             }
         }
+        metrics.alertEvaluatedBatch(System.nanoTime() - evalStarted);
     }
+
+    /** 遥测冲刷后发 SSE 刷新信号（telemetry.tick）：只含帧数不含数据，节流到 ≥1s 一次 */
+    private void notifyRealtimeTick(int frames) {
+        long now = System.currentTimeMillis();
+        if (now - lastTickAt < TICK_THROTTLE_MS) {
+            return;
+        }
+        lastTickAt = now;
+        realtimePushService.telemetryTick(frames);
+    }
+
+    private static final long TICK_THROTTLE_MS = 1000L;
+
+    private volatile long lastTickAt = 0L;
 
     /**
      * 解析设备侧时间戳：兼容 ISO（yyyy-MM-ddTHH:mm:ss）与空格分隔两种格式；
@@ -211,9 +268,15 @@ public class TelemetryBuffer {
             return fallback;
         }
         try {
-            return ts.contains("T")
+            LocalDateTime t = ts.contains("T")
                     ? LocalDateTime.parse(ts)
                     : LocalDateTime.parse(ts, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            // 设备时钟漂移防护：可解析但离谱的 ts（9999 年/1990 年）会污染超表桶与账期窗口，
+            // 钳制到 [2000-01-01, 冲刷时刻+1天] 区间外回退 fallback
+            if (t.isBefore(LocalDateTime.of(2000, 1, 1, 0, 0)) || t.isAfter(fallback.plusDays(1))) {
+                return fallback;
+            }
+            return t;
         } catch (Exception e) {
             return fallback;
         }
@@ -234,10 +297,10 @@ public class TelemetryBuffer {
         DeviceInstance device = deviceInstanceMapper.selectOne(
                 new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, sn));
         if (device == null) {
-            deviceCache.put(sn, new CachedDevice(null, null, sn, now));
+            deviceCache.put(sn, new CachedDevice(null, null, null, sn, now));
             return null;
         }
-        deviceCache.put(sn, new CachedDevice(device.getId(), device.getSiteId(), sn, now));
+        deviceCache.put(sn, new CachedDevice(device.getId(), device.getSiteId(), device.getTenantId(), sn, now));
         if (deviceCache.size() > DEVICE_CACHE_MAX) {
             purgeExpiredCache(now);
         }
@@ -264,6 +327,7 @@ public class TelemetryBuffer {
         DeviceInstance d = new DeviceInstance();
         d.setId(c.id());
         d.setSiteId(c.siteId());
+        d.setTenantId(c.tenantId());
         d.setSn(c.sn());
         return d;
     }
@@ -273,9 +337,16 @@ public class TelemetryBuffer {
      */
     @PreDestroy
     void flushOnShutdown() throws InterruptedException {
-        // 等一轮定时冲刷；队列非空则再等最多 2 秒
-        for (int i = 0; i < 4 && !queue.isEmpty(); i++) {
-            TimeUnit.MILLISECONDS.sleep(500);
+        if (flushScheduler != null) {
+            flushScheduler.shutdown();
+            if (!flushScheduler.awaitTermination(2, TimeUnit.SECONDS)) {
+                flushScheduler.shutdownNow();
+            }
+        }
+        // 调度器已停，同步把残余帧刷完（最长 2 秒，写库失败即放弃并计数，不阻塞停机）
+        long deadline = System.currentTimeMillis() + 2000L;
+        while (!queue.isEmpty() && System.currentTimeMillis() < deadline) {
+            flushQuietly();
         }
     }
 }
