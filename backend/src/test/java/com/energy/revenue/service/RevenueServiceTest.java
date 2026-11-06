@@ -92,13 +92,20 @@ class RevenueServiceTest {
     }
 
     @Test
-    @DisplayName("monthServiceFee：当月 service_fee 求和（2 位小数）")
-    void should_sumServiceFee_when_monthServiceFee() {
-        when(revenueDailyMapper.selectList(any())).thenReturn(
-                List.of(daily(1, "100.00", "10.005"), daily(2, "60.00", "8.00")));
+    @DisplayName("monthRevenueSummary：当月套利/需量节省/服务费三项求和（2 位小数）")
+    void should_sumThreeRevenueItems_when_monthRevenueSummary() {
+        RevenueDaily a = daily(1, "100.00", "10.005");
+        a.setArbitrageFee(new BigDecimal("12.345"));
+        a.setDemandSaveFee(new BigDecimal("1.00"));
+        RevenueDaily b = daily(2, "60.00", "8.00");
+        b.setArbitrageFee(new BigDecimal("0.005"));
+        b.setDemandSaveFee(new BigDecimal("2.50"));
+        when(revenueDailyMapper.selectList(any())).thenReturn(List.of(a, b));
 
-        BigDecimal fee = revenueService.monthServiceFee(1L, YearMonth.now());
+        RevenueService.MonthRevenueSummary summary = revenueService.monthRevenueSummary(1L, YearMonth.now());
 
-        assertEquals(0, new BigDecimal("18.01").compareTo(fee));
+        assertEquals(0, new BigDecimal("12.35").compareTo(summary.arbitrageFee()));
+        assertEquals(0, new BigDecimal("3.50").compareTo(summary.demandSaveFee()));
+        assertEquals(0, new BigDecimal("18.01").compareTo(summary.serviceFee()));
     }
 }

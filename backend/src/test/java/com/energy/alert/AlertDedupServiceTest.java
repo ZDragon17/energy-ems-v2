@@ -26,7 +26,8 @@ import static org.mockito.Mockito.when;
  * {@link AlertDedupService} 单元测试。
  *
  * <p>纯 Mockito，不连数据库；mock {@link AlertRecordMapper}。
- * 覆盖：同规则 active 存在且在静默窗口内 suppress=true；超过窗口 suppress=false；无 active suppress=false。</p>
+ * 覆盖：同规则 active 存在且在静默窗口内 suppress=true；超过窗口 suppress=false；无 active suppress=false；
+ * ack 记录同样属于未恢复：窗口内抑制、窗口外进入合并路径。</p>
  */
 @ExtendWith(MockitoExtension.class)
 class AlertDedupServiceTest {
@@ -77,6 +78,36 @@ class AlertDedupServiceTest {
     @DisplayName("无 active 记录 → suppress=false（应放行新建）")
     void should_suppressFalse_when_noActiveRecord() {
         when(alertRecordMapper.selectList(any())).thenReturn(Collections.emptyList());
+
+        boolean suppress = alertDedupService.shouldSuppress(100L, 7L, "temperature", new BigDecimal("85"));
+
+        assertFalse(suppress);
+    }
+
+    @Test
+    @DisplayName("同规则 ack 记录存在且在静默窗口内 → suppress=true（ack 仍属未恢复，不重复建单）")
+    void should_suppressTrue_when_ackWithinSilenceWindow() {
+        AlertRecord acked = new AlertRecord();
+        acked.setId(2L);
+        acked.setRuleId(100L);
+        acked.setStatus("ack");
+        acked.setOccurTime(LocalDateTime.now().minusMinutes(10));
+        when(alertRecordMapper.selectList(any())).thenReturn(List.of(acked));
+
+        boolean suppress = alertDedupService.shouldSuppress(100L, 7L, "temperature", new BigDecimal("85"));
+
+        assertTrue(suppress);
+    }
+
+    @Test
+    @DisplayName("同规则 ack 记录存在但已超静默窗口 → suppress=false，进入合并路径不新建")
+    void should_suppressFalse_when_ackBeyondSilenceWindow() {
+        AlertRecord acked = new AlertRecord();
+        acked.setId(2L);
+        acked.setRuleId(100L);
+        acked.setStatus("ack");
+        acked.setOccurTime(LocalDateTime.now().minusMinutes(60));
+        when(alertRecordMapper.selectList(any())).thenReturn(List.of(acked));
 
         boolean suppress = alertDedupService.shouldSuppress(100L, 7L, "temperature", new BigDecimal("85"));
 

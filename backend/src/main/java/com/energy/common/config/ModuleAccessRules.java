@@ -51,6 +51,11 @@ public final class ModuleAccessRules {
         return new Rule(pattern, null, null);
     }
 
+    /** 公共读（仅 GET/HEAD 命中，写方法落入后续规则；仍由登录拦截器强制登录态） */
+    private static Rule pubRead(String pattern) {
+        return new Rule(pattern, true, null);
+    }
+
     /** 顺序敏感：更具体的规则在前 */
     private static final List<Rule> RULES = List.of(
             // 认证（登录/登出/当前用户：Sa-Token 登录拦截器已强制登录态，模块无关）
@@ -155,8 +160,11 @@ public final class ModuleAccessRules {
             any("/api/users/*/sites", "admin", "asset"),
             any("/api/users/**", "admin"),
             any("/api/tariff/**", "admin", "asset"),
+            // 白标读自身租户配置：GET/HEAD 登录即可读（前端主框架品牌来源，不绑业务模块，
+            // 服务端按会话租户返回，无 tenantId 参数不可跨租户读）；写（PUT）继续 admin 平台门
+            pubRead("/api/white-label"),
             any("/api/white-label", "admin"),
-            // 白标公开读（登录页加载）
+            // 白标公开读（匿名登录页加载，固定平台租户，排除在上下文恢复拦截器外）
             pub("/api/white-label/public"),
             // 站点列表被各页选择器共用（公共读，服务层 assertSiteVisible 隔离）；
             // 写 = 平台代管（admin）+ 客户自助（asset，服务层可见性守卫）

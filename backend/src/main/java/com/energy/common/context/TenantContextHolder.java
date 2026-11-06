@@ -13,7 +13,9 @@ import java.util.Set;
  * 登录时算一次即可；会话读取是内存操作，避免每个请求多一次 user_site 查询。</p>
  *
  * <p>会话存储约定（会话实现是 ConcurrentHashMap，不允许 null 值）：
- * 超管（不限站点）不写 SESSION_VISIBLE_SITES 键，读取时缺键即视为超管；
+ * 超管（不限站点）不写 SESSION_VISIBLE_SITES 键；读取时缺键仅在会话仍拥有
+ * SUPER_ADMIN 角色时返回 null（不限站点）——被降权的旧超管会话缺键返回空集，
+ * 不把已撤销的超管特权误当全站，重登后按新绑定集合生效；
  * 普通用户写入实际绑定集合（可为空集=无任何站点权限）。</p>
  */
 public final class TenantContextHolder {
@@ -63,7 +65,7 @@ public final class TenantContextHolder {
         Object v = StpUtil.getSession().get(SESSION_VISIBLE_SITES);
         // 缺键=超管（store 时对 null 不写键）
         if (v == null) {
-            return null;
+            return isSuperAdmin() ? null : java.util.Set.of();
         }
         if (v instanceof Set<?> set) {
             return (Set<Long>) set;
@@ -79,7 +81,6 @@ public final class TenantContextHolder {
             return ids;
         }
         // 会话值损坏/类型不符：fail-closed 返回空集（全拒，重登自愈），null 会被下游
-        // 当「超管不限站点」放行——与类注释的 fail-closed 语义相反
         return java.util.Set.of();
     }
 

@@ -16,8 +16,10 @@ import com.energy.billing.export.BillMonthlyExcelRow;
 import com.energy.billing.service.BillDailyService;
 import com.energy.billing.service.BillMonthlyService;
 import com.energy.billing.service.ManualMeterService;
+import com.energy.common.exception.BusinessException;
 import com.energy.common.result.Result;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -37,6 +40,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/billing")
 @RequiredArgsConstructor
+@Slf4j
 public class BillingController {
 
     private final BillDailyService billDailyService;
@@ -104,14 +108,15 @@ public class BillingController {
     }
 
     /**
-     * 收益构成（前端收益报表页「本月明细」卡片）：按最近月账单聚合电度/需量电费，
-     * 服务费收入随最新月账单所在月的 revenue_daily.service_fee 求和（不再写死 0）。
+     * 收益构成（前端收益报表页「本月明细」卡片）：三项数值均来自同月/同可见站点
+     * {@code revenue_daily} 的套利收益 / 需量管理节省 / 服务费收入，不再用月购电
+     * 成本冒充收益（F2）。
      *
-     * <p>前端 api/billing.ts 的 getRevenueComposition 调用本端点。口径：三项同取
-     * 最新一期月账单所在月（复审 P1-1：同卡片混拼「10 月整月电费 + 11 月 1 天服务费」
-     * 无意义）；无月账单时服务费退回当月。无数据项为 0。每项带 code 字段
-     * （energyFee/demandFee/serviceFee）供前端按 code 匹配，name 保留中文显示名；
-     * 每项另带 month（yyyy-MM，数据所属账期）。</p>
+     * <p>接口路径、数组结构与 code（energyFee/demandFee/serviceFee）保持兼容：
+     * energyFee ← arbitrage_fee、demandFee ← demand_save_fee、serviceFee ← service_fee；
+     * 旧 code 仅作兼容别名，业务含义已纠正为真实收益。月份选择沿用现有规则：
+     * 指定站点/可见站点最新月账单所在月；无月账单取当前月。三项严格同月同站点集合。
+     * 只读展示已有收益，不重算历史账单/收益，也不修改 revenue_daily 计算口径。</p>
      *
      * @param siteId 站点ID（可空=全部可见站点聚合）
      * @return 构成列表 [{code, name, value, month}]
@@ -120,33 +125,23 @@ public class BillingController {
     public Result<List<java.util.Map<String, Object>>> composition(
             @RequestParam(required = false) Long siteId) {
         com.energy.common.context.TenantContext.assertSiteVisible(siteId);
-        // 只取最新账期行（此前拉全史后内存过滤，月账单随年累积线性无界）
+        // 月份规则先沿用现有：最新账期月账单所在月；无月账单取当前月
         List<BillMonthly> months = billMonthlyService.latestMonthRows(siteId);
-        java.math.BigDecimal energy = java.math.BigDecimal.ZERO;
-        java.math.BigDecimal demand = java.math.BigDecimal.ZERO;
         java.time.YearMonth feeMonth = java.time.YearMonth.now();
         if (!months.isEmpty()) {
-            // list 按账期倒序，同一账期每个站点一行：取最新账期，并对该账期全部可见站点求和。
-            // 不能只取 months.get(0)：那只是某一个站点的账单，会与按站点汇总的服务费口径不一致
-            String latestMonth = months.get(0).getBillMonth();
-            feeMonth = java.time.YearMonth.parse(latestMonth);
-            for (BillMonthly m : months) {
-                if (!latestMonth.equals(m.getBillMonth())) {
-                    continue;
-                }
-                energy = energy.add(m.getEnergyFee() == null ? java.math.BigDecimal.ZERO : m.getEnergyFee());
-                demand = demand.add(m.getDemandFee() == null ? java.math.BigDecimal.ZERO : m.getDemandFee());
-            }
+            feeMonth = java.time.YearMonth.parse(months.get(0).getBillMonth());
         }
-        // 服务费收入：与电度/需量同月（最新月账单所在月）的日收益 service_fee 求和
-        java.math.BigDecimal serviceFee = revenueService.monthServiceFee(siteId, feeMonth);
-        // month 随每项回传（yyyy-MM）：数据取自最新月账单所在月而非自然当月，
-        // 前端卡片标题据此动态显示，避免 11 月初标题写“本月”却展示 10 月数据
+        // 收益与购电成本是两类账：三项均读 revenue_daily，不用成本相减推算收益
+        com.energy.revenue.service.RevenueService.MonthRevenueSummary rev =
+                revenueService.monthRevenueSummary(siteId, feeMonth);
         String month = feeMonth.toString();
         List<java.util.Map<String, Object>> items = List.of(
-                java.util.Map.of("code", "energyFee", "name", "套利收益", "value", energy, "month", month),
-                java.util.Map.of("code", "demandFee", "name", "需量管理收益", "value", demand, "month", month),
-                java.util.Map.of("code", "serviceFee", "name", "服务费收入", "value", serviceFee, "month", month));
+                java.util.Map.of("code", "energyFee", "name", "套利收益",
+                        "value", rev.arbitrageFee(), "month", month),
+                java.util.Map.of("code", "demandFee", "name", "需量管理收益",
+                        "value", rev.demandSaveFee(), "month", month),
+                java.util.Map.of("code", "serviceFee", "name", "服务费收入",
+                        "value", rev.serviceFee(), "month", month));
         return Result.success(items);
     }
 
@@ -194,19 +189,24 @@ public class BillingController {
     public void exportMonthly(@RequestParam(required = false) Long siteId,
                               @RequestParam(required = false) Integer year,
                               HttpServletResponse response) {
+        // 先取数再写响应头：站点越权（403）等业务异常必须在输出流打开前抛给全局异常处理器。
+        // 旧写法把取数放进 try 且 catch(Exception) 统一转 RuntimeException——越权时只能得到
+        // HTTP 500 空响应体（走查实测 /export/monthly?siteId=205），既丢了 403 语义，
+        // 也把「无权限」误报成服务故障。
+        List<BillMonthlyExcelRow> rows = billMonthlyService.excelRows(siteId, year);
         try {
             String fileName = URLEncoder.encode("月账单-" + (year == null ? "全部" : year) + ".xlsx",
                     StandardCharsets.UTF_8);
             response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
             response.setCharacterEncoding("utf-8");
             response.setHeader("Content-disposition", "attachment;filename*=utf-8''" + fileName);
-
-            List<BillMonthlyExcelRow> rows = billMonthlyService.excelRows(siteId, year);
             EasyExcel.write(response.getOutputStream(), BillMonthlyExcelRow.class)
                     .sheet("月账单")
                     .doWrite(rows);
-        } catch (Exception e) {
-            throw new RuntimeException("导出月账单失败: " + e.getMessage(), e);
+        } catch (IOException e) {
+            // 只兜「写出失败」这一种；异常详情进日志，不回显给客户端（避免内部信息外泄）
+            log.warn("月账单导出写出失败: siteId={} year={}", siteId, year, e);
+            throw new BusinessException(500, "导出月账单失败，请稍后重试");
         }
     }
 }

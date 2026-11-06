@@ -40,7 +40,8 @@ public class TenantService {
 
     /** 租户管理员角色码（与登录角色判定/组织管理门一致） */
     static final String ADMIN_ROLE_CODE = "admin";
-
+    /** 平台自有租户：普通停用入口不可停（否则平台控制面自锁，另设运维路径）。 */
+    static final long PLATFORM_TENANT_ID = 1L;
     private final SysTenantMapper tenantMapper;
     private final SysRoleMapper roleMapper;
     private final SysUserRoleMapper userRoleMapper;
@@ -48,7 +49,9 @@ public class TenantService {
     private final ISysUserService userService;
     private final ISysWhiteLabelService whiteLabelService;
     private final JdbcTemplate jdbcTemplate;
-
+    private final com.energy.system.service.TenantAccessService tenantAccessService;
+    private final com.energy.common.security.SessionRevocationService sessionRevocation;
+    private final com.energy.common.realtime.RealtimePushService realtimePushService;
     // ==================== 查询 ====================
 
     /** 客户（租户）列表：主表信息 + 站点数/模块数/管理员/白标名。 */
@@ -177,7 +180,8 @@ public class TenantService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void updateTenant(Long id, Map<String, Object> body) {
-        requireTenant(id);
+        SysTenant existing = requireTenant(id);
+        boolean wasActive = existing.getStatus() == null || existing.getStatus() != 0;
         com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysTenant> uw =
                 new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysTenant>()
                         .eq(SysTenant::getId, id);
@@ -190,10 +194,46 @@ public class TenantService {
         if (body.containsKey("phone")) {
             uw.set(SysTenant::getPhone, body.get("phone") == null ? null : String.valueOf(body.get("phone")));
         }
-        if (body.get("status") instanceof Number n) {
-            uw.set(SysTenant::getStatus, n.intValue());
+        Integer newStatus = null;
+        if (body.containsKey("status")) {
+            if (!(body.get("status") instanceof Number n) || (n.intValue() != 0 && n.intValue() != 1)) {
+                throw new BusinessException(400, "租户状态仅支持 0（停用）/1（启用）");
+            }
+            newStatus = ((Number) body.get("status")).intValue();
+            if (newStatus == 0 && id != null && id == PLATFORM_TENANT_ID) {
+                throw new BusinessException(403, "平台自有租户不可停用");
+            }
+            uw.set(SysTenant::getStatus, newStatus);
         }
         tenantMapper.update(null, uw);
+        boolean disabling = newStatus != null && newStatus == 0 && wasActive;
+        // 提交后生效：失效本实例状态缓存；停用则全端注销该租户用户并关闭其 SSE。
+        // 回滚路径零副作用（不注销、不失效成错误状态）。
+        afterCommit(() -> {
+            tenantAccessService.invalidate(id);
+            if (disabling) {
+                List<Long> tenantUsers = jdbcTemplate.queryForList(
+                        "SELECT id FROM sys_user WHERE tenant_id = ? AND deleted = 0", Long.class, id);
+                sessionRevocation.revokeUsersNow(tenantUsers);
+                realtimePushService.disconnectTenant(id);
+                log.info("租户停用: tenantId={}, 注销用户数={}", id, tenantUsers.size());
+            }
+        });
+    }
+
+    /** 事务提交后执行；无事务上下文立即执行。 */
+    private void afterCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
     }
 
     /** 查询客户白标配置（平台代配回显；未配置时返回 null，前端按默认值兜底）。 */

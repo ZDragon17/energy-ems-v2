@@ -34,7 +34,9 @@ public class UserSiteServiceImpl extends ServiceImpl<UserSiteMapper, UserSite> i
 
     @Resource
     private SiteMapper siteMapper;
-
+ 
+    @Resource
+    private com.energy.common.security.SessionRevocationService sessionRevocation;
     /**
      * {@inheritDoc}
      */
@@ -42,6 +44,8 @@ public class UserSiteServiceImpl extends ServiceImpl<UserSiteMapper, UserSite> i
     @Transactional(rollbackFor = Exception.class)
     public void bind(Long userId, List<Long> siteIds) {
         ensureScoped(userId, siteIds);
+        // 事务提交后再失效目标用户全部会话：回滚不误踢，提交后旧 token 均不可见新集合
+        sessionRevocation.revokeUserAfterCommit(userId);
         LambdaQueryWrapper<UserSite> qw = new LambdaQueryWrapper<>();
         qw.eq(UserSite::getUserId, userId);
         baseMapper.delete(qw);

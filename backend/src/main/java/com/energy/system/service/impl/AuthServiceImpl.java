@@ -39,6 +39,8 @@ public class AuthServiceImpl implements IAuthService {
     private final com.energy.system.mapper.SysRoleMapper sysRoleMapper;
     private final BCryptPasswordEncoder passwordEncoder;
     private final LoginRateLimiter loginRateLimiter;
+    private final com.energy.system.service.TenantAccessService tenantAccessService;
+    private final com.energy.common.security.SessionRevocationService sessionRevocation;
 
     /**
      * 构造注入依赖。
@@ -55,7 +57,9 @@ public class AuthServiceImpl implements IAuthService {
                           com.energy.common.spi.TenantModuleProvider tenantModuleProvider,
                           com.energy.system.mapper.SysRoleMapper sysRoleMapper,
                           BCryptPasswordEncoder passwordEncoder,
-                          LoginRateLimiter loginRateLimiter) {
+                          LoginRateLimiter loginRateLimiter,
+                          com.energy.system.service.TenantAccessService tenantAccessService,
+                          com.energy.common.security.SessionRevocationService sessionRevocation) {
         this.userMapper = userMapper;
         this.userService = userService;
         this.visibleSitesProvider = visibleSitesProvider;
@@ -63,6 +67,8 @@ public class AuthServiceImpl implements IAuthService {
         this.sysRoleMapper = sysRoleMapper;
         this.passwordEncoder = passwordEncoder;
         this.loginRateLimiter = loginRateLimiter;
+        this.tenantAccessService = tenantAccessService;
+        this.sessionRevocation = sessionRevocation;
     }
 
     /**
@@ -82,6 +88,9 @@ public class AuthServiceImpl implements IAuthService {
         if (user.getStatus() != null && user.getStatus() == 0) {
             throw new BusinessException("账号已停用，请联系管理员");
         }
+        // 租户停用 = 拒绝新登录（账号状态之外的第二道闸；停用提交后本实例缓存立即失效，
+        // 多实例最长一个短 TTL 后生效）。校验放在签发 token 之前，不产生可用的半登录会话。
+        tenantAccessService.requireActive(user.getTenantId());
 
         StpUtil.login(user.getId());
         // 登录成功，清除该账号的失败计数
@@ -144,6 +153,7 @@ public class AuthServiceImpl implements IAuthService {
      * {@inheritDoc}
      */
     @Override
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void changePassword(String oldPassword, String newPassword) {
         if (newPassword == null || newPassword.length() < 6) {
             throw new BusinessException("新密码长度不能少于 6 位");
@@ -163,8 +173,9 @@ public class AuthServiceImpl implements IAuthService {
         upd.setPasswordChanged(Boolean.TRUE);
         userMapper.updateById(upd);
         // 改密即全端下线（安全不变量）：被盗 token 在 24h 存活期内原有效，改密后撤销全部
-        // 会话（含当前），前端收到后续 401 自动回登录页——「改密后必须用新密码重新登录」
-        StpUtil.logout(userId);
+        // 会话（含当前），前端收到后续 401 自动回登录页——「改密后必须用新密码重新登录」。
+        // 提交后注销：密码写库回滚时不得把用户踢出。
+        sessionRevocation.revokeUserAfterCommit(userId);
     }
 
     /**

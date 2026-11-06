@@ -250,6 +250,20 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
                 result.add(m.getPath());
             }
         }
+        // 派生运行态入口 /bigscreen（P1 闭环：已购大屏租户此前按钮可见但守卫必拒）。
+        // 无 sys_menu C 节点（本轮不写菜单迁移），从既有授权关系派生，不放宽任何全局守卫：
+        // ① 租户模块天花板：开通且未过期的 bigscreen 才派生（过期=模块集合已剔除，自然不派生，
+        //    与第 1 步「过期视为未开通」同口径；吊销 enabled=0 同理）；
+        // ② 角色菜单约束：从未分配过菜单 = 继承模块全量 → 派生；有明确分配时仅当分配含
+        //    /bigscreen 或兼容锚点 /admin/dashboard-designer（同一大屏能力的历史授权）→ 派生，
+        //    用户级 menuIds 覆盖优先（assigned 已按用户覆盖计算）；
+        // ③ untrimmed 兼容分支（无模块行=全放开）与超管不派生：前者避免旧数据误放大屏，
+        //    后者平台侧入口是设计器 C 节点，运行态按钮本就不对超管展示。
+        if (!untrimmed && !superAdmin && modules.contains("bigscreen")
+                && (!hasAssignment || assigned.contains("/bigscreen")
+                        || assigned.contains("/admin/dashboard-designer"))) {
+            result.add("/bigscreen");
+        }
         return result;
     }
 

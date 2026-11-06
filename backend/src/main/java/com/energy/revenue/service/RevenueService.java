@@ -164,16 +164,18 @@ public class RevenueService {
     }
 
     /**
-     * 某站点（或全部可见站点）当月 revenue_daily 服务费合计。
+     * 收益构成（内部只读）：某站点或全部可见站点同月 revenue_daily 的
+     * 套利收益 / 需量管理节省 / 服务费收入合计。
      *
-     * <p>收益构成接口用：服务费收入不再写死 0，从日收益真实求和。
-     * 站点过滤口径与 {@link #page} 一致（siteId 空=按可见集合，null=超管不过滤）。</p>
+     * <p>供 /api/billing/composition 使用：费用与收益是两类账，不用购电成本
+     * 推算收益。站点过滤口径与 {@link #page} 一致（siteId 空=按可见集合，
+     * null=超管不过滤）；只读现存收益，不重算历史。</p>
      *
      * @param siteId 站点ID，可空
-     * @param month  月份
-     * @return 服务费合计（元，2 位小数）
+     * @param month  月份（选择规则由调用方保持：最新月账单所在月或当前月）
+     * @return 三项合计（元，2 位小数）
      */
-    public BigDecimal monthServiceFee(Long siteId, java.time.YearMonth month) {
+    public MonthRevenueSummary monthRevenueSummary(Long siteId, java.time.YearMonth month) {
         LambdaQueryWrapper<RevenueDaily> q = new LambdaQueryWrapper<>();
         if (siteId != null) {
             q.eq(RevenueDaily::getSiteId, siteId);
@@ -185,11 +187,28 @@ public class RevenueService {
         }
         q.ge(RevenueDaily::getRevenueDate, month.atDay(1));
         q.le(RevenueDaily::getRevenueDate, month.atEndOfMonth());
-        BigDecimal sum = BigDecimal.ZERO;
+        BigDecimal arbitrage = BigDecimal.ZERO;
+        BigDecimal demandSave = BigDecimal.ZERO;
+        BigDecimal service = BigDecimal.ZERO;
         for (RevenueDaily d : revenueDailyMapper.selectList(q)) {
-            sum = sum.add(nz(d.getServiceFee()));
+            arbitrage = arbitrage.add(nz(d.getArbitrageFee()));
+            demandSave = demandSave.add(nz(d.getDemandSaveFee()));
+            service = service.add(nz(d.getServiceFee()));
         }
-        return sum.setScale(2, RoundingMode.HALF_UP);
+        return new MonthRevenueSummary(
+                arbitrage.setScale(2, RoundingMode.HALF_UP),
+                demandSave.setScale(2, RoundingMode.HALF_UP),
+                service.setScale(2, RoundingMode.HALF_UP));
+    }
+
+    /**
+     * 同月收益三项合计（收益构成只读投影）。
+     *
+     * @param arbitrageFee  套利收益
+     * @param demandSaveFee 需量管理节省
+     * @param serviceFee    服务费收入
+     */
+    public record MonthRevenueSummary(BigDecimal arbitrageFee, BigDecimal demandSaveFee, BigDecimal serviceFee) {
     }
 
     private static BigDecimal nz(BigDecimal v) {

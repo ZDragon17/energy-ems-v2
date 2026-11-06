@@ -152,6 +152,20 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * 路径匹配但 HTTP 方法不支持（如 GET 打到 PUT /{id} 模式上）。
+     *
+     * <p>此前落入兜底 500：GET /api/sites/205 会匹配 PUT /{id} 的路径模式，
+     * GET 请求被判方法不支持后返回「系统内部错误」，语义误导且前端无法针对性提示。</p>
+     *
+     * @param e 方法不支持异常
+     * @return 405
+     */
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public Result<Void> handleMethodNotSupported(org.springframework.web.HttpRequestMethodNotSupportedException e) {
+        return Result.fail(405, "请求方法不支持: " + e.getMessage());
+    }
+
+    /**
      * 方法参数级校验失败（@Validated 约束，如 @RequestParam 上的注解）。
      *
      * @param e 约束违反异常

@@ -204,6 +204,97 @@ class TelemetryAlertFlowIT extends AbstractIT {
     }
 
     /**
+     * 确认→持续越限→值回落恢复→再越限 全闭环（批次 A 回归）：
+     * ack 仅表示人已知晓，仍属未恢复；确认后持续越限不重复建单；正常值回落自动恢复
+     * 且保留 ackTime；恢复后再次越限生成新告警。断言全部按落库证据轮询，不用固定 sleep。
+     */
+    @Test
+    void ackedAlertStaysUnrecoveredAndRecoversKeepingAckTime() throws Exception {
+        // 1) 高温 95 → 告警 A（active）
+        postTemperature(95);
+        Long alertId = pollId("SELECT id FROM alert_record WHERE rule_id = 9000 AND status IN ('active','ack')");
+        assertNotNull(alertId, "高温遥测应产生告警");
+
+        // 2) 人工确认 A → status=ack，ackTime 落库
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        h.set("Authorization", "Bearer " + token);
+        ResponseEntity<Map> ackResp = restTemplate.exchange(
+                "/api/alert/records/" + alertId + "/ack", HttpMethod.POST,
+                new HttpEntity<>(h), Map.class);
+        assertEquals(0, ackResp.getBody().get("code"), "确认告警应成功");
+        pollUntilTrue(() -> "ack".equals(jdbcTemplate.queryForObject(
+                "SELECT status FROM alert_record WHERE id = ?", String.class, alertId)));
+        java.time.LocalDateTime ackTime = jdbcTemplate.queryForObject(
+                "SELECT ack_time FROM alert_record WHERE id = ?", java.time.LocalDateTime.class, alertId);
+        assertNotNull(ackTime, "确认成功后应写入 ackTime");
+
+        // 3) 持续高温：遥测确实冲刷落库（第二帧 95 入库），但同规则不新建告警
+        postTemperature(95);
+        pollUntilTrue(() -> jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM device_telemetry WHERE device_sn = ? AND metric = 'testTemperature' "
+                        + "AND value::numeric = 95", Integer.class, TEST_SN) >= 2);
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9000", Integer.class),
+                "确认后持续越限不得重复建单");
+
+        // 4) 正常值 25 回落 → A 自动恢复，写 recoverTime，保留 ackTime
+        postTemperature(25);
+        pollUntilTrue(() -> "recovered".equals(jdbcTemplate.queryForObject(
+                "SELECT status FROM alert_record WHERE id = ?", String.class, alertId))
+                && Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                        "SELECT recover_time IS NOT NULL FROM alert_record WHERE id = ?",
+                        Boolean.class, alertId)));
+        assertEquals(ackTime, jdbcTemplate.queryForObject(
+                "SELECT ack_time FROM alert_record WHERE id = ?", java.time.LocalDateTime.class, alertId),
+                "恢复不得丢失确认时间");
+
+        // 5) 再次高温 → 去重解除，生成新告警 B（A 保持 recovered）
+        postTemperature(95);
+        pollUntilTrue(() -> jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9000 AND status = 'active'",
+                Integer.class) == 1);
+        assertEquals(2, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9000", Integer.class),
+                "恢复后再次越限应产生新记录，旧记录保持 recovered");
+    }
+
+    /** 经设备 API-Key 上报一帧 testTemperature 遥测（异步冲刷落库） */
+    private void postTemperature(int value) {
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        h.set("Authorization", "Bearer " + deviceKey);
+        ResponseEntity<Map> resp = restTemplate.exchange(
+                "/api/devices/telemetry", HttpMethod.POST,
+                new HttpEntity<>("{\"sn\":\"" + TEST_SN + "\",\"metric\":\"testTemperature\",\"value\":" + value + "}", h),
+                Map.class);
+        assertEquals(0, resp.getBody().get("code"), "遥测上报应成功");
+    }
+
+    /** 轮询查询单值（最长 5 秒） */
+    private Long pollId(String sql, Object... args) throws InterruptedException {
+        for (int i = 0; i < 25; i++) {
+            Long v = jdbcTemplate.queryForObject(sql, Long.class, args);
+            if (v != null) {
+                return v;
+            }
+            Thread.sleep(200);
+        }
+        return null;
+    }
+
+    /** 轮询条件成立（最长 5 秒），不成立则失败——用于「总数仍为 1」类稳定断言 */
+    private void pollUntilTrue(java.util.function.Supplier<Boolean> probe) throws InterruptedException {
+        for (int i = 0; i < 25; i++) {
+            if (Boolean.TRUE.equals(probe.get())) {
+                return;
+            }
+            Thread.sleep(200);
+        }
+        throw new AssertionError("5s 内断言条件未成立");
+    }
+
+    /**
      * 轮询查询计数（最长 5 秒），适配遥测批量异步落库。
      */
     private Integer pollCount(String sql, Object... args) throws InterruptedException {

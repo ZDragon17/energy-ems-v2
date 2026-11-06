@@ -158,6 +158,34 @@ public class TariffQueryService implements ITariffComputeService {
     public TariffScheme findEffectiveScheme(Long siteId) {
         return findEffectiveScheme(siteId, LocalDate.now());
     }
+    /**
+     * 查账期日生效的 TOU 时段表（仅用于账单链路内切分区间边界，不改对外计算契约）。
+     *
+     * <p>解析顺序与 {@link #calculateTou(Long, LocalDate, List)} 一致：先不可变快照，缺失回退活表；
+     * 非 tou 模式或无方案返回空列表，调用方自行决定是否按日窗口切分。</p>
+     *
+     * @param siteId 站点ID
+     * @param onDate 账期日
+     * @return TOU 时段表；空表示无价时段边界
+     */
+    public List<TariffPeriod> touPeriods(Long siteId, LocalDate onDate) {
+        TariffSnapshotView snap = snapshotProvider.stream().findFirst()
+                .map(p -> p.findForDate(siteId, onDate)).orElse(null);
+        if (snap != null) {
+            return "tou".equals(snap.mode()) ? snap.periods() : List.of();
+        }
+        TariffScheme scheme = findEffectiveScheme(siteId, onDate);
+        if (scheme == null || !"tou".equals(scheme.getMode())) {
+            return List.of();
+        }
+        return periodMapper.selectList(
+                        new LambdaQueryWrapper<TariffTouPeriod>()
+                                .eq(TariffTouPeriod::getSchemeId, scheme.getId())
+                                .orderByAsc(TariffTouPeriod::getStartTime))
+                .stream()
+                .map(p -> new TariffPeriod(p.getPeriodType(), p.getStartTime(), p.getEndTime(), p.getPrice()))
+                .toList();
+    }
 
     /**
      * TOU 时段 24 小时覆盖检查：时段表未盖满一天的部分按 0 元漏算电费，留 warn 供对账。

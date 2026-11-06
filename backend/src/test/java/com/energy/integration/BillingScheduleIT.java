@@ -24,12 +24,16 @@ class BillingScheduleIT extends AbstractIT {
     private BillScheduleService scheduleService;
 
     /**
-     * 日账单调度：触发即建 success 任务并生成账单；同账期再触发复用任务不重跑。
+     * 日账单调度：仅首次生成，已有账单不自动修订。
+     * 先清空昨日账单模拟“未生成”→ 调度触发建 success 任务并生成账单；
+     * 再次触发时已有有效账单 → 跳过（不新增任务、不 supersede 旧单）。
      */
     @Test
-    void dailyScheduleRunsThroughIdempotentEngine() {
+    void dailyScheduleGeneratesOnceThenSkipsExisting() {
         Long siteId = firstEnabledSiteId();
         LocalDate yesterday = LocalDate.now().minusDays(1);
+        // 种子里含昨日演示账单：先清空以验证首次生成路径
+        jdbcTemplate.update("DELETE FROM bill_daily WHERE bill_date = ?", yesterday);
 
         scheduleService.generateDailyBills();
 
@@ -37,17 +41,19 @@ class BillingScheduleIT extends AbstractIT {
                 "SELECT status FROM billing_job WHERE job_type='daily_bill' AND site_id=? AND period=?",
                 String.class, siteId, yesterday.toString());
         assertEquals("success", status, "调度触发应产出 success 幂等任务");
-        Integer bills = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM bill_daily WHERE site_id=? AND bill_date=?",
-                Integer.class, siteId, yesterday);
-        assertTrue(bills != null && bills >= 1, "账单应已生成");
+        Integer billsAfterFirst = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM bill_daily WHERE bill_date=?", Integer.class, yesterday);
+        assertTrue(billsAfterFirst != null && billsAfterFirst >= 1, "账单应已生成");
 
-        // 同账期重跑：引擎短路复用（不删不重建账单、不新增任务）
+        // 已有账单：再次触发跳过，不新增任务、不再生成新版本（含 superseded 行）
         scheduleService.generateDailyBills();
         Integer jobs = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM billing_job WHERE job_type='daily_bill' AND site_id=? AND period=?",
                 Integer.class, siteId, yesterday.toString());
-        assertEquals(1, jobs, "同账期重跑不得新增任务");
+        assertEquals(1, jobs, "已有账单时调度不得新增任务");
+        Integer billsAfterSecond = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM bill_daily WHERE bill_date=?", Integer.class, yesterday);
+        assertEquals(billsAfterFirst, billsAfterSecond, "已有账单时调度不得自动修订历史（不得生成新版本）");
     }
 
     /**

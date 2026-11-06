@@ -24,8 +24,11 @@ import java.util.UUID;
  *
  * <p>可靠性：单站点失败只记 error 不中断，保证其余站点账单照常生成。
  * 执行入口统一走 {@link com.energy.billing.engine.BillingJobService} 幂等引擎：
- * 同 site+period+version 重复触发复用不重跑、并发恰执行一次、失败可重试——
- * 生成器内部「先删后建」保留为最后防线，幂等语义由 billing_job 唯一约束承担。</p>
+ * 同 site+period+version 重复触发复用不重跑、并发恰执行一次、失败可重试。</p>
+ *
+ * <p>历史保护（2026-11-06）：例行调度只做<b>首次生成</b>；目标账期已有账单时跳过并汇总
+ * 日志，不自动修订历史（现状是重算会 supersede/替换旧单）。修订只能由管理员显式触发
+ * generate，且仍受账期锁与完整性检查约束。</p>
  */
 @Slf4j
 @Component
@@ -43,6 +46,8 @@ public class BillScheduleService {
 
     private final SiteMapper siteMapper;
     private final com.energy.billing.engine.BillingJobService billingJobService;
+    private final BillDailyService billDailyService;
+    private final BillMonthlyService billMonthlyService;
 
     /** 定时开关：测试/压测环境置 false 防误触发 */
     @Value("${energy.billing.schedule-enabled:true}")
@@ -59,8 +64,21 @@ public class BillScheduleService {
         // 口径：00:30 跑的是"昨天"一整天的账单（日账单按自然日结算）；
         // 固定 version=1 为例行生成，费率变更补算走 API 递增版本
         LocalDate yesterday = LocalDate.now().minusDays(1);
-        runForAllSites("日账单", yesterday.toString(),
-                site -> billingJobService.runDailyBill(site.getId(), yesterday, 1));
+        int[] skipped = {0};
+        runForAllSites("日账单", yesterday.toString(), site -> {
+            if (billDailyService.hasActiveBill(site.getId(), yesterday)) {
+                // 已有有效日账单：例行调度不修订历史
+                skipped[0]++;
+                log.info("BillSchedule[日账单 {}]: 站点 {} 已有有效日账单，跳过（不自动修订历史）",
+                        yesterday, site.getId());
+                return;
+            }
+            billingJobService.runDailyBill(site.getId(), yesterday, 1);
+        });
+        if (skipped[0] > 0) {
+            log.info("BillSchedule[日账单 {}]: 跳过已有账单站点 {} 个（历史修订须管理员显式触发并受账期锁约束）",
+                    yesterday, skipped[0]);
+        }
     }
 
     /**
@@ -75,8 +93,21 @@ public class BillScheduleService {
             return;
         }
         String lastMonth = YearMonth.now().minusMonths(1).toString();
-        runForAllSites("月账单", lastMonth,
-                site -> billingJobService.runMonthlyBill(site.getId(), lastMonth, 1));
+        int[] skipped = {0};
+        runForAllSites("月账单", lastMonth, site -> {
+            if (billMonthlyService.hasMonthlyBill(site.getId(), lastMonth)) {
+                // 已有月账单：例行调度不自动重汇总/替换（月单变更须走更正流程）
+                skipped[0]++;
+                log.info("BillSchedule[月账单 {}]: 站点 {} 已有月账单，跳过（不自动修订历史）",
+                        lastMonth, site.getId());
+                return;
+            }
+            billingJobService.runMonthlyBill(site.getId(), lastMonth, 1);
+        });
+        if (skipped[0] > 0) {
+            log.info("BillSchedule[月账单 {}]: 跳过已有账单站点 {} 个（月单变更须管理员显式触发并按更正流程处理）",
+                    lastMonth, skipped[0]);
+        }
     }
 
     /**

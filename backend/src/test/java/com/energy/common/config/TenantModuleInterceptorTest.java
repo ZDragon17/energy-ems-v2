@@ -84,6 +84,21 @@ class TenantModuleInterceptorTest {
         assertThatThrownBy(() -> call(Set.of("dashboard"), "GET", "/api/system/users"))
                 .isInstanceOf(BusinessException.class);
     }
+    @Test
+    void 白标读自身租户为登录公共读_写继续平台门() {
+        // 回归（闭环批次C）：GET/HEAD 曾与 PUT 同锁 admin 纯平台门，登录客户读自己白标 403。
+        // 现读不校验模块（登录仍由 Sa-Token 拦截器强制，服务端按会话租户返回，无 tenantId 参数）；
+        // 写继续 admin：平台门（非超管拒）+ admin 模块门。
+        assertThat(call(Set.of(), "GET", "/api/white-label")).isTrue();
+        assertThat(call(Set.of(), "HEAD", "/api/white-label")).isTrue();
+        assertThat(ModuleAccessRules.requiredModules("GET", "/api/white-label")).isNull();
+        assertThatThrownBy(() -> call(Set.of("dashboard"), "PUT", "/api/white-label"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("平台管理功能仅平台方可用");
+        // 匿名公开读端点语义不变（固定平台租户，不校验模块）
+        assertThat(call(Set.of(), "GET", "/api/white-label/public")).isTrue();
+    }
+
 
     @Test
     void 站点写操作需要后台或资产自助模块() {

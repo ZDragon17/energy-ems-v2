@@ -10,8 +10,10 @@ import com.energy.system.dto.RoleSaveReq;
 import com.energy.system.dto.RoleVO;
 import com.energy.system.entity.SysRole;
 import com.energy.system.entity.SysRoleMenu;
+import com.energy.system.entity.SysUserRole;
 import com.energy.system.mapper.SysRoleMapper;
 import com.energy.system.mapper.SysRoleMenuMapper;
+import com.energy.system.mapper.SysUserRoleMapper;
 import com.energy.system.service.ISysRoleService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -27,16 +29,22 @@ import java.util.List;
 public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> implements ISysRoleService {
 
     private final SysRoleMenuMapper roleMenuMapper;
+    private final SysUserRoleMapper userRoleMapper;
     private final JdbcTemplate jdbcTemplate;
-
+    private final com.energy.common.security.SessionRevocationService sessionRevocation;
     /**
      * 构造注入角色-菜单 Mapper。
      *
      * @param roleMenuMapper 角色菜单关联 Mapper
      */
-    public SysRoleServiceImpl(SysRoleMenuMapper roleMenuMapper, JdbcTemplate jdbcTemplate) {
+    public SysRoleServiceImpl(SysRoleMenuMapper roleMenuMapper,
+                             SysUserRoleMapper userRoleMapper,
+                             JdbcTemplate jdbcTemplate,
+                             com.energy.common.security.SessionRevocationService sessionRevocation) {
         this.roleMenuMapper = roleMenuMapper;
+        this.userRoleMapper = userRoleMapper;
         this.jdbcTemplate = jdbcTemplate;
+        this.sessionRevocation = sessionRevocation;
     }
 
     /**
@@ -116,10 +124,15 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     @Transactional(rollbackFor = Exception.class)
     public void deleteRole(Long id) {
         assertRoleMutable(baseMapper.selectById(id));
+        // 角色被删除后绑此角色的用户权限集合已变，提交后批量注销，回滚不误踢
+        List<Long> affectedUsers = userRoleMapper.selectList(
+                new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getRoleId, id))
+                .stream().map(SysUserRole::getUserId).toList();
         baseMapper.deleteById(id);
         LambdaQueryWrapper<SysRoleMenu> qw = new LambdaQueryWrapper<>();
         qw.eq(SysRoleMenu::getRoleId, id);
         roleMenuMapper.delete(qw);
+        sessionRevocation.revokeUsersAfterCommit(affectedUsers);
     }
 
     /**
@@ -129,10 +142,15 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     @Transactional(rollbackFor = Exception.class)
     public void assignMenus(Long roleId, List<Long> menuIds) {
         assertRoleMutable(baseMapper.selectById(roleId));
+        // 菜单覆盖变化影响绑此角色的全部用户，提交后批量注销以刷新权限快照，回滚不误踢
+        List<Long> affectedUsers = userRoleMapper.selectList(
+                new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getRoleId, roleId))
+                .stream().map(SysUserRole::getUserId).toList();
         LambdaQueryWrapper<SysRoleMenu> qw = new LambdaQueryWrapper<>();
         qw.eq(SysRoleMenu::getRoleId, roleId);
         roleMenuMapper.delete(qw);
         if (menuIds == null) {
+            sessionRevocation.revokeUsersAfterCommit(affectedUsers);
             return;
         }
         for (Long menuId : menuIds) {
@@ -141,6 +159,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
             link.setMenuId(menuId);
             roleMenuMapper.insert(link);
         }
+        sessionRevocation.revokeUsersAfterCommit(affectedUsers);
     }
 
     /**

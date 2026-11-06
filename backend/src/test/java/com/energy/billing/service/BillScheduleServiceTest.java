@@ -41,6 +41,12 @@ class BillScheduleServiceTest {
     @Mock
     private BillingJobService billingJobService;
 
+    @Mock
+    private BillDailyService billDailyService;
+
+    @Mock
+    private BillMonthlyService billMonthlyService;
+
     @InjectMocks
     private BillScheduleService billScheduleService;
 
@@ -169,5 +175,31 @@ class BillScheduleServiceTest {
         billScheduleService.generateDailyRevenues();
 
         verifyNoInteractions(siteMapper, billingJobService);
+    }
+
+    @Test
+    @DisplayName("日账单：已有有效日账单的站点跳过，不自动修订历史")
+    void should_skipDailyBill_when_activeBillExists() {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        when(siteMapper.selectList(any())).thenReturn(List.of(site(1L), site(2L)));
+        when(billDailyService.hasActiveBill(1L, yesterday)).thenReturn(true);
+
+        billScheduleService.generateDailyBills();
+
+        verify(billingJobService, never()).runDailyBill(eq(1L), any(), anyInt());
+        verify(billingJobService).runDailyBill(2L, yesterday, 1);
+    }
+
+    @Test
+    @DisplayName("月账单：已有月账单的站点跳过，不自动重汇总替换")
+    void should_skipMonthlyBill_when_monthlyBillExists() {
+        String lastMonth = YearMonth.now().minusMonths(1).toString();
+        when(siteMapper.selectList(any())).thenReturn(List.of(site(1L), site(2L)));
+        when(billMonthlyService.hasMonthlyBill(1L, lastMonth)).thenReturn(true);
+
+        billScheduleService.generateMonthlyBills();
+
+        verify(billingJobService, never()).runMonthlyBill(eq(1L), any(), anyInt());
+        verify(billingJobService).runMonthlyBill(2L, lastMonth, 1);
     }
 }

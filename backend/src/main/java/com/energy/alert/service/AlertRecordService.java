@@ -1,6 +1,7 @@
 package com.energy.alert.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.energy.alert.dto.AlertRecordVO;
 import com.energy.alert.entity.AlertRecord;
@@ -61,38 +62,55 @@ public class AlertRecordService {
     }
 
     /**
-     * 确认告警（仅 active 可确认）。
+     * 确认告警（仅 active 可确认；ack 表示人已知晓，故障未恢复）。
      *
-     * <p>状态机防护：recovered 记录（含超时任务自动恢复）被改回 ack 会带着
-     * recoverTime 重新进入未恢复统计，违背 active/ack/recovered 三态语义。</p>
+     * <p>状态机防护：条件更新仅在数据库当前仍为 active 且 recoverTime 为空时生效，
+     * 影响行数为 0 说明记录已被并发值回落恢复成 recovered，返回 409——而不是拿
+     * 旧对象整实体回写把 recovered 改回 ack。确认后的记录仍属未恢复，继续参与
+     * 去重（DedupNode）与数值回落恢复（恢复时保留 ackTime）。重复确认同一条
+     * 已 ack 记录返回 409，不改 ackTime。</p>
      *
      * @param id 记录ID
      * @return 更新后记录
      */
     public AlertRecord ack(Long id) {
-        AlertRecord r = mustGet(id);
-        if (!"active".equals(r.getStatus())) {
-            throw new BusinessException(409, "仅 active 告警可确认，当前状态: " + r.getStatus());
+        mustGet(id);
+        long updated = alertRecordMapper.update(null, new LambdaUpdateWrapper<AlertRecord>()
+                .set(AlertRecord::getStatus, "ack")
+                .set(AlertRecord::getAckTime, LocalDateTime.now())
+                .eq(AlertRecord::getId, id)
+                .eq(AlertRecord::getStatus, "active")
+                .isNull(AlertRecord::getRecoverTime));
+        if (updated == 0) {
+            AlertRecord current = alertRecordMapper.selectById(id);
+            throw new BusinessException(409, "仅 active 告警可确认，当前状态: "
+                    + (current == null ? "deleted" : current.getStatus()));
         }
-        r.setStatus("ack");
-        r.setAckTime(LocalDateTime.now());
-        alertRecordMapper.updateById(r);
-        return r;
+        return alertRecordMapper.selectById(id);
     }
 
     /**
-     * 恢复告警。
+     * 恢复告警（幂等）：active/ack 均可恢复；已 recovered 的重复恢复不重写首次
+     * recoverTime、不重复计数。条件更新只写 status/recoverTime，并发确认留下的
+     * ackTime 不会被整实体回写覆盖。
      *
      * @param id 记录ID
      * @return 更新后记录
      */
     public AlertRecord recover(Long id) {
         AlertRecord r = mustGet(id);
-        r.setStatus("recovered");
-        r.setRecoverTime(LocalDateTime.now());
-        alertRecordMapper.updateById(r);
-        metrics.alertRecovered();
-        return r;
+        if ("recovered".equals(r.getStatus())) {
+            return r;
+        }
+        long updated = alertRecordMapper.update(null, new LambdaUpdateWrapper<AlertRecord>()
+                .set(AlertRecord::getStatus, "recovered")
+                .set(AlertRecord::getRecoverTime, LocalDateTime.now())
+                .eq(AlertRecord::getId, id)
+                .in(AlertRecord::getStatus, "active", "ack"));
+        if (updated > 0) {
+            metrics.alertRecovered();
+        }
+        return alertRecordMapper.selectById(id);
     }
 
     private AlertRecord mustGet(Long id) {

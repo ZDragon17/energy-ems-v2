@@ -118,6 +118,19 @@ energy:
     topic-alert: ${KAFKA_TOPIC_ALERT:energy.alert}
     # 工单事件总线（energy.workorder）：工单变更 SSE 推送经 Kafka 扇出
     topic-workorder: ${KAFKA_TOPIC_WORKORDER:energy.workorder}
+  billing:
+    # F1 正式月需量结算（部署配置，不是 API/schema 契约）
+    demand:
+      # 站点已确认的「互不重叠进线表」：key=siteId，value=进线电表 SN 列表。
+      # 仅管理员确认计量拓扑后显式配置；未配置站点月单需量费按 0，不构成正式需量结算。
+      # 不自动把全部 category=meter 设备当进线。
+      meters-by-site: {}
+      # 站点功率(activePower)采样最大间隔秒：15 分钟窗口内相邻采样超过该值视为缺数
+      max-sample-gap-seconds: 300
+    # F4 电量区间计量
+    metering:
+      # 相邻累计读数最大间隔分钟：超过该间隔不用于正式日账单（生成 422 拒绝，原单保留）
+      max-interval-minutes: 60
   simulator:
     # 模拟器 MQTT 发布模式：true 且 MQTT 通道可用时经 broker 走真实传输管道
     # （默认 false=直连 report，与历史一致）

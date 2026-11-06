@@ -14,8 +14,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class SaTokenConfigure implements WebMvcConfigurer {
 
-    /** 匿名放行路径 */
-    private static final String[] ANON = {
+    /** 匿名放行路径（与 AccountAccessInterceptor 共享，不可再分别维护两份白名单） */
+    public static final String[] ANON = {
             "/api/auth/login",
             "/api/white-label/public",
             // 设备侧认证入口（M2.4）：无登录态，仅凭 API-Key，匿名到达业务层校验
@@ -54,15 +54,18 @@ public class SaTokenConfigure implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new SaInterceptor(handler -> StpUtil.checkLogin()))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(ANON);
+                .excludePathPatterns(ANON)
+                .order(0);
         // 顺序在 SaInterceptor 之后：能进到这里的一定已登录，恢复上下文不会遇到未登录态
         registry.addInterceptor(new TenantContextInterceptor())
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(ANON);
+                .excludePathPatterns(ANON)
+                .order(10);
         // 依赖上一个拦截器恢复的 TenantContext，顺序不可调换
         registry.addInterceptor(new TenantModuleInterceptor(tenantModuleProvider))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(ANON);
+                .excludePathPatterns(ANON)
+                .order(30);
     }
 
     /**

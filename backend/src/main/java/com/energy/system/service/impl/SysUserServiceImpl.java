@@ -44,6 +44,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     private final com.energy.system.mapper.SysRoleMapper roleMapper;
     private final BCryptPasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
+    private final com.energy.common.security.SessionRevocationService sessionRevocation;
 
     /**
      * 构造注入关联 Mapper 与密码编码器。
@@ -53,19 +54,23 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
      * @param menuMapper       菜单 Mapper
      * @param roleMapper       角色 Mapper（角色绑定越权校验：全局角色仅平台侧可绑）
      * @param passwordEncoder  BCrypt 编码器
+     * @param jdbcTemplate     JdbcTemplate（租户名映射等只读查询）
+     * @param sessionRevocation 撤权入口：提交后失效目标用户会话，回滚不误踢
      */
     public SysUserServiceImpl(SysUserRoleMapper userRoleMapper,
                              SysRoleMenuMapper roleMenuMapper,
                              SysMenuMapper menuMapper,
                              com.energy.system.mapper.SysRoleMapper roleMapper,
                              BCryptPasswordEncoder passwordEncoder,
-                             JdbcTemplate jdbcTemplate) {
+                             JdbcTemplate jdbcTemplate,
+                             com.energy.common.security.SessionRevocationService sessionRevocation) {
         this.userRoleMapper = userRoleMapper;
         this.roleMenuMapper = roleMenuMapper;
         this.menuMapper = menuMapper;
         this.roleMapper = roleMapper;
         this.passwordEncoder = passwordEncoder;
         this.jdbcTemplate = jdbcTemplate;
+        this.sessionRevocation = sessionRevocation;
     }
 
     /**
@@ -171,13 +176,14 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
             // 重置密码 = 新临时口令：目标用户下次登录强制改密（V55）
             user.setPasswordChanged(Boolean.FALSE);
         }
-        baseMapper.updateById(user);
-        // 安全不变量：停用/重置密码即全端下线。会话 24h 存活期内旧 token 仍可读数据
-        // （checkLogin 只验会话不验账号状态），降权超管的站点范围也会残留旧快照
+        // 停用/重置密码/菜单覆盖/角色绑定变更都会改变目标用户的权限数据面：
+        // 撤权必须在事务提交后执行，避免 DB 回滚时用户已被踢出（安全不变量不等于“必须立即踢”）。
         boolean disabled = user.getStatus() != null && user.getStatus() == 0;
         boolean passwordReset = StringUtils.hasText(req.getPassword());
-        if (disabled || passwordReset) {
-            cn.dev33.satoken.stp.StpUtil.logout(user.getId());
+        boolean menuScopeChanged = req.getMenuIds() != null;
+        boolean roleChanged = req.getRoleIds() != null;
+        if (disabled || passwordReset || menuScopeChanged || roleChanged) {
+            sessionRevocation.revokeUserAfterCommit(user.getId());
         }
         // menuIds 清空（[]→null）必须显式 SET：updateById 默认跳过 null 字段，
         // 「清空覆盖、继承角色菜单」的语义会静默失效（与 setUserMenus 的显式 SET 同口径）
@@ -207,8 +213,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         qw.eq(SysUserRole::getUserId, id);
         userRoleMapper.delete(qw);
         // 删号即全端下线：checkLogin 只验会话不验账号存在性，被删账号的已复制 token
-        // 原本可存活至 24h 超时（降权超管的读面尤其大）
-        cn.dev33.satoken.stp.StpUtil.logout(id);
+        // 原本可存活至 24h 超时（降权超管的读面尤其大）；提交后注销，回滚不误踢
+        sessionRevocation.revokeUserAfterCommit(id);
     }
 
     /**
@@ -280,6 +286,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         LambdaUpdateWrapper<SysUser> uw = new LambdaUpdateWrapper<>();
         uw.eq(SysUser::getId, userId).set(SysUser::getMenuIds, raw);
         baseMapper.update(null, uw);
+        // 用户级菜单覆盖改变后失效目标用户会话，提交后生效；回滚不误踢
+        sessionRevocation.revokeUserAfterCommit(userId);
     }
 
     /** 菜单ID列表 → 逗号分隔串（去重、排序稳定）。 */

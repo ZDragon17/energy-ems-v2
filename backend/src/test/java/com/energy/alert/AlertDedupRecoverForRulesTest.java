@@ -3,6 +3,10 @@ package com.energy.alert;
 import com.energy.alert.entity.AlertRecord;
 import com.energy.alert.mapper.AlertRecordMapper;
 import com.energy.alert.service.AlertDedupService;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,6 +35,15 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AlertDedupRecoverForRulesTest {
 
+    /** 同 AlertRecordStateTest：纯 Mockito 下补注册实体元数据，否则 lambda 解析失败。 */
+    @BeforeAll
+    static void initTableInfo() {
+        if (TableInfoHelper.getTableInfo(AlertRecord.class) == null) {
+            TableInfoHelper.initTableInfo(
+                    new MapperBuilderAssistant(new MybatisConfiguration(), ""), AlertRecord.class);
+        }
+    }
+
     @Mock
     private AlertRecordMapper alertRecordMapper;
 
@@ -46,48 +59,47 @@ class AlertDedupRecoverForRulesTest {
     }
 
     @Test
-    @DisplayName("scope 内 active 记录批量置 recovered 并写 recoverTime")
+    @DisplayName("scope 内 active 记录批量置 recovered 并写 recoverTime，仅写两列而不整实体回写")
     void recoversActiveRecordsForScopedRules() {
         AlertRecord active = new AlertRecord();
         active.setId(296L);
         active.setRuleId(213L);
         active.setStatus("active");
         when(alertRecordMapper.selectList(any())).thenReturn(List.of(active));
+        when(alertRecordMapper.update(any(), any())).thenReturn(1);
 
         int n = alertDedupService.recoverForRules(List.of(213L, 214L), 100L);
 
         assertEquals(1, n);
-        ArgumentCaptor<AlertRecord> captor = ArgumentCaptor.forClass(AlertRecord.class);
-        verify(alertRecordMapper).updateById(captor.capture());
-        AlertRecord updated = captor.getValue();
-        assertEquals("recovered", updated.getStatus());
-        assertTrue(updated.getRecoverTime() != null
-                && !updated.getRecoverTime().isAfter(LocalDateTime.now().plusSeconds(1)));
-    }
-
-    @Test
-    @DisplayName("无 active 记录时返回 0 且不更新")
-    void noActiveRecordsNoUpdate() {
-        when(alertRecordMapper.selectList(any())).thenReturn(List.of());
-
-        assertEquals(0, alertDedupService.recoverForRules(List.of(213L), 100L));
+        verify(alertRecordMapper).update(any(), any());
         verify(alertRecordMapper, never()).updateById(any(AlertRecord.class));
     }
 
     @Test
-    @DisplayName("数值容错：BigDecimal 值不影响恢复路径（合并口径独立于恢复）")
-    void valueFieldPreservedOnRecovery() {
-        AlertRecord active = new AlertRecord();
-        active.setId(1L);
-        active.setRuleId(7L);
-        active.setStatus("active");
-        active.setValue(new BigDecimal("57.1"));
-        when(alertRecordMapper.selectList(any())).thenReturn(List.of(active));
+    @DisplayName("ack 记录也属于未恢复：同批规则下 ack 会被恢复，保留其 ackTime")
+    void recoversAckRecordsToo() {
+        AlertRecord acked = new AlertRecord();
+        acked.setId(297L);
+        acked.setRuleId(213L);
+        acked.setStatus("ack");
+        acked.setAckTime(LocalDateTime.now().minusMinutes(5));
+        when(alertRecordMapper.selectList(any())).thenReturn(List.of(acked));
+        when(alertRecordMapper.update(any(), any())).thenReturn(1);
 
-        alertDedupService.recoverForRules(List.of(7L), null);
+        int n = alertDedupService.recoverForRules(List.of(213L), 100L);
 
-        ArgumentCaptor<AlertRecord> captor = ArgumentCaptor.forClass(AlertRecord.class);
-        verify(alertRecordMapper).updateById(captor.capture());
-        assertEquals(0, new BigDecimal("57.1").compareTo(captor.getValue().getValue()));
+        assertEquals(1, n);
+        verify(alertRecordMapper).update(any(), any());
+        verify(alertRecordMapper, never()).updateById(any(AlertRecord.class));
+    }
+
+    @Test
+    @DisplayName("无 un-recovered 记录时返回 0 且不更新")
+    void noUnrecoveredRecordsNoUpdate() {
+        when(alertRecordMapper.selectList(any())).thenReturn(List.of());
+
+        assertEquals(0, alertDedupService.recoverForRules(List.of(213L), 100L));
+        verify(alertRecordMapper, never()).update(any(), any());
+        verify(alertRecordMapper, never()).updateById(any(AlertRecord.class));
     }
 }

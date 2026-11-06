@@ -6,6 +6,7 @@ import com.energy.common.result.Result;
 import com.energy.vpp.dto.SigningRequest;
 import com.energy.vpp.entity.VppSigning;
 import com.energy.vpp.service.VppSigningService;
+import com.energy.vpp.dto.TerminateRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -64,6 +65,20 @@ public class VppSigningController {
     @PutMapping("/{id}")
     public Result<VppSigning> update(@PathVariable Long id, @Valid @RequestBody SigningRequest req) {
         return Result.success(vppSigningService.update(id, req));
+    }
+
+    /**
+     * 解约：登记生效日期（自该日 00:00 起无效，最后有效日为其前一天）。
+     *
+     * @param id  签约ID
+     * @param req 解约请求（生效日 + 原因）
+     * @return 更新后的签约
+     */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PostMapping("/{id}/terminate")
+    public Result<VppSigning> terminate(@PathVariable Long id,
+                                        @Valid @RequestBody TerminateRequest req) {
+        return Result.success(vppSigningService.terminate(id, req.getEffectiveDate(), req.getReason()));
     }
 
     /**
