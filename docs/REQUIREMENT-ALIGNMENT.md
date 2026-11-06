@@ -45,7 +45,7 @@
 | 项 | 状态 | 证据 / 说明 |
 |---|---|---|
 | dev/test/prod 配置分离 | 已实现 | application-{dev,prod}.yml；test 由 Zonky @DynamicPropertySource 提供 |
-| 日志格式（时间\|级别\|TraceId\|模块\|消息） | 已实现 | TraceIdFilter（MDC，X-Trace-Id 透传）+ logback pattern 实测生效；MyBatis SQL 日志已切 Slf4jImpl 纳入规范；按天滚动保留 30 天 |
+| 日志格式（时间\|级别\|TraceId\|模块\|消息） | 已实现 | traceId 由 OTel tracing 写入 MDC（32 位 W3C，上游经标准 `traceparent` 头透传），TraceIdFilter 把同值写回响应头 `X-Trace-Id` 供报障对查，无追踪上下文时兜底透传合法上游 X-Trace-Id 或生成 8 位短 ID；logback pattern 实测生效；MyBatis SQL 日志已切 Slf4jImpl 纳入规范；按天滚动保留 30 天 |
 | RocketMQ 异步削峰 | 偏差（用户已认可） | 以进程内 TelemetryBuffer（有界队列+定时批量冲刷）替代；compose 中 RocketMQ 服务已移除（41dd4d1） |
 | 缓存策略 | 已实现 | Redis 实时态 TTL 5s；SN 缓存 5min；负缓存 30s |
 | 阿里巴巴手册规约 | 部分 | 命名/分层符合；未引入 P3C 插件扫描 |

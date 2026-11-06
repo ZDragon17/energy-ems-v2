@@ -17,10 +17,10 @@
 
 ## 可观测（M4.2）
 
-- 端点：`/actuator/health|metrics|prometheus`（`show-details: when-authorized`）——已引入 `micrometer-registry-prometheus`，dev 实测 `/actuator/prometheus` 返回 200（JVM/HTTP 等内置指标）；prod 仍只暴露 health；业务侧自定义指标尚未实现（2026-11-02 核验）
-- traceId：TraceIdFilter 每请求生成贯穿 MDC；定时任务（BillSchedule/OfflineScan）自造 traceId
-- 指标：JVM/HTTP/连接池 micrometer 自动；业务侧遥测缓冲水位、redisState 断路器状态自动暴露
-- 生产部署：Prometheus 抓 `/actuator/prometheus`，Grafana 大盘模板随环境配；Zipkin/Jaeger 接入只需补 Micrometer Tracing 依赖 + 端点配置（代码无需改动点）
+- 端点：`/actuator/health|metrics|prometheus`（`show-details: when-authorized`）——已引入 `micrometer-registry-prometheus`，dev 实测 `/actuator/prometheus` 返回 200；prod 仍只暴露 health
+- traceId（2026-11-03 实测）：OTel tracing 写入 MDC（32 位 W3C）——HTTP 请求经 ServerHttpObservationFilter、`@Scheduled` 任务经 Spring 调度观测（`tasks.scheduled.execution`）各自成链，遥测冲刷为每批一条链而非每帧；响应头 `X-Trace-Id` 回传与日志相同的 traceId（前端报障可对查）；上游续链用 W3C `traceparent` 头（带 traceparent 时响应头即上游 traceId）；无追踪上下文时 TraceIdFilter 兜底（合法上游 X-Trace-Id 或 8 位短 ID）。已知：`@Async` 操作日志落库线程未传播上下文（日志为 N/A）；BillScheduleService 仍自造 8 位 traceId 覆盖调度观测的值
+- 指标：JVM/HTTP/连接池/调度任务 micrometer 自动；业务指标 `energy.*` 由 `BusinessMetrics` 集中注册（遥测 received〔仅 source tag〕/dropped/flush、命令 sent、告警 triggered/recovered/evaluate.batch、策略 executed/skipped/action/evaluated/eval.skipped、MQTT inbound；Gauge：telemetry.buffer.usage、mqtt.connected〔仅 mqtt.enabled=true 注册〕）
+- 生产部署：Prometheus 抓 `/actuator/prometheus`，Grafana 大盘模板随环境配；链路追踪导出只需设环境变量 `MANAGEMENT_OTLP_TRACING_ENDPOINT`（如 `http://otel-collector:4318/v1/traces`，鉴权头/超时同前缀配置），代码与 yml 无需改动；采样率 `management.tracing.sampling.probability`（默认 0.1）
 
 ## 熔断降级（M4.3）
 
@@ -81,3 +81,26 @@
 - [ ] 备份任务计划 + 首次恢复演练
 - [ ] M3.3 发票/税务实施前业务签字（卡点 1）
 - [x] CI：`.github/workflows/ci.yml`（后端 `mvn verify` UT+IT 全量 + 前端 build；Zonky 进程内 PG，runner 免 Docker）——远端仓库接入后即生效
+
+## 积木授权运营手册（2026-11-05，随复审二轮收敛更新）
+
+### 角色与门禁（谁能做什么）
+
+| 操作 | 接口 | 权限 |
+|---|---|---|
+| 查看积木清单 | GET /api/licenses/catalog | 平台角色（SUPER_ADMIN 或 admin 角色码） |
+| 查看授权状态 | GET /api/licenses/status/{tenantId} | 本租户自查；SUPER_ADMIN 可查任意租户 |
+| 签发激活码 | POST /api/licenses/generate | **仅 SUPER_ADMIN**（平台侧计费动作） |
+| 激活 | POST /api/licenses/activate/{tenantId} | 本租户自助（激活码绑定签发租户，跨租户拒收）；SUPER_ADMIN 可代激活 |
+| 直接开通/吊销 | POST /api/licenses/grant、/revoke | **仅 SUPER_ADMIN**（开通权下放=计费绕过，复审 P1-2 收敛） |
+
+前端「积木授权」页：签发/开通按钮仅超管可见（isSuperAdmin）；租户管理员保留状态查看与自助激活。全部写操作经 @OpLog 落操作日志（签发/激活/开通/吊销）。
+
+### 运营约定（重要）
+
+1. **新建租户种子必含 admin 积木行（FREE）**——否则该租户连自助激活入口都被模块拦截器 403（激活接口归 admin 模块门）。
+2. **激活码绑定租户**：签发时必选目标租户，码只能被该租户激活；旧格式码（无绑定）激活会 400 提示重签。
+3. **激活码不缩短既有授权**：重放更早到期的码不会把租户已有长授权改短（SQL GREATEST 保留）；缩短/收回只能走吊销。
+4. **签名密钥**：生产必须配置 `energy.license.secret`（≥32 字符，不足启动 fail-fast；`openssl rand -base64 32` 生成）。未配置=启动随机，重启后未激活的码作废（已激活落库不受影响）。
+5. **到期提醒**：平台概览「授权到期提醒」含 30 天内到期与已过期未续的行（已过期标红）；到期租户 API 立即 403（文案区分未开通/已过期请续费），菜单同步隐藏。
+6. **授权定位如实声明**：商业软保护（防误用/续费对账），非防破解边界——私有化客户拿得到 DB。

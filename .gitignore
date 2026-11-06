@@ -24,5 +24,11 @@ frontend/.playwright-cli/
 
 # playwright mcp 会话产物
 .playwright-mcp/
+# Playwright 测试运行产物（截图/trace/error-context）
+frontend/test-results/
+frontend/e2e/screenshots/
+# 异构复审临时产物
+review_*.diff
+review_*.json
 .claude/session-snapshot.md
 ui-audit/
