@@ -74,7 +74,7 @@ async function onSave() {
 .wl-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
   padding: 24px;
 }
 .img-preview {

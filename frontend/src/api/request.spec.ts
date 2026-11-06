@@ -68,12 +68,52 @@ describe('request 拦截器', () => {
 
   it('HTTP 500 提示状态码', async () => {
     await expect(service.get('/x', { adapter: respond(null, 500) })).rejects.toBeInstanceOf(AxiosError)
-    expect(errorToast).toHaveBeenCalledWith('请求失败(500)')
+    // 5xx 提示附 trace=（X-Trace-Id 关联后端日志），前缀固定
+    expect(errorToast).toHaveBeenCalledWith(expect.stringMatching(/^请求失败\(500\)( trace=[0-9a-f]+)?$/))
   })
 
   it('2s 内连续失败只提示一次', async () => {
     await expect(service.get('/x', { adapter: respond({ code: 500, message: 'a' }) })).rejects.toThrow()
     await expect(service.get('/x', { adapter: respond({ code: 500, message: 'b' }) })).rejects.toThrow()
     expect(errorToast).toHaveBeenCalledTimes(1)
+  })
+
+  // ---- 写操作防重复提交（吸收云捷EMS 拦截器思路）----
+  it('写请求完成后 1s 内的重复调用被静默拒绝，不弹错误提示', async () => {
+    await expect(service.post('/dedup', { a: 1 }, { adapter: respond({ code: 0, data: 1 }) })).resolves.toBe(1)
+    const second = service.post('/dedup', { a: 1 }, { adapter: respond({ code: 0, data: 2 }) })
+    await expect(second).rejects.toMatchObject({ __dedup: true })
+    expect(errorToast).not.toHaveBeenCalled()
+    // 窗口过后放行
+    clock += 2_000
+    vi.setSystemTime(clock)
+    await expect(service.post('/dedup', { a: 1 }, { adapter: respond({ code: 0, data: 3 }) })).resolves.toBe(3)
+  })
+
+  it('在途未完成的写请求拒绝并发重复，完成后释放', async () => {
+    let release!: (v: AxiosResponse) => void
+    let capturedConfig!: InternalAxiosRequestConfig
+    const first = service.post('/inflight', {}, {
+      adapter: (config) => new Promise((resolve) => {
+        capturedConfig = config
+        release = resolve
+      })
+    })
+    await expect(service.post('/inflight', {}, { adapter: respond({ code: 0 }) }))
+      .rejects.toMatchObject({ __dedup: true })
+    release({ data: { code: 0, data: 'ok' }, status: 200, statusText: '', headers: {}, config: capturedConfig })
+    await expect(first).resolves.toBe('ok')
+  })
+
+  it('GET 不去重（轮询/多组件并发是合法场景）', async () => {
+    const adapter = respond({ code: 0, data: 1 })
+    await expect(Promise.all([service.get('/poll', { adapter }), service.get('/poll', { adapter })]))
+      .resolves.toEqual([1, 1])
+  })
+
+  it('参数键序不同视为同一请求（稳定序列化）', async () => {
+    await expect(service.post('/order', { a: 1, b: 2 }, { adapter: respond({ code: 0 }) })).resolves.toBeUndefined()
+    await expect(service.post('/order', { b: 2, a: 1 }, { adapter: respond({ code: 0 }) }))
+      .rejects.toMatchObject({ __dedup: true })
   })
 })

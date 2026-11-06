@@ -57,7 +57,7 @@
         <el-table-column label="电量单价(元/kWh)" width="140">
           <template #default="{ row }">{{ fmtNum(row.energyPriceUsed, 4) }}</template>
         </el-table-column>
-        <el-table-column label="单价来源" width="100">
+        <el-table-column label="单价来源" width="110">
           <template #default="{ row }">
             <el-tag v-if="row.priceSource === 'fallback'" type="warning">默认价</el-tag>
             <el-tag v-else-if="row.priceSource === 'signing'" type="success">签约价</el-tag>
@@ -68,8 +68,8 @@
     </div>
 
     <!-- 生成结算（后端 POST /vpp/settlements/{signingId}?period=yyyy-MM，同签约同月不可重复） -->
-    <el-dialog v-model="dialogVisible" title="生成结算" width="440px">
-      <el-form :model="form" label-width="100px">
+    <FormDrawer v-model="dialogVisible" title="生成结算" :size="440" :loading="saving" confirm-text="生成" @submit="onSettle">
+      <el-form :model="form" label-position="top">
         <el-form-item label="签约" required>
           <el-select v-model="form.signingId" placeholder="选择签约" style="width: 100%">
             <el-option
@@ -84,11 +84,7 @@
           <el-date-picker v-model="form.period" type="month" value-format="YYYY-MM" placeholder="yyyy-MM" style="width: 100%" />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="onSettle">生成</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
   </PageContainer>
 </template>
 

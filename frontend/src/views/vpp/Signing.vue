@@ -22,7 +22,8 @@
       </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
-          <StatusTag :value="row.status === 'signed' ? 'signed' : 'unsigned'" />
+          <!-- 直传后端枚举（signed/terminated），不再把已解约折叠成未签约（STATUS_MAP 有中文映射） -->
+          <StatusTag :value="row.status" />
         </template>
       </el-table-column>
       <el-table-column label="签约日期" width="120">
@@ -33,29 +34,35 @@
       </el-table-column>
       <el-table-column v-if="isAdmin" label="操作" width="130" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
 
     <!-- 签约新建/编辑（后端 POST/PUT /vpp/signings 仅管理员） -->
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑签约' : '新建签约'" width="480px">
-      <el-form :model="form" label-width="100px">
+    <FormDrawer
+      v-model="dialogVisible"
+      :title="form.id ? '编辑签约' : '新建签约'"
+      :size="480"
+      :loading="saving"
+      @submit="onSave"
+    >
+      <el-form :model="form" label-position="top">
         <el-form-item label="站点" required>
           <el-select v-model="form.siteId" style="width: 100%">
             <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="可调容量(kW)" required>
-          <el-input-number v-model="form.adjustableKw" :min="0" controls-position="right" style="width: 180px" />
+          <el-input-number v-model="form.adjustableKw" :min="0" controls-position="right" style="width: 100%" />
         </el-form-item>
         <el-form-item label="容量单价">
-          <el-input-number v-model="form.capacityPricePerKw" :min="0" :precision="2" controls-position="right" style="width: 180px" />
+          <el-input-number v-model="form.capacityPricePerKw" :min="0" :precision="2" controls-position="right" style="width: 100%" />
           <div class="price-hint">元/kW·月；留空按历史默认价 15 元/kW·月结算</div>
         </el-form-item>
         <el-form-item label="电量单价">
-          <el-input-number v-model="form.energyPricePerKwh" :min="0" :precision="4" controls-position="right" style="width: 180px" />
+          <el-input-number v-model="form.energyPricePerKwh" :min="0" :precision="4" controls-position="right" style="width: 100%" />
           <div class="price-hint">元/kWh；留空按历史默认价 0.5 元/kWh 结算</div>
         </el-form-item>
         <el-form-item label="签约期">
@@ -69,17 +76,13 @@
           />
         </el-form-item>
         <el-form-item label="状态">
-          <el-select v-model="form.status" style="width: 140px">
+          <el-select v-model="form.status" style="width: 100%">
             <el-option label="已签约" value="signed" />
             <el-option label="未签约" value="unsigned" />
           </el-select>
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="onSave">保存</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
   </PageContainer>
 </template>
 
@@ -131,6 +134,7 @@ async function loadSignings(params: { page: number; size: number }) {
 
 function openDialog(row?: VppSigning) {
   if (row) {
+    // 编辑保留后端原 status（含 terminated）：硬编码回写会把已解约签约静默复活为 signed
     Object.assign(form, row)
     signingRange.value = row.startDate && row.endDate ? [row.startDate, row.endDate] : null
   } else {

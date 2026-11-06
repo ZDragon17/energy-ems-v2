@@ -26,6 +26,12 @@
     </el-row>
 
     <el-row :gutter="16" style="margin-top: 16px">
+      <el-col :span="24">
+        <ComputedPointCard />
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="12">
         <PvForecastCard />
       </el-col>
@@ -54,6 +60,7 @@ import type { PowerCurve, PieItem } from '@/api/revenue'
 import PvForecastCard from '@/components/ai/PvForecastCard.vue'
 import LoadForecastCard from '@/components/ai/LoadForecastCard.vue'
 import ForecastAccuracyCard from '@/components/ai/ForecastAccuracyCard.vue'
+import ComputedPointCard from '@/components/ComputedPointCard.vue'
 
 interface RankItem {
   name: string

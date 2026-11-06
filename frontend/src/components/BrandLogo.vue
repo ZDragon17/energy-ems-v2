@@ -8,8 +8,14 @@
       @error="logoBroken = true"
     />
     <svg v-else class="logo-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="2" y="2" width="28" height="28" rx="7" class="mark-bg" />
-      <path d="M17.8 6 9.5 18.2h5.2L13.6 26l8.9-12.6h-5.4L17.8 6z" class="mark-bolt" />
+      <polygon points="16,4 26.4,10 26.4,22 16,28 5.6,22 5.6,10" fill="none" class="mark-hex" />
+      <line x1="16" y1="16" x2="16" y2="4" class="mark-spoke" />
+      <line x1="16" y1="16" x2="26.4" y2="10" class="mark-spoke" />
+      <line x1="16" y1="16" x2="26.4" y2="22" class="mark-spoke" />
+      <line x1="16" y1="16" x2="16" y2="28" class="mark-spoke" />
+      <line x1="16" y1="16" x2="5.6" y2="22" class="mark-spoke" />
+      <line x1="16" y1="16" x2="5.6" y2="10" class="mark-spoke" />
+      <circle cx="16" cy="16" r="3" class="mark-core" />
     </svg>
     <span v-if="!collapsed" class="logo-text">{{ appStore.systemName }}</span>
   </div>
@@ -49,19 +55,28 @@ watch(
   flex-shrink: 0;
 }
 .logo-mark {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--brand-600) 40%, transparent));
 }
-.mark-bg {
+.mark-hex {
+  stroke: var(--brand-600);
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+}
+.mark-spoke {
+  stroke: var(--brand-600);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.mark-core {
   fill: var(--brand-600);
-}
-.mark-bolt {
-  fill: #fff;
 }
 .logo-text {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   color: var(--text-primary);
 }

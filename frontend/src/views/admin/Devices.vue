@@ -36,14 +36,20 @@
       <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="goDetail(row)">详情</el-button>
-          <el-button size="small" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
 
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑设备' : '新建设备'" width="480px">
-      <el-form :model="form" label-width="90px">
+    <FormDrawer
+      v-model="dialogVisible"
+      :title="form.id ? '编辑设备' : '新建设备'"
+      :size="480"
+      :loading="saving"
+      @submit="onSave"
+    >
+      <el-form :model="form" label-position="top">
         <!-- siteId/productId/sn/name 均为后端 DeviceInstanceRequest 必填项，前端前置校验 -->
         <el-form-item label="产品模板" required>
           <el-select v-model="form.productId" placeholder="选择产品（决定设备类型）" style="width: 100%">
@@ -62,16 +68,12 @@
           <el-input v-model="form.name" />
         </el-form-item>
         <el-form-item label="所属站点" required>
-          <el-select v-model="form.siteId" placeholder="选择站点">
+          <el-select v-model="form.siteId" placeholder="选择站点" style="width: 100%">
             <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="onSave">保存</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
   </PageContainer>
 </template>
 
@@ -128,7 +130,9 @@ onMounted(() => {
 })
 
 function typeOf(row: Device): string {
-  return (row.productId != null ? productCategory.value[row.productId] : undefined) ?? '--'
+  const category = row.productId != null ? productCategory.value[row.productId] : undefined
+  // 列表列与弹窗下拉同一中文映射（此前直出 pcs/inverter 原码，中英混杂）
+  return categoryLabel(category)
 }
 
 function siteName(siteId?: number): string {
@@ -170,6 +174,7 @@ function openDialog(row?: Device) {
   dialogVisible.value = true
 }
 
+const saving = ref(false)
 async function onSave() {
   // 后端 DeviceInstanceRequest：productId/siteId/sn/name 均必填（@NotNull/@NotBlank）
   if (!form.productId) {
@@ -194,8 +199,13 @@ async function onSave() {
     sn: form.sn,
     siteId: form.siteId
   }
-  if (form.id) await updateDevice(form.id, payload)
-  else await createDevice(payload)
+  saving.value = true
+  try {
+    if (form.id) await updateDevice(form.id, payload)
+    else await createDevice(payload)
+  } finally {
+    saving.value = false
+  }
   ElMessage.success('保存成功')
   dialogVisible.value = false
   tableRef.value?.reload()

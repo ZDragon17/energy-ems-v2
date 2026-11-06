@@ -1,20 +1,18 @@
 <template>
   <div class="stat-card">
-    <div class="stat-icon" :style="{ background: iconBg }">
-      <el-icon :size="20" color="#fff">
-        <component :is="icon" />
-      </el-icon>
+    <div class="stat-top">
+      <span class="stat-label">{{ label }}</span>
+      <span v-if="icon" class="stat-icon" :class="tone ?? 'brand'">
+        <el-icon :size="15"><component :is="icon" /></el-icon>
+      </span>
     </div>
-    <div class="stat-main">
-      <div class="stat-label">{{ label }}</div>
-      <div class="stat-value">
-        <span class="num">{{ displayValue }}</span>
-        <span v-if="suffix" class="suffix">{{ suffix }}</span>
-        <span v-if="prefix" class="suffix">{{ prefix }}</span>
-      </div>
-      <div v-if="$slots.extra" class="stat-extra">
-        <slot name="extra" />
-      </div>
+    <div class="stat-value num">
+      <span v-if="prefix" class="affix">{{ prefix }}</span>
+      <span class="num-main">{{ displayValue }}</span>
+      <span v-if="suffix" class="affix">{{ suffix }}</span>
+    </div>
+    <div v-if="$slots.extra" class="stat-extra">
+      <slot name="extra" />
     </div>
   </div>
 </template>
@@ -23,6 +21,7 @@
 import { computed } from 'vue'
 
 // KPI 卡：value 传原始数值走 fmtNum，传字符串则原样展示（如 "--"）
+// 视觉：Apple 式大数字 KPI —— 弱化图标块，标签小字在上、数值为主体
 const props = defineProps<{
   label: string
   value: number | string
@@ -33,14 +32,6 @@ const props = defineProps<{
   tone?: 'brand' | 'success' | 'warning' | 'danger'
 }>()
 
-const TONE_BG: Record<string, string> = {
-  brand: 'linear-gradient(135deg, #2563eb, #3b82f6)',
-  success: 'linear-gradient(135deg, #16a34a, #22c55e)',
-  warning: 'linear-gradient(135deg, #d97706, #f59e0b)',
-  danger: 'linear-gradient(135deg, #dc2626, #ef4444)'
-}
-
-const iconBg = computed(() => TONE_BG[props.tone ?? 'brand'])
 const displayValue = computed(() =>
   typeof props.value === 'number'
     ? props.value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
@@ -50,50 +41,72 @@ const displayValue = computed(() =>
 
 <style scoped>
 .stat-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 18px;
+  padding: 18px 20px 16px;
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
   box-shadow: var(--card-shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
-.stat-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--card-shadow-hover);
+}
+.stat-top {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.stat-main {
-  min-width: 0;
+  justify-content: space-between;
+  gap: 8px;
 }
 .stat-label {
   font-size: 13px;
   color: var(--text-secondary);
 }
+.stat-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.stat-icon.brand {
+  background: color-mix(in srgb, var(--brand-600) 12%, transparent);
+  color: var(--brand-600);
+}
+.stat-icon.success {
+  background: color-mix(in srgb, var(--success-500) 14%, transparent);
+  color: var(--success-text);
+}
+.stat-icon.warning {
+  background: color-mix(in srgb, var(--warning-500) 16%, transparent);
+  color: var(--warning-text);
+}
+.stat-icon.danger {
+  background: color-mix(in srgb, var(--danger-500) 13%, transparent);
+  color: var(--danger-text);
+}
 .stat-value {
-  margin-top: 4px;
+  margin-top: 10px;
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 5px;
 }
-.num {
-  font-size: 22px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+.num-main {
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.1;
   color: var(--text-primary);
 }
-.suffix {
-  font-size: 12px;
+.affix {
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-muted);
 }
 .stat-extra {
-  margin-top: 4px;
+  margin-top: 8px;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 </style>

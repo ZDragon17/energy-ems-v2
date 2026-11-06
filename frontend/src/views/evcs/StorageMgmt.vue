@@ -29,7 +29,12 @@ import PageContainer from '@/components/PageContainer.vue'
 import ChartCard from '@/components/ChartCard.vue'
 import StrategyPanel from '@/components/StrategyPanel.vue'
 import { usePageData } from '@/composables/usePageData'
-import { barChartBase } from '@/utils/chartTheme'
+import { barChartBase, chartPalette, chartSplitLine, chartAxisLabel } from '@/utils/chartTheme'
+
+/** ECharts option 是 JS 对象吃不到 CSS 变量，按 chartTheme 同款机制现读 token（复审意见：禁写死 hex） */
+function cssVar(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
 import request from '@/api/request'
 
 interface StorageData {
@@ -51,6 +56,7 @@ const planEmpty = computed(() => {
 const gaugeOption = computed(() => {
   const stale = storage.data.value?.socStale === true
   const value = stale ? null : Number((storage.data.value?.soc ?? 0).toFixed(2))
+  // 进度弧样式与数据大屏一致：隐藏指针/刻度，轨道用 border-base，进度用品牌色
   return {
     series: [
       {
@@ -60,14 +66,26 @@ const gaugeOption = computed(() => {
         min: 0,
         max: 100,
         radius: '95%',
+        center: ['50%', '58%'],
+        axisLine: {
+          lineStyle: { width: 14, color: [[1, chartSplitLine().lineStyle.color]] as [number, string][] }
+        },
         axisTick: { show: false },
         splitLine: { show: false },
         axisLabel: { show: false },
-        progress: { show: !stale, width: 12 },
+        pointer: { show: false },
+        progress: {
+          show: true,
+          width: 14,
+          roundCap: true,
+          itemStyle: { color: stale ? 'transparent' : chartPalette()[0] }
+        },
         detail: {
+          offsetCenter: [0, '-2%'],
           formatter: stale ? '数据过旧' : '{value}%',
-          fontSize: stale ? 16 : 26,
-          color: stale ? '#d97706' : 'inherit'
+          fontSize: stale ? 16 : 30,
+          fontWeight: 650,
+          color: stale ? cssVar('--warning-text') : chartAxisLabel()
         },
         data: [{ value: value ?? 0, name: 'SOC' }]
       }

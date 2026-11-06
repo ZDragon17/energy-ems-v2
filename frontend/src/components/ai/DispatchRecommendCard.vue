@@ -21,19 +21,21 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
+import type { ECharts } from '@/utils/echarts'
 import AiSiteSelect from './AiSiteSelect.vue'
 import AiErrorAlert from './AiErrorAlert.vue'
 import { useSiteScopedLoad } from './useSiteScopedLoad'
 import { getDispatchRecommend, type DispatchRecommendation } from '@/api/ai'
 import { fmtMoney } from '@/utils/format'
+import { chartPalette } from '@/utils/chartTheme'
 
 const siteId = ref<number | null>(null)
 const load = useSiteScopedLoad<DispatchRecommendation>((id) => getDispatchRecommend(id))
 const rec = load.data
 
 const chartEl = ref<HTMLElement>()
-let chart: echarts.ECharts | null = null
+let chart: ECharts | null = null
 
 onMounted(() => {
   watch(siteId, (id) => void load.load(id), { immediate: false })
@@ -53,6 +55,7 @@ watch(
     if (!chartEl.value) return
     if (!chart) chart = echarts.init(chartEl.value)
     chart.setOption({
+      color: chartPalette(),
       grid: { left: 48, right: 16, top: 32, bottom: 28 },
       legend: { data: ['充电计划', '放电计划'], top: 0, textStyle: { fontSize: 12 } },
       tooltip: { trigger: 'axis', valueFormatter: (x: unknown) => `${Number(x).toFixed(1)} kW` },
@@ -76,7 +79,8 @@ onBeforeUnmount(() => {
 .ai-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   padding: 16px;
 }
 .card-head {

@@ -190,7 +190,7 @@ async function onGenerate(kind: 'daily' | 'monthly') {
 .gen-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
   padding: 14px 16px 2px;
   margin-bottom: 16px;
 }

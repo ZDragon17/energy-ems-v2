@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import type { MenuNode } from '@/api/role'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -14,10 +16,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/bigscreen/BigScreen.vue'),
     // 不标 public：大屏调用的 /dashboard、/revenue、/alert 接口后端均要求登录，
     // 标 public 会让匿名访客先看到空壳再被 401 踢走；走守卫可登录后回跳
-    meta: { title: '数据大屏' }
+    // module 门：bigscreen 为 PREMIUM 积木，未开通租户按守卫拦截（API 另有后端拦截器兜底）
+    meta: { module: 'bigscreen', title: '数据大屏' }
   },
   {
     path: '/',
+    name: 'Layout',
     component: () => import('@/layouts/BasicLayout.vue'),
     redirect: '/dashboard',
     children: [
@@ -26,6 +30,21 @@ const routes: RouteRecordRaw[] = [
         name: 'Dashboard',
         component: () => import('@/views/dashboard/Index.vue'),
         meta: { module: 'dashboard', title: '首页概览', icon: 'Odometer', keepAlive: true }
+      },
+      {
+        path: 'platform',
+        name: 'PlatformOverview',
+        component: () => import('@/views/platform/Overview.vue'),
+        // superOnly：平台运营概览仅超管（后端 @SaCheckRole SUPER_ADMIN 兜底）；
+        // admin 角色码的租户管理员不属于平台方（双角色后台分离）
+        meta: { module: 'admin', title: '平台概览', icon: 'Grid', roles: ['admin'], superOnly: true, keepAlive: true }
+      },
+      {
+        // 客户管理/开通向导（平台方计费与客户开通全流程；仅超管）
+        path: 'platform/tenants',
+        name: 'PlatformTenants',
+        component: () => import('@/views/platform/Tenants.vue'),
+        meta: { module: 'admin', title: '客户管理', icon: 'Shop', roles: ['admin'], superOnly: true, keepAlive: true }
       },
       {
         path: 'strategy/energy-storage',
@@ -46,28 +65,77 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'revenue', title: '收益报表', icon: 'Money', keepAlive: true }
       },
       {
+        // 虚拟电表（compute 积木，PREMIUM）：站点虚拟点位管理，配置属后台管理（限 admin）
+        path: 'compute/points',
+        name: 'ComputePoints',
+        component: () => import('@/views/compute/Points.vue'),
+        meta: { module: 'compute', title: '虚拟电表', icon: 'Coin', roles: ['admin'], keepAlive: true }
+      },
+      {
         path: 'alert/center',
         name: 'AlertCenter',
         component: () => import('@/views/alert/Center.vue'),
         meta: { module: 'alert', title: '告警中心', icon: 'Bell', keepAlive: true }
       },
       {
-        path: 'admin/sites',
-        name: 'AdminSites',
-        component: () => import('@/views/admin/Sites.vue'),
-        meta: { module: 'admin', title: '站点管理', icon: 'OfficeBuilding', roles: ['admin'], keepAlive: true }
+        path: 'workorders',
+        name: 'WorkOrders',
+        component: () => import('@/views/workorder/List.vue'),
+        meta: { module: 'workorder', title: '运维工单', icon: 'Tickets', keepAlive: true }
       },
       {
-        path: 'admin/devices',
-        name: 'AdminDevices',
+        // 资产自助（asset 积木）：站点/设备是客户自有资产，客户租户自助维护（双角色分离）
+        path: 'asset/sites',
+        name: 'AssetSites',
+        component: () => import('@/views/admin/Sites.vue'),
+        meta: { module: 'asset', title: '站点管理', icon: 'OfficeBuilding', keepAlive: true }
+      },
+      {
+        path: 'asset/devices',
+        name: 'AssetDevices',
         component: () => import('@/views/admin/Devices.vue'),
-        meta: { module: 'admin', title: '设备管理', icon: 'Monitor', roles: ['admin'], keepAlive: true }
+        meta: { module: 'asset', title: '设备管理', icon: 'Monitor', keepAlive: true }
+      },
+      {
+        path: 'admin/licenses',
+        name: 'AdminLicenses',
+        component: () => import('@/views/admin/Licenses.vue'),
+        // superOnly：后端 /api/tenants 仅超管；menuPaths 未就绪窗口期租户管理员进入会得到 403 死页
+        meta: { module: 'admin', title: '模块授权', icon: 'Key', roles: ['admin'], superOnly: true, keepAlive: true }
       },
       {
         path: 'admin/users',
         name: 'AdminUsers',
         component: () => import('@/views/admin/Users.vue'),
         meta: { module: 'admin', title: '用户管理', icon: 'User', roles: ['admin'], keepAlive: true }
+      },
+      {
+        // 平台侧角色管理（平台运营账号角色；isOrg=false 走 /system/roles）
+        path: 'admin/roles',
+        name: 'AdminRoles',
+        component: () => import('@/views/admin/Roles.vue'),
+        meta: { module: 'admin', title: '角色管理', icon: 'Key', roles: ['admin'], keepAlive: true }
+      },
+      {
+        // 平台侧菜单管理（菜单树 + 维护，仅超管；新增 C 菜单路径须已登记功能模块）
+        path: 'admin/menus',
+        name: 'AdminMenus',
+        component: () => import('@/views/admin/MenuManage.vue'),
+        meta: { module: 'admin', title: '菜单管理', icon: 'Menu', roles: ['admin'], superOnly: true, keepAlive: true }
+      },
+      {
+        // 平台告警规则模板库（平台维护，客户在告警规则页参考 + 一键引用）
+        path: 'admin/alert-templates',
+        name: 'AdminAlertTemplates',
+        component: () => import('@/views/admin/AlertRuleTemplates.vue'),
+        meta: { module: 'admin', title: '告警规则模板', icon: 'Bell', roles: ['admin'], superOnly: true, keepAlive: true }
+      },
+      {
+        // 平台电价方案模板库（平台维护：模板 CRUD + 费率明细；客户在电价方案页参考并一键引用）
+        path: 'admin/tariff-templates',
+        name: 'AdminTariffTemplates',
+        component: () => import('@/views/admin/TariffTemplates.vue'),
+        meta: { module: 'admin', title: '电价方案模板', icon: 'Money', roles: ['admin'], superOnly: true, keepAlive: true }
       },
       {
         path: 'admin/operation-logs',
@@ -82,16 +150,39 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'admin', title: '产品物模型', icon: 'Cpu', roles: ['admin'], keepAlive: true }
       },
       {
-        path: 'system/alert-rules',
-        name: 'SystemAlertRules',
+        // 告警规则随告警中心归 alert 积木（客户自己的告警配置）
+        path: 'alert/rules',
+        name: 'AlertRules',
         component: () => import('@/views/admin/AlertRules.vue'),
-        meta: { module: 'admin', title: '告警规则', icon: 'Bell', roles: ['admin'], keepAlive: true }
+        meta: { module: 'alert', title: '告警规则', icon: 'Bell', keepAlive: true }
       },
       {
-        path: 'system/tariff-schemes',
-        name: 'SystemTariffSchemes',
+        // 组织管理（客户侧用户/角色自助，双角色各自管理）：复用管理页组件，
+        // 后端 /api/org/** 服务层按会话租户分流（非超管仅本租户）
+        path: 'org/users',
+        name: 'OrgUsers',
+        component: () => import('@/views/admin/Users.vue'),
+        meta: { module: 'asset', title: '用户管理', icon: 'User', keepAlive: true }
+      },
+      {
+        path: 'org/roles',
+        name: 'OrgRoles',
+        component: () => import('@/views/admin/Roles.vue'),
+        meta: { module: 'asset', title: '角色管理', icon: 'Key', keepAlive: true }
+      },
+      {
+        // 用户-站点绑定（客户侧自服务）：复用 UserSites.vue，用户下拉/绑定接口走 org 域
+        path: 'org/user-sites',
+        name: 'OrgUserSites',
+        component: () => import('@/views/admin/UserSites.vue'),
+        meta: { module: 'asset', title: '用户站点绑定', icon: 'Connection', keepAlive: true }
+      },
+      {
+        // 电价方案绑定站点（客户自己的计费配置）——随资产自助下放客户
+        path: 'asset/tariff',
+        name: 'AssetTariffSchemes',
         component: () => import('@/views/admin/TariffSchemes.vue'),
-        meta: { module: 'admin', title: '电价方案', icon: 'Coin', roles: ['admin'], keepAlive: true }
+        meta: { module: 'asset', title: '电价方案', icon: 'Coin', keepAlive: true }
       },
       {
         path: 'system/white-label',
@@ -110,6 +201,42 @@ const routes: RouteRecordRaw[] = [
         name: 'SystemUserSites',
         component: () => import('@/views/admin/UserSites.vue'),
         meta: { module: 'admin', title: '用户站点绑定', icon: 'Connection', roles: ['admin'] }
+      },
+      {
+        path: 'reports',
+        name: 'ReportCenter',
+        component: () => import('@/views/report/Custom.vue'),
+        meta: { module: 'reports', title: '报表中心', icon: 'DataAnalysis', keepAlive: true }
+      },
+      {
+        path: 'carbon',
+        name: 'CarbonReport',
+        component: () => import('@/views/carbon/Report.vue'),
+        meta: { module: 'carbon', title: '能碳报表', icon: 'Sunny', keepAlive: true }
+      },
+      {
+        path: 'demand',
+        name: 'DemandAnalysis',
+        component: () => import('@/views/demand/Analysis.vue'),
+        meta: { module: 'demand', title: '需量分析', icon: 'Histogram', keepAlive: true }
+      },
+      {
+        path: 'oneline',
+        name: 'OneLineDesigner',
+        component: () => import('@/views/oneline/Designer.vue'),
+        meta: { module: 'oneline', title: '一次图设计器', icon: 'Share', roles: ['admin'] }
+      },
+      {
+        path: 'oneline-view',
+        name: 'OneLineRuntime',
+        component: () => import('@/views/oneline/RuntimeView.vue'),
+        meta: { module: 'oneline', title: '一次图运行', icon: 'Connection', keepAlive: true }
+      },
+      {
+        path: 'admin/dashboard-designer',
+        name: 'DashboardDesigner',
+        component: () => import('@/views/dashboard/Designer.vue'),
+        meta: { module: 'bigscreen', title: '大屏设计器', icon: 'Grid', roles: ['admin'] }
       },
       {
         path: 'devices/:id',
@@ -142,10 +269,10 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'evcs', title: '光储充营收', icon: 'Money', keepAlive: true }
       },
       {
-        path: 'wizard/device',
+        path: 'asset/wizard',
         name: 'DeviceWizard',
         component: () => import('@/views/wizard/DeviceWizard.vue'),
-        meta: { module: 'admin', title: '设备接入向导', icon: 'Aim', roles: ['admin'] }
+        meta: { module: 'asset', title: '设备接入向导', icon: 'Aim' }
       },
       {
         path: 'vpp/signing',
@@ -176,6 +303,66 @@ const routes: RouteRecordRaw[] = [
   }
 ]
 
+// ---- 动态菜单路由（能力先行）----
+// sys_menu C 节点的 component 列有值时注册进布局路由（V20 种子暂未填值，填值即生效）；
+// 组件解析不到回退 warn 并跳过，不白屏。静态路由仍是现有页面的权威来源。
+const viewModules = import.meta.glob('../views/**/*.vue')
+let dynamicSynced = false
+
+function resolveView(component: string) {
+  const key = component.replace(/^\/+/, '').replace(/\.vue$/, '')
+  return viewModules[`../views/${key}.vue`] ?? viewModules[`../views/${key}/index.vue`]
+}
+
+/** 把菜单树里带 component 的页面注册为动态路由；返回本次新注册条数 */
+function syncDynamicMenus(tree: MenuNode[]): number {
+  if (dynamicSynced || !tree.length) {
+    return 0
+  }
+  dynamicSynced = true
+  let added = 0
+  const walk = (nodes: MenuNode[]) => {
+    for (const n of nodes) {
+      if (n.type === 'C' && n.path && n.component) {
+        const routeName = 'Dyn' + n.path.replace(/[^a-zA-Z0-9]/g, '')
+        if (!router.getRoutes().some((r) => r.name === routeName)) {
+          const view = resolveView(n.component)
+          if (!view) {
+            console.warn('[menu] 组件不存在，跳过动态路由:', n.component)
+          } else {
+            router.addRoute('Layout', {
+              path: n.path.replace(/^\//, ''),
+              name: routeName,
+              component: view,
+              meta: { title: n.name }
+            })
+            added++
+          }
+        }
+      }
+      if (n.children?.length) {
+        walk(n.children)
+      }
+    }
+  }
+  walk(tree)
+  return added
+}
+
+/**
+ * 登出/换号时移除动态路由并复位标志（复审 P2-7）：
+ * 否则同浏览器换账号登录会继承上一账号注册的路由（跨会话越权面）。
+ * 当前种子 component 为空、暂无实际动态路由，此函数保证填值后语义安全。
+ */
+export function resetDynamicRoutes() {
+  dynamicSynced = false
+  for (const r of router.getRoutes()) {
+    if (typeof r.name === 'string' && r.name.startsWith('Dyn')) {
+      router.removeRoute(r.name)
+    }
+  }
+}
+
 const router = createRouter({
   history: createWebHistory(),
   routes
@@ -183,45 +370,108 @@ const router = createRouter({
 
 type UserStore = ReturnType<typeof useUserStore>
 
-/** 路由是否对当前用户可见：与 BasicLayout 菜单同口径（租户开通模块 + 管理员角色） */
-function canAccess(meta: RouteRecordRaw['meta'], userStore: UserStore): boolean {
+/**
+ * 路由是否对当前用户可见：租户模块（天花板）+ 管理员角色 + 角色菜单分配（子集）。
+ * 菜单裁剪在 menuPathsReady 后生效；未 ready（拉取失败/旧会话）放行由菜单层兜底。
+ */
+function canAccess(meta: RouteRecordRaw['meta'], userStore: UserStore, routePath = ''): boolean {
   const roles = (meta?.roles as string[] | undefined) || []
   // store 的 role 是布尔（isAdmin 语义），非角色字符串；用 isAdmin 判管理路由，
   // 原字符串 includes 永远不匹配导致 admin 页面连超管都进不去（E2E 发现）
   if (roles.length && !userStore.isAdmin) return false
+  // superOnly：平台运营面仅超管（isSuperAdmin 看 rawRoles，admin 角色码不算平台方）
+  if (meta?.superOnly && !userStore.isSuperAdmin) return false
+  // 超管访问平台运营页：superOnly 已是最高门，直接放行（跳过下方模块/菜单路径裁剪）——
+  // 旧版后端菜单未下发 /platform/tenants 等新路径时，直连 URL 或前端补的入口不被误拦；
+  // 新版后端 menuPaths 含该路径后，超管同样放行，行为一致。
+  if (meta?.superOnly && userStore.isSuperAdmin) return true
   const module = meta?.module as string | undefined
-  return !module || userStore.modules.includes(module)
+  // 模块拦截仅在本地快照完整（modules 非空）时生效；快照残缺（旧会话恢复中/失败）
+  // 时放宽给 menuPathsReady 与菜单层兜底，避免信息不足误锁 404。
+  if (module && userStore.modules.length > 0 && !userStore.modules.includes(module)) return false
+  // 角色菜单：菜单页（有 module 元信息）须在可见路径集内；详情页等无 module 路由不受限
+  if (module && userStore.menuPathsReady && routePath && !userStore.menuPaths.includes(routePath)) {
+    return false
+  }
+  return true
 }
 
 /**
  * 无权访问时的落点：第一个可访问的菜单页。
  * 不能固定回 Dashboard——未开通 dashboard 模块的租户会被反复重定向成死循环。
  */
-function fallbackRoute(userStore: UserStore) {
-  const candidates = router.getRoutes().filter((r) => r.meta.module && canAccess(r.meta, userStore))
+export function fallbackRoute(userStore: UserStore) {
+  const candidates = router.getRoutes().filter((r) => {
+    // getRoutes() 的 r.path 已是归一化全路径；防御式补前缀以兼容相对定义
+    const full = r.path.startsWith('/') ? r.path : '/' + r.path
+    return r.meta.module && canAccess(r.meta, userStore, full)
+  })
   // getRoutes 按匹配优先级排序而非声明顺序，首页可访问时优先落首页
   const first = candidates.find((r) => r.name === 'Dashboard') ?? candidates[0]
   return first?.name ? { name: first.name } : null
 }
 
-router.beforeEach((to) => {
+/** 菜单树里授权已过期（locked）的 C 节点路径集 */
+function collectLockedPaths(tree: MenuNode[]): string[] {
+  const locked: string[] = []
+  const walk = (nodes: MenuNode[]) => {
+    for (const n of nodes) {
+      if (n.type === 'C' && n.path && n.locked) locked.push(n.path)
+      if (n.children?.length) walk(n.children)
+    }
+  }
+  walk(tree)
+  return locked
+}
+
+router.beforeEach(async (to) => {
   const userStore = useUserStore()
   if (to.meta.public) return true
   if (!userStore.token) {
     return { name: 'Login', query: { redirect: to.fullPath } }
   }
+  // 会话自愈：token 在但本地快照残缺（升级部署/缓存损坏/旧版本残留）时，
+  // 先经 /auth/me 重建角色与模块快照；令牌失效则登出回登录页，
+  // 不再把用户锁在 404 死页。
+  if (!userStore.userInfo.username) {
+    const ok = await userStore.initSession()
+    if (!ok) return { name: 'Login', query: { redirect: to.fullPath } }
+  }
+  // 菜单树驱动动态路由：本次注册了新路由且当前导航未匹配到任何记录时，重放一次导航
+  if (syncDynamicMenus(userStore.menuTree) > 0 && to.matched.length === 0) {
+    return { path: to.path, query: to.query, hash: to.hash }
+  }
+  const meta = to.meta as RouteRecordRaw['meta']
+  // locked 路径（授权已过期）：菜单已禁用，直访 URL 在守卫层拦截并提示
+  if (meta?.module && userStore.menuTree.length > 0
+      && collectLockedPaths(userStore.menuTree).includes(to.path)) {
+    ElMessage.warning('该功能模块授权已过期，请续费后使用（已返回可访问页面）')
+    const fb = fallbackRoute(userStore)
+    return fb ?? { name: 'NotFound', params: { pathMatch: to.path.slice(1).split('/') } }
+  }
   // 菜单隐藏 ≠ 无权访问：直接敲 URL 也必须按模块/角色拦截
-  if (canAccess(to.meta, userStore)) return true
+  if (canAccess(meta, userStore, to.path)) return true
+  // 无权访问：按原因给出提示，避免静默跳首页让用户困惑
+  const module = meta?.module as string | undefined
+  if (module && userStore.modules.length > 0 && !userStore.modules.includes(module)) {
+    ElMessage.warning('该功能模块未开通，已为你返回可访问页面')
+  } else if (meta?.superOnly && !userStore.isSuperAdmin) {
+    ElMessage.warning('该页面仅平台超级管理员可访问')
+  } else if ((meta?.roles as string[] | undefined)?.length && !userStore.isAdmin) {
+    ElMessage.warning('该页面需要管理员权限')
+  } else if (module && userStore.menuPathsReady && !userStore.menuPaths.includes(to.path)) {
+    ElMessage.warning('该页面未开通或已过期，已为你返回可访问页面')
+  }
   const fallback = fallbackRoute(userStore)
   if (fallback) return fallback
-  // 一个可访问页面都没有（如旧会话缓存缺 modules）：原地展示 404，避免重定向循环
+  // 一个可访问页面都没有：原地展示 404，避免重定向循环（正常会话不应到达）
   return { name: 'NotFound', params: { pathMatch: to.path.slice(1).split('/') } }
 })
 
 // 标签页标题跟随路由（404/登录/各业务页）
 router.afterEach((to) => {
   const title = to.meta.title as string | undefined
-  document.title = title ? `${title} · 工商业能源管理系统` : '工商业能源管理系统'
+  document.title = title ? `${title} · 源枢能源管理平台` : '源枢能源管理平台'
 })
 
 export default router

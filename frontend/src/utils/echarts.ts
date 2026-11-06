@@ -23,3 +23,6 @@ echarts.use([
 ])
 
 export default echarts
+
+/** 图表实例类型（供调用方 `import type { ECharts }` 标注，避免为类型引全量包） */
+export type { ECharts } from 'echarts/core'

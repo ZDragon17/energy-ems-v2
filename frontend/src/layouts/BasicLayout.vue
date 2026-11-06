@@ -1,6 +1,6 @@
 <template>
   <el-container class="layout">
-    <el-aside :width="appStore.sidebarCollapsed ? '64px' : '220px'" class="aside">
+    <el-aside :width="appStore.sidebarCollapsed ? '64px' : '228px'" class="aside">
       <BrandLogo :collapsed="appStore.sidebarCollapsed" />
       <el-scrollbar class="menu-scroll">
         <el-menu
@@ -10,42 +10,63 @@
           :collapse-transition="false"
           class="menu"
         >
-          <template v-for="item in menuItems" :key="item.path">
+          <template v-for="item in sceneMenuItems" :key="item.path">
             <el-sub-menu v-if="item.children?.length" :index="item.path">
               <template #title>
                 <el-icon><component :is="item.icon" /></el-icon>
                 <span>{{ item.title }}</span>
               </template>
-              <el-menu-item v-for="child in item.children" :key="child.path" :index="'/' + child.path">
-                <template #title>{{ child.title }}</template>
+              <el-menu-item
+                v-for="child in item.children"
+                :key="child.path"
+                :index="'/' + child.path"
+                :disabled="child.locked"
+              >
+                <template #title>
+                  <el-icon v-if="child.locked"><Lock /></el-icon>
+                  <span>{{ child.title }}</span>
+                </template>
               </el-menu-item>
             </el-sub-menu>
-            <el-menu-item v-else :index="'/' + item.path">
+            <el-menu-item v-else :index="'/' + item.path" :disabled="item.locked">
               <el-icon><component :is="item.icon" /></el-icon>
-              <template #title>{{ item.title }}</template>
+              <template #title>
+                <el-icon v-if="item.locked"><Lock /></el-icon>
+                <span>{{ item.title }}</span>
+              </template>
             </el-menu-item>
           </template>
         </el-menu>
       </el-scrollbar>
+      <!-- 底部大屏入口：投屏场景常用，放侧栏底比藏进菜单更顺手。
+           仅对开通 bigscreen 积木的租户用户显示（超管投屏走平台概览大屏方向，不常驻此入口） -->
+      <div v-if="bigscreenVisible" class="aside-foot">
+        <el-button text class="bigscreen-btn" @click="openBigscreen">
+          <el-icon :size="16"><DataBoard /></el-icon>
+          <span v-if="!appStore.sidebarCollapsed">数据大屏</span>
+        </el-button>
+      </div>
     </el-aside>
 
     <el-container class="right-side">
       <el-header class="header" :height="`var(--header-height)`">
         <div class="header-left">
-          <el-button text @click="appStore.toggleSidebar()">
+          <el-button text class="collapse-btn" @click="appStore.toggleSidebar()">
             <el-icon :size="18">
               <Expand v-if="appStore.sidebarCollapsed" />
               <Fold v-else />
             </el-icon>
           </el-button>
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: '/dashboard' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: isSuperAdmin ? '/platform' : '/dashboard' }">
+              {{ isSuperAdmin ? '平台概览' : '首页' }}
+            </el-breadcrumb-item>
             <el-breadcrumb-item v-if="route.meta.title">{{ route.meta.title }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>
         <div class="header-right">
-          <el-tooltip :content="theme.theme.value === 'dark' ? '切换亮色' : '切换暗色'">
-            <el-button text class="theme-btn" @click="theme.toggle()">
+          <el-tooltip :content="theme.theme.value === 'dark' ? '切换亮色' : '切换暗色'" placement="bottom">
+            <el-button text class="icon-btn" @click="theme.toggle()">
               <el-icon :size="18">
                 <Sunny v-if="theme.theme.value === 'dark'" />
                 <Moon v-else />
@@ -54,14 +75,19 @@
           </el-tooltip>
           <el-dropdown @command="handleCommand">
             <span class="user">
-              <el-avatar :size="26" class="avatar">
+              <el-avatar :size="28" class="avatar">
                 {{ avatarText }}
               </el-avatar>
-              {{ userStore.userInfo.nickname || userStore.userInfo.username }}
+              <span class="user-name">{{ userStore.userInfo.nickname || userStore.userInfo.username }}</span>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item command="profile">
+                  <el-icon><User /></el-icon>个人中心
+                </el-dropdown-item>
+                <el-dropdown-item command="logout" divided>
+                  <el-icon><SwitchButton /></el-icon>退出登录
+                </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -69,25 +95,33 @@
       </el-header>
       <el-main class="main">
         <!-- 列表/仪表页路由 meta.keepAlive 缓存组件状态：切走再切回不重新请求；
-             向导等未标记页面走普通渲染，避免表单半途状态残留 -->
+             向导等未标记页面不进 include 名单，正常渲染不留缓存。
+             keep-alive 必须常驻：v-if 挂在它上面会在切到非缓存页时把实例连同缓存一起卸载（复审 P1）。
+             include 按组件名累积：KeepAlive 对未声明 name 的 SFC 自动回退用推断名（= 文件名，Vue 3.2.34+）。
+             transition 让页面以轻微上浮淡入，消除旧版「整屏空白→硬切」的生硬感 -->
         <router-view v-slot="{ Component, route: r }">
-          <keep-alive>
-            <component :is="Component" v-if="r.meta.keepAlive" :key="r.name" />
-          </keep-alive>
-          <component :is="Component" v-if="!r.meta.keepAlive" :key="r.name" />
+          <transition name="page">
+            <keep-alive :include="keepAliveNames">
+              <component :is="Component" :key="r.path" :data-keep-alive-note="noteKeepAlive(Component, r)" />
+            </keep-alive>
+          </transition>
         </router-view>
       </el-main>
     </el-container>
   </el-container>
+  <ProfileDialog v-model="profileVisible" />
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
+import type { Component } from 'vue'
+import { ElNotification } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import { useTheme } from '@/composables/useTheme'
 import BrandLogo from '@/components/BrandLogo.vue'
+import ProfileDialog from '@/components/ProfileDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -95,9 +129,66 @@ const userStore = useUserStore()
 const appStore = useAppStore()
 const theme = useTheme()
 
+/** 个人中心弹窗（头像下拉入口：改资料 + 改密码） */
+const profileVisible = ref(false)
+
+// 首登/管理员重置后的强制改密提醒（V55 mustChangePassword）：不阻断使用，
+// 常驻通知直到改密成功（ProfileDialog 置 false → watch 关闭通知）或登出
+let pwdNotifyHandle: { close: () => void } | null = null
+watch(
+  () => userStore.userInfo.mustChangePassword,
+  (v: boolean | undefined) => {
+    if (v && !pwdNotifyHandle) {
+      pwdNotifyHandle = ElNotification.warning({
+        title: '安全提醒：请尽快修改密码',
+        message: '当前使用初始/重置密码，请打开头像菜单 → 个人中心修改密码。',
+        duration: 0
+      })
+    } else if (!v && pwdNotifyHandle) {
+      pwdNotifyHandle.close()
+      pwdNotifyHandle = null
+    }
+  },
+  { immediate: true }
+)
+// 登出置空 userInfo：先关旧通知，防换账号登录叠加第二条
+watch(
+  () => userStore.token,
+  (v) => {
+    if (!v && pwdNotifyHandle) {
+      pwdNotifyHandle.close()
+      pwdNotifyHandle = null
+    }
+  }
+)
+
+/** 平台超管 = 平台运营单域：无业务场景切换，左侧菜单直接是平台运营菜单 */
+const isSuperAdmin = computed(() => userStore.isSuperAdmin)
+
 onMounted(() => {
   appStore.loadWhiteLabel()
+  // 后台重校验可见菜单：管理员调整分配后无需等下次登录（守卫用 localStorage 热数据即时生效）
+  userStore.loadMyMenus()
+  userStore.loadMyMenuTree()
 })
+
+// ---- keep-alive include 名单（渲染期累积，幂等）----
+// meta.keepAlive 的页面把自身组件名（name ?? SFC 推断名）注册进 include；
+// 未注册页面（向导等）渲染时不缓存，实例随路由切换销毁。
+// 约束：include 按组件名匹配，本仓库 SFC 名 = 文件名，必须保证全站 .vue 文件名唯一
+//（新增页面若与既有 keepAlive 页面同名会被误缓存）；已核验当前无同名冲突，
+// 实测 dashboard → 非缓存页 → dashboard，overview 接口仅 1 次请求（缓存生效）。
+const keepAliveNames = ref<string[]>([])
+function noteKeepAlive(Component: Component, r: RouteLocationNormalized): undefined {
+  if (r.meta.keepAlive && Component && typeof Component === 'object') {
+    const def = Component as { name?: string; __name?: string }
+    const name = def.name ?? def.__name
+    if (name && !keepAliveNames.value.includes(name)) {
+      keepAliveNames.value = [...keepAliveNames.value, name]
+    }
+  }
+  return undefined
+}
 
 const avatarText = computed(() => {
   const name = userStore.userInfo.nickname || userStore.userInfo.username || '?'
@@ -108,79 +199,170 @@ interface MenuItem {
   path: string
   title: string
   icon: string
-  children?: Array<{ path: string; title: string }>
+  /** 授权过期锁定：后端菜单树下发 locked=true 时菜单禁用（锁图标+不可点击），不弹窗提示 */
+  locked?: boolean
+  children?: Array<{ path: string; title: string; locked?: boolean }>
 }
 
 /**
- * 菜单 IA（重写定版）：
- * 首页 / 工商储（策略+分析+收益+告警）/ 光储充 / 虚拟电厂 / 系统管理。
- * 修复：储能策略原错挂首页下；admin/products 有路由无菜单入口。
+ * 侧边栏菜单：优先后端菜单树（/me/menu-tree，服务端已按「租户模块 ∩ 角色菜单」剪枝，
+ * 分组/顺序/命名由 sys_menu 驱动，管理员改分配后无需发版）；树为空（未加载/后端未升级）
+ * 时回退静态 IA（legacyMenuItems），滚动部署期不白屏。
  */
+const iconByPath: Record<string, string> = {
+  '/dashboard': 'Odometer',
+  '/platform': 'Monitor',
+  '/storage-group': 'Histogram',
+  '/evcs': 'Lightning',
+  '/vpp': 'Connection',
+  '/system': 'Setting'
+}
+
+function iconOf(path: string | undefined, type: string): string {
+  if (path && iconByPath[path]) {
+    return iconByPath[path]
+  }
+  return type === 'M' ? 'Menu' : 'Document'
+}
+
+/** 侧边栏菜单：菜单树全量平铺（租户与平台超管统一导航形态；场景切换器已停用） */
+const sceneMenuItems = computed<MenuItem[]>(() => {
+  return menuItems.value
+})
+
 const menuItems = computed<MenuItem[]>(() => {
+  const tree = userStore.menuTree
+  if (tree.length) {
+    const items = tree
+      .filter((n) => n.type === 'M')
+      .map((dir) => {
+        const children = (dir.children || [])
+          .filter((c) => c.type === 'C' && c.path)
+          .map((c) => ({ path: (c.path || '').replace(/^\//, ''), title: c.name, locked: !!c.locked }))
+        return { dir, children }
+      })
+      .filter((d) => d.children.length)
+      .map((d): MenuItem => {
+        // 单子节点的目录（如 首页[仅首页概览]）提为一级菜单项，
+        // 避免「首页 → 首页概览」无意义的层级嵌套（超管/租户统一口径）；多子节点目录保持分组
+        if (d.children.length === 1) {
+          const only = d.children[0]
+          return {
+            path: only.path,
+            title: only.title,
+            icon: iconOf('/' + only.path, 'C'),
+            locked: only.locked,
+          }
+        }
+        return {
+          path: (d.dir.path || `dir-${d.dir.id}`).replace(/^\//, ''),
+          title: d.dir.name,
+          icon: iconOf(d.dir.path, d.dir.type),
+          children: d.children,
+        }
+      })
+    // 兼容层（旧版后端）：菜单树未下发客户管理（/platform/tenants）时，超管场景前端补一级入口，
+    // 保证开通向导本地可看；新版后端 menuPaths 含该路径后自动不补，不会重复。
+    if (
+      isSuperAdmin.value &&
+      userStore.menuPathsReady &&
+      !userStore.menuPaths.includes('/platform/tenants') &&
+      !items.some((it) => it.path === 'platform/tenants')
+    ) {
+      const idx = items.findIndex((it) => it.path === 'platform')
+      items.splice(idx >= 0 ? idx + 1 : items.length, 0, {
+        path: 'platform/tenants',
+        title: '客户管理',
+        icon: 'User',
+      })
+    }
+    return items
+  }
+  return legacyMenuItems.value
+})
+
+/** 静态 IA（历史行为，作为菜单树不可用时的兜底） */
+const legacyMenuItems = computed<MenuItem[]>(() => {
   const has = (code: string) => userStore.modules.includes(code)
+  // 角色菜单裁剪：ready 后按后端 /users/me/menus 的路径集过滤（租户模块 ∩ 角色菜单）；
+  // 未 ready（如首次登录拉取失败）不裁剪，避免误锁
+  const menuAllowed = (routePath: string) =>
+    !userStore.menuPathsReady || userStore.menuPaths.includes('/' + routePath)
   const items: MenuItem[] = []
 
-  if (has('dashboard')) {
+  if (has('dashboard') && menuAllowed('dashboard')) {
     items.push({ path: 'dashboard', title: '首页概览', icon: 'Odometer' })
   }
   if (has('storage') || has('energy') || has('revenue') || has('alert')) {
     const storageChildren: NonNullable<MenuItem['children']> = []
-    if (has('storage')) storageChildren.push({ path: 'strategy/energy-storage', title: '储能策略' })
-    if (has('energy')) storageChildren.push({ path: 'energy/analysis', title: '能耗分析' })
-    if (has('revenue')) storageChildren.push({ path: 'revenue/report', title: '收益报表' })
-    if (has('alert')) storageChildren.push({ path: 'alert/center', title: '告警中心' })
-    items.push({ path: 'storage-group', title: '工商储', icon: 'Histogram', children: storageChildren })
+    if (has('storage') && menuAllowed('strategy/energy-storage'))
+      storageChildren.push({ path: 'strategy/energy-storage', title: '储能策略' })
+    if (has('energy') && menuAllowed('energy/analysis'))
+      storageChildren.push({ path: 'energy/analysis', title: '能耗分析' })
+    if (has('revenue') && menuAllowed('revenue/report'))
+      storageChildren.push({ path: 'revenue/report', title: '收益报表' })
+    if (has('alert') && menuAllowed('alert/center'))
+      storageChildren.push({ path: 'alert/center', title: '告警中心' })
+    if (storageChildren.length)
+      items.push({ path: 'storage-group', title: '工商储', icon: 'Histogram', children: storageChildren })
   }
   if (has('evcs')) {
-    items.push({
-      path: 'evcs',
-      title: '光储充',
-      icon: 'Lightning',
-      children: [
-        { path: 'evcs/dashboard', title: '光储充概览' },
-        { path: 'evcs/chargers', title: '充电桩监控' },
-        { path: 'evcs/storage', title: '储能管理' },
-        { path: 'evcs/revenue', title: '光储充营收' }
-      ]
-    })
+    const evcsChildren = [
+      { path: 'evcs/dashboard', title: '光储充概览' },
+      { path: 'evcs/chargers', title: '充电桩监控' },
+      { path: 'evcs/storage', title: '储能管理' },
+      { path: 'evcs/revenue', title: '光储充营收' }
+    ].filter((c) => menuAllowed(c.path))
+    if (evcsChildren.length) {
+      items.push({ path: 'evcs', title: '光储充', icon: 'Lightning', children: evcsChildren })
+    }
   }
   if (has('vpp')) {
-    items.push({
-      path: 'vpp',
-      title: '虚拟电厂',
-      icon: 'Connection',
-      children: [
-        { path: 'vpp/signing', title: '签约管理' },
-        { path: 'vpp/dispatch', title: '调度记录' },
-        { path: 'vpp/settlement', title: '收益结算' }
-      ]
-    })
+    const vppChildren = [
+      { path: 'vpp/signing', title: '签约管理' },
+      { path: 'vpp/dispatch', title: '调度记录' },
+      { path: 'vpp/settlement', title: '收益结算' }
+    ].filter((c) => menuAllowed(c.path))
+    if (vppChildren.length) {
+      items.push({ path: 'vpp', title: '虚拟电厂', icon: 'Connection', children: vppChildren })
+    }
   }
-  if (userStore.isAdmin && has('admin')) {
-    items.push({
-      path: 'system',
-      title: '系统管理',
-      icon: 'Setting',
-      children: [
-        { path: 'admin/sites', title: '站点管理' },
-        { path: 'admin/devices', title: '设备列表' },
-        { path: 'admin/products', title: '产品物模型' },
-        { path: 'wizard/device', title: '设备接入向导' },
-        { path: 'admin/users', title: '用户管理' },
-        { path: 'system/roles', title: '角色管理' },
-        { path: 'system/user-sites', title: '用户站点绑定' },
-        { path: 'system/alert-rules', title: '告警规则' },
-        { path: 'system/tariff-schemes', title: '电价方案' },
-        { path: 'system/white-label', title: '白标设置' },
-        { path: 'admin/operation-logs', title: '操作日志' }
-      ]
-    })
+  if ((userStore.isAdmin || userStore.isSuperAdmin) && has('admin')) {
+    const systemChildren = [
+      // 客户管理/开通向导（平台超管）：客户主表 + 开通 + 白标入口
+      { path: 'platform/tenants', title: '客户管理' },
+      // 平台侧运营管理：平台自己的 用户/角色/菜单（租户侧对应能力在 org 域自服务）
+      { path: 'admin/users', title: '用户管理' },
+      { path: 'admin/roles', title: '角色管理' },
+      { path: 'admin/menus', title: '菜单管理' },
+      { path: 'asset/sites', title: '站点管理' },
+      { path: 'asset/devices', title: '设备列表' },
+      { path: 'admin/products', title: '产品物模型' },
+      { path: 'asset/wizard', title: '设备接入向导' },
+      { path: 'alert/rules', title: '告警规则' },
+      { path: 'asset/tariff', title: '电价方案' },
+      { path: 'admin/operation-logs', title: '操作日志' }
+    ].filter((c) => menuAllowed(c.path))
+    if (systemChildren.length) {
+      items.push({ path: 'system', title: '系统管理', icon: 'Setting', children: systemChildren })
+    }
   }
   return items
 })
 
+/** 大屏入口可见性：租户开通 bigscreen 积木才显示；平台超管不常驻（平台概览后续可做大屏展示） */
+const bigscreenVisible = computed(() => !isSuperAdmin.value && userStore.modules.includes('bigscreen'))
+
+/** 大屏是独立全屏视图（自带 1920×1080 缩放），新标签页打开不打断当前会话 */
+function openBigscreen() {
+  const href = router.resolve('/bigscreen').href
+  window.open(href, '_blank', 'noopener,noreferrer')
+}
+
 async function handleCommand(cmd: string) {
-  if (cmd === 'logout') {
+  if (cmd === 'profile') {
+    profileVisible.value = true
+  } else if (cmd === 'logout') {
     await userStore.logout()
     router.push('/login')
   }
@@ -194,9 +376,22 @@ async function handleCommand(cmd: string) {
 .aside {
   background: var(--bg-card);
   border-right: 1px solid var(--border-base);
-  transition: width 0.2s;
+  transition: width 0.2s ease;
   display: flex;
   flex-direction: column;
+}
+.scene-switcher {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-base);
+}
+.scene-switcher .el-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.scene-switcher .el-radio-button__inner {
+  font-size: 12px;
+  padding: 5px 10px;
 }
 .menu-scroll {
   flex: 1;
@@ -204,10 +399,44 @@ async function handleCommand(cmd: string) {
 .menu {
   border-right: none;
   background: transparent;
+  padding: 4px 8px;
   --el-menu-bg-color: transparent;
   --el-menu-text-color: var(--text-secondary);
   --el-menu-hover-bg-color: var(--bg-hover);
   --el-menu-active-color: var(--brand-600);
+  --el-menu-item-height: 40px;
+}
+/* 菜单项胶囊化：左右留边 + 圆角 + 选中浅色底 */
+.menu :deep(.el-menu-item),
+.menu :deep(.el-sub-menu__title) {
+  border-radius: var(--radius-control);
+  margin-bottom: 2px;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.menu :deep(.el-menu-item.is-active) {
+  background: color-mix(in srgb, var(--brand-600) 10%, transparent);
+  font-weight: 600;
+}
+.menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
+  color: var(--text-primary);
+}
+.menu :deep(.el-menu-item.is-active:hover) {
+  background: color-mix(in srgb, var(--brand-600) 14%, transparent);
+}
+.aside-foot {
+  border-top: 1px solid var(--border-base);
+  padding: 10px 12px;
+  display: flex;
+}
+.bigscreen-btn {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.bigscreen-btn:hover {
+  color: var(--brand-600);
 }
 .right-side {
   min-width: 0;
@@ -218,37 +447,50 @@ async function handleCommand(cmd: string) {
   justify-content: space-between;
   background: var(--bg-card);
   border-bottom: 1px solid var(--border-base);
-  padding: 0 16px;
+  padding: 0 20px;
 }
 .header-left {
   display: flex;
   align-items: center;
   gap: 12px;
 }
+.icon-btn,
+.collapse-btn {
+  color: var(--text-secondary);
+}
 .header-right {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.theme-btn {
-  font-size: 18px;
-}
 .user {
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   color: var(--text-primary);
   outline: none;
+  padding: 4px 6px;
+  border-radius: var(--radius-control);
+  transition: background-color 0.16s ease;
+}
+.user:hover {
+  background: var(--bg-hover);
+}
+.user-name {
+  font-size: 13px;
+  font-weight: 500;
 }
 .avatar {
-  background: var(--brand-600);
+  background: linear-gradient(135deg, var(--brand-500), var(--brand-700));
   color: #fff;
   font-size: 13px;
+  font-weight: 600;
 }
 .main {
   background: var(--bg-page);
   padding: 0;
   overflow-y: auto;
+  scroll-behavior: smooth;
 }
 </style>

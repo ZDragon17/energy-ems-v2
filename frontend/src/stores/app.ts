@@ -15,7 +15,7 @@ function applyFavicon(url: string) {
 }
 
 export const useAppStore = defineStore('app', () => {
-  const systemName = ref('工商业能源管理系统')
+  const systemName = ref('源枢能源管理平台')
   const logoUrl = ref('')
   const loginBgUrl = ref('')
   const sidebarCollapsed = ref(false)

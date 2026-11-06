@@ -220,7 +220,7 @@ async function copyKey() {
 }
 
 function goDevices() {
-  router.push('/admin/devices')
+  router.push('/asset/devices')
 }
 </script>
 
@@ -228,7 +228,7 @@ function goDevices() {
 .wizard {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
   padding: 24px;
 }
 .step-block {

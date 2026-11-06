@@ -17,7 +17,7 @@
           <StatusTag :value="row.status === 1 ? 'enabled' : 'disabled'" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="260" fixed="right">
+      <el-table-column label="操作" width="300" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openThingModel(row)">物模型</el-button>
           <el-button link type="primary" @click="openRegisterMap(row)">寄存器映射</el-button>
@@ -27,9 +27,15 @@
       </el-table-column>
     </ProTable>
 
-    <!-- 产品新建/编辑 -->
-    <el-dialog v-model="productVisible" :title="productForm.id ? '编辑产品' : '新建产品'" width="560px">
-      <el-form :model="productForm" label-width="100px">
+    <!-- 产品新建/编辑（记录表单 → 右侧抽屉；物模型/寄存器映射等工作台面保留对话框） -->
+    <FormDrawer
+      v-model="productVisible"
+      :title="productForm.id ? '编辑产品' : '新建产品'"
+      :size="560"
+      :loading="savingProduct"
+      @submit="onSaveProduct"
+    >
+      <el-form :model="productForm" label-position="top">
         <el-form-item label="品类" required>
           <!-- 从已有产品去重生成 + 允许手输新品类（与接入向导品类卡同源） -->
           <el-select
@@ -65,11 +71,7 @@
           />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="productVisible = false">取消</el-button>
-        <el-button type="primary" :loading="savingProduct" @click="onSaveProduct">保存</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
 
     <!-- 物模型编辑与版本历史 -->
     <el-dialog
@@ -126,14 +128,14 @@
             <el-input v-model="row.metric" placeholder="如 activePower" />
           </template>
         </el-table-column>
-        <el-table-column label="寄存器地址" width="160">
+        <el-table-column label="寄存器地址(4xxxx)" width="160">
           <template #default="{ row }">
             <el-input-number
               v-model="row.registerAddr"
               :min="1"
               :max="65535"
               controls-position="right"
-              placeholder="1~65535"
+              placeholder="如 40001（4xxxx 保持寄存器编号，下发自动换算 0 基址）"
               style="width: 130px"
             />
           </template>

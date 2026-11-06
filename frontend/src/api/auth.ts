@@ -28,6 +28,12 @@ export interface LoginResult {
   modules?: string[]
 }
 
+/** /auth/me 返回的 CurrentUserVO（后端已回填 roles/modules，供会话恢复重建快照） */
+export interface CurrentUser extends AuthUser {
+  roles?: string[]
+  modules?: string[]
+}
+
 export function login(data: LoginPayload) {
   return request.post<unknown, LoginResult>('/auth/login', data)
 }
@@ -38,5 +44,15 @@ export function logout() {
 
 /** /auth/profile 路径不存在（404），后端真实路由为 /auth/me，返回 CurrentUserVO */
 export function getProfile() {
-  return request.get<unknown, AuthUser>('/auth/me')
+  return request.get<unknown, CurrentUser>('/auth/me')
+}
+
+/** 修改当前用户密码（个人中心；需原密码） */
+export function changePassword(data: { oldPassword: string; newPassword: string }) {
+  return request.post<void>('/auth/password', data)
+}
+
+/** 更新当前用户个人信息（个人中心；null 字段不更新） */
+export function updateProfile(data: { nickname?: string; phone?: string; email?: string }) {
+  return request.put<void>('/auth/profile', data)
 }

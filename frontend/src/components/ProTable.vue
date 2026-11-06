@@ -109,26 +109,30 @@ defineExpose({ refresh, reload: load })
 .pro-table {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
-  padding: 16px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+  padding: 16px 16px 20px;
 }
 .pt-search {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.pt-search:empty {
+  display: none;
 }
 .pt-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .pt-pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 12px;
+  margin-top: 16px;
 }
 </style>

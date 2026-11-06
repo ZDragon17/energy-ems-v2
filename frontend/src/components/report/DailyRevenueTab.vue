@@ -63,7 +63,7 @@
       </el-table-column>
     </ProTable>
 
-    <el-dialog v-model="recalcVisible" title="重算日收益" width="420px">
+    <FormDrawer v-model="recalcVisible" title="重算日收益" :size="420" :loading="recalcing" confirm-text="确认重算" @submit="onRecalc">
       <el-alert
         type="warning"
         :closable="false"
@@ -72,7 +72,7 @@
         description="历史收益数字会变化，属金额口径操作；请确认重算依据（如修复了定价或遥测）。"
         style="margin-bottom: 12px"
       />
-      <el-form label-width="80px">
+      <el-form label-position="top">
         <el-form-item label="站点" required>
           <el-select v-model="recalcForm.siteId" placeholder="选择站点" style="width: 100%">
             <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
@@ -82,11 +82,7 @@
           <el-date-picker v-model="recalcForm.date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="recalcVisible = false">取消</el-button>
-        <el-button type="warning" :loading="recalcing" @click="onRecalc">确认重算</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
   </div>
 </template>
 

@@ -35,9 +35,11 @@ export function listAlerts(params: {
   pageSize: number
   level?: string
   status?: string
+  /** 超管下钻：平台概览 → 租户 → 站点，查看该租户告警 */
+  tenantId?: number | string
 }) {
   return request.get<unknown, PageResult<AlertItem>>('/alert/records',
-    { params: { page: params.page, size: params.pageSize, level: params.level, status: params.status } })
+    { params: { page: params.page, size: params.pageSize, level: params.level, status: params.status, tenantId: params.tenantId } })
 }
 
 export function ackAlert(id: number) {

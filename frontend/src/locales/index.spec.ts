@@ -8,9 +8,9 @@ describe('t', () => {
   })
 
   it('命中当前语言包', () => {
-    expect(t('app.title')).toBe('工商业能源管理系统')
+    expect(t('app.title')).toBe('源枢能源管理平台')
     setLocale('en')
-    expect(t('app.title')).toBe('Commercial Energy Management System')
+    expect(t('app.title')).toBe('YuanShu Energy Management Platform')
   })
 
   it('替换全部同名占位符参数', () => {

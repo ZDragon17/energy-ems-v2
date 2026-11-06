@@ -21,7 +21,7 @@
           <template v-else-if="row.initialInvestment == null">
             <el-tag type="warning" disable-transitions>未配置</el-tag>
             <span class="note">{{ row.message || '站点未配置初始投资额' }}</span>
-            <router-link to="/admin/sites" class="link">去配置台账</router-link>
+            <router-link to="/asset/sites" class="link">去配置台账</router-link>
           </template>
           <template v-else-if="row.paybackMonths == null">
             <el-tag type="info" disable-transitions>暂无法测算</el-tag>

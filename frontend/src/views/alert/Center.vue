@@ -5,6 +5,10 @@
 
     <ProTable ref="tableRef" :loader="loadAlerts">
       <template #search>
+        <el-select v-if="isSuperAdmin" v-model="tenantId" placeholder="全部租户" clearable filterable
+          style="width: 160px" @change="refresh">
+          <el-option v-for="t in tenants" :key="t.id" :label="t.name" :value="t.id" />
+        </el-select>
         <el-select v-model="level" placeholder="全部级别" clearable style="width: 140px" @change="refresh">
           <el-option label="紧急" value="urgent" />
           <el-option label="重要" value="important" />
@@ -35,13 +39,20 @@
       <el-table-column label="发生时间" width="150">
         <template #default="{ row }">{{ fmtTime(row.occurTime, true) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="160" fixed="right">
+      <el-table-column label="操作" width="220" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" type="primary" :disabled="row.status !== 'active'" @click="onAck(row)">
+          <!-- ack/recover 后端为 SUPER_ADMIN|admin 角色门：普通用户隐藏（点了必 403） -->
+          <el-button v-if="canManage" size="small" type="primary" plain :disabled="row.status !== 'active'"
+            @click="onAck(row)">
             确认
           </el-button>
-          <el-button size="small" type="success" :disabled="row.status === 'recovered'" @click="onRecover(row)">
+          <el-button v-if="canManage" size="small" type="success" plain :disabled="row.status === 'recovered'"
+            @click="onRecover(row)">
             恢复
+          </el-button>
+          <el-button v-if="canManage && userStore.modules.includes('workorder')" size="small" text type="warning"
+            @click="onTransfer(row)">
+            转工单
           </el-button>
         </template>
       </el-table-column>
@@ -50,14 +61,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { onUnmounted, ref } from 'vue'
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtTime } from '@/utils/format'
 import { listAlerts, ackAlert, recoverAlert } from '@/api/alert'
+import { createFromAlert } from '@/api/workorder'
+import { useRouter } from 'vue-router'
 import { listDevices } from '@/api/device'
+import { subscribeRealtime } from '@/api/realtime'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
 
 /**
  * A2 硬伤修复：绑定后端真实字段 message/occurTime/deviceId
@@ -67,6 +84,20 @@ import { listDevices } from '@/api/device'
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const level = ref('')
 const status = ref('')
+
+/** 超管租户下钻（后端 /api/alert/records 支持 tenantId 参数；列表默认按会话租户过滤） */
+const isSuperAdmin = userStore.isSuperAdmin
+const tenantId = ref<number | undefined>()
+const tenants = ref<{ id: number; name: string }[]>([])
+if (isSuperAdmin) {
+  // 静默拉取租户清单（失败仅无下钻能力，不影响本租户视图）
+  import('@/api/tenant').then(({ getTenants }) => getTenants())
+    .then((rows) => { tenants.value = rows as { id: number; name: string }[] })
+    .catch(() => { /* 保持空选项 */ })
+}
+
+/** ack/recover/转工单 = SUPER_ADMIN|admin 角色门（后端 @SaCheckRole OR），普通用户隐藏 */
+const canManage = isSuperAdmin || (userStore.userInfo.rawRoles ?? []).includes('admin')
 
 const deviceNames = ref<Record<number, string>>({})
 listDevices()
@@ -88,7 +119,8 @@ async function loadAlerts(params: { page: number; size: number }) {
     page: params.page,
     pageSize: params.size,
     level: level.value || undefined,
-    ...(status.value ? { status: status.value } : {})
+    ...(status.value ? { status: status.value } : {}),
+    ...(isSuperAdmin && tenantId.value ? { tenantId: tenantId.value } : {})
   })
   return res as { records?: unknown[]; list?: unknown[]; total?: number }
 }
@@ -108,4 +140,32 @@ async function onRecover(row: { id: number }) {
   ElMessage.success('已恢复')
   tableRef.value?.reload()
 }
+
+const router = useRouter()
+
+/** 告警一键转工单：标题缺省取告警摘要；成功后提示可跳工单页 */
+async function onTransfer(row: { id: number; message?: string }) {
+  await ElMessageBox.confirm(
+    `将告警「${row.message ?? '#' + row.id}」转为运维工单？`,
+    '转工单',
+    { type: 'warning', confirmButtonText: '转单' }
+  )
+  await createFromAlert(row.id)
+  ElMessage.success('已生成工单')
+  router.push('/workorders')
+}
+
+// SSE 实时告警：推送到达即弹提醒并刷新列表（轮询兜底仍在 usePageData/手动刷新）
+const offRealtime = subscribeRealtime((event, data) => {
+  if (event !== 'alert.fired') return
+  const a = data as { level?: string; message?: string; metric?: string }
+  ElNotification({
+    title: '新告警',
+    message: a.message || a.metric || '',
+    type: a.level === 'urgent' ? 'error' : a.level === 'important' ? 'warning' : 'info',
+    duration: 5000
+  })
+  tableRef.value?.reload()
+})
+onUnmounted(() => offRealtime())
 </script>

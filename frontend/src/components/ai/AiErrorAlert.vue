@@ -7,10 +7,10 @@
     :title="`${label}：${bizError}`"
   >
     <template #default>
-      <span>请先到</span>
-      <router-link v-if="isAdmin" to="/admin/sites" class="ai-alert-link">站点管理</router-link>
+      <span>请到</span>
+      <router-link v-if="isAdmin" to="/asset/sites" class="ai-alert-link">站点管理</router-link>
       <span v-else>站点管理（需管理员）</span>
-      <span>配置收益测算台账。</span>
+      <span>为站点接入电表/负荷采集设备并完善站点台账后重试（当前错误原因见上方提示）。</span>
     </template>
   </el-alert>
   <el-alert v-else-if="failError" type="error" :closable="false" show-icon :title="`${label}加载失败：${failError}`">

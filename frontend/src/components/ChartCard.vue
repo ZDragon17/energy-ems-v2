@@ -15,7 +15,10 @@
     </div>
     <div v-else-if="loading" class="chart-state" v-loading="loading" element-loading-text="加载中" />
     <div v-else-if="empty" class="chart-state">
-      <el-empty :image-size="72" description="暂无数据" />
+      <!-- 调用方可传 #empty 定制文案（如告警卡"一切正常"），缺省"暂无数据" -->
+      <slot name="empty">
+        <el-empty :image-size="72" description="暂无数据" />
+      </slot>
     </div>
     <!-- 默认插槽优先：图表卡也可承载表格等自定义内容（如最近告警列表） -->
     <slot v-else-if="$slots.default" />
@@ -57,20 +60,25 @@ const mergedOption = computed<EChartsOption>(() => ({
 .chart-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
   box-shadow: var(--card-shadow);
-  padding: 16px;
+  padding: 20px;
+  transition: box-shadow 0.2s ease;
+}
+.chart-card:hover {
+  box-shadow: var(--card-shadow-hover);
 }
 .chart-head {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 .chart-title {
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
+  letter-spacing: -0.01em;
 }
 .chart-subtitle {
   font-size: 12px;

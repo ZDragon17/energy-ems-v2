@@ -12,6 +12,8 @@ export interface TariffScheme {
   name: string
   /** 计费模式：tou / stepped / demand */
   mode: string
+  /** 1=平台模板 0=租户方案（后端 Integer） */
+  isTemplate?: number
   effectiveDate?: string
   createTime?: string
   updateTime?: string
@@ -120,4 +122,31 @@ export function updateDemand(schemeId: number, demandId: number, data: Omit<Tari
 
 export function deleteDemand(schemeId: number, demandId: number) {
   return request.delete(`/tariff/schemes/${schemeId}/demands/${demandId}`)
+}
+
+// ---- 平台电价模板（客户一键引用；平台侧维护）----
+
+/** 平台电价模板列表（登录可读） */
+export function listTariffTemplates() {
+  return request.get<unknown, TariffScheme[]>('/tariff/templates')
+}
+
+/** 新建平台电价模板（仅平台方；siteId 忽略） */
+export function createTariffTemplate(data: Partial<TariffScheme>) {
+  return request.post<unknown, TariffScheme>('/tariff/templates', data)
+}
+
+/** 更新平台电价模板（仅平台方） */
+export function updateTariffTemplate(id: number, data: Partial<TariffScheme>) {
+  return request.put<unknown, TariffScheme>(`/tariff/templates/${id}`, data)
+}
+
+/** 删除平台电价模板（仅平台方；连同时段/阶梯/需量清理） */
+export function deleteTariffTemplate(id: number) {
+  return request.delete(`/tariff/templates/${id}`)
+}
+
+/** 从模板一键引用为客户站点方案（复制时段/阶梯） */
+export function copyTariffTemplate(templateId: number, siteId: number) {
+  return request.post<unknown, TariffScheme>(`/tariff/templates/${templateId}/copy?siteId=${siteId}`)
 }
