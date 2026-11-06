@@ -14,6 +14,8 @@ export interface UserInfo {
   phone?: string
   email?: string
   tenantId?: number
+  /** 首登/管理员重置后待改密（V55）：App 无改密页，据此提醒引导去 Web 端修改 */
+  mustChangePassword?: boolean
 }
 
 /** 后端 LoginVO */

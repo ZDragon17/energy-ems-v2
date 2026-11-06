@@ -6,21 +6,26 @@
       class="card device-card"
       @tap="goDetail(d.id)"
     >
-      <view class="flex-between">
-        <view class="flex-row">
-          <view class="dot" :class="d.status === 'online' ? 'online' : 'offline'"></view>
-          <text class="device-name">{{ d.name }}</text>
+      <view class="device-main">
+        <view class="device-icon" :class="iconTone(d)">
+          <uni-icons :type="iconOf(d)" size="18" :color="iconColor(iconTone(d))" />
         </view>
-        <text class="text-muted">{{ d.status === 'online' ? '在线' : '离线' }}</text>
-      </view>
-      <view class="flex-row meta">
-        <text class="text-muted">SN：{{ d.sn }}</text>
-        <text class="text-muted type">{{ typeOf(d) }}</text>
+        <view class="device-info">
+          <view class="flex-row">
+            <text class="device-name">{{ d.name }}</text>
+            <view class="chip" :class="d.status === 'online' ? 'success' : 'info'">
+              <view class="chip-dot" />
+              <text>{{ d.status === 'online' ? '在线' : '离线' }}</text>
+            </view>
+          </view>
+          <text class="text-muted sn">SN {{ d.sn }}</text>
+        </view>
+        <uni-icons type="right" size="14" color="#c7c7cc" />
       </view>
     </view>
 
-    <view v-if="!list.length" class="empty">
-      <text class="text-muted">{{ error || '暂无设备' }}</text>
+    <view v-if="!list.length" class="card">
+      <view class="empty-text">{{ error || '暂无设备' }}</view>
     </view>
   </view>
 </template>
@@ -28,6 +33,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { getDeviceList, getProducts, type DeviceItem, type ProductItem } from '@/api/device'
+import { BRAND, SUCCESS, WARNING, DANGER, INFO } from '@/utils/theme'
 
 const list = ref<DeviceItem[]>([])
 const products = ref<ProductItem[]>([])
@@ -43,6 +49,40 @@ function typeOf(d: DeviceItem): string {
   }
   const c = products.value.find((p) => p.id === d.productId)?.category
   return c ? map[c] || c : ''
+}
+
+/** 类型图标与色调（uni-icons 可用名，见 uniicons.css） */
+function iconOf(d: DeviceItem): string {
+  const c = products.value.find((p) => p.id === d.productId)?.category
+  const map: Record<string, string> = {
+    pcs: 'settings-filled',
+    inverter: 'fire',
+    meter: 'bars',
+    charger: 'plus-filled'
+  }
+  return (c && map[c]) || 'gear'
+}
+
+function iconTone(d: DeviceItem): string {
+  const c = products.value.find((p) => p.id === d.productId)?.category
+  const map: Record<string, string> = {
+    pcs: 'brand',
+    inverter: 'warning',
+    meter: 'info',
+    charger: 'success'
+  }
+  return (c && map[c]) || 'brand'
+}
+
+function iconColor(tone: string): string {
+  const map: Record<string, string> = {
+    success: SUCCESS,
+    warning: WARNING,
+    danger: DANGER,
+    info: INFO,
+    brand: BRAND
+  }
+  return map[tone] || BRAND
 }
 
 async function load() {
@@ -67,49 +107,57 @@ onMounted(() => {
 
 <style scoped>
 .device-list {
-  padding-bottom: 40rpx;
+  padding-bottom: 48rpx;
 }
 
 .device-card {
+  padding: 26rpx 28rpx;
+}
+
+.device-main {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+/* 类型图标小色块（同色淡底，与首页 KPI 同语言） */
+.device-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.device-icon.brand {
+  background: var(--brand-tint);
+}
+.device-icon.success {
+  background: rgba(48, 177, 92, 0.12);
+}
+.device-icon.warning {
+  background: rgba(245, 158, 11, 0.14);
+}
+.device-icon.info {
+  background: rgba(142, 142, 147, 0.14);
+}
+
+.device-info {
+  flex: 1;
+  margin: 0 20rpx;
   display: flex;
   flex-direction: column;
-}
-
-.dot {
-  width: 16rpx;
-  height: 16rpx;
-  border-radius: 50%;
-  margin-right: 12rpx;
-}
-
-.dot.online {
-  background: #1aad19;
-}
-
-.dot.offline {
-  background: #ccc;
 }
 
 .device-name {
   font-size: 30rpx;
   font-weight: 600;
+  color: var(--text-1);
+  margin-right: 12rpx;
 }
 
-.meta {
-  margin-top: 12rpx;
-  justify-content: space-between;
-}
-
-.type {
-  background: #f0faf0;
-  color: #1aad19;
-  padding: 4rpx 16rpx;
-  border-radius: 8rpx;
-  font-size: 22rpx;
-}
-
-.empty {
-  text-align: center;
-  padding: 120rpx 0;
+.sn {
+  margin-top: 8rpx;
 }
 </style>

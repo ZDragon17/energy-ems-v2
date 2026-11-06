@@ -1,15 +1,16 @@
 <template>
   <view class="strategy">
     <view class="notice">
-      <text>切换的是「{{ deviceName }}」所在站点的运行策略（站点级），由执行引擎按策略调度；执行引擎默认演练模式，不会直接操作电池充放电。</text>
+      <uni-icons type="info-filled" size="14" color="#b45309" />
+      <text class="notice-text">切换的是「{{ deviceName }}」所在站点的运行策略（站点级），由执行引擎按策略调度；执行引擎默认演练模式，不会直接操作电池充放电。</text>
     </view>
 
     <view v-if="loading" class="state-text text-muted">加载当前策略...</view>
     <view v-else-if="error" class="state-text error">{{ error }}</view>
     <view v-else class="current">
       <text class="text-muted">当前策略：</text>
-      <text v-if="current">{{ current.modeName || current.mode }}（v{{ current.versionNo ?? '-' }}，{{ fmtTime(current.updateTime) }}）</text>
-      <text v-else>站点尚未下发策略</text>
+      <text v-if="current" class="current-value">{{ current.modeName || current.mode }}（v{{ current.versionNo ?? '-' }}，{{ fmtTime(current.updateTime) }}）</text>
+      <text v-else class="current-value">站点尚未下发策略</text>
     </view>
 
     <view class="modes">
@@ -20,7 +21,10 @@
         :class="{ active: current?.mode === m.mode, disabled: submitting }"
         @tap="onSelect(m.mode, m.name)"
       >
-        <text class="mode-name">{{ m.name }}</text>
+        <view class="mode-head">
+          <text class="mode-name">{{ m.name }}</text>
+          <view v-if="current?.mode === m.mode" class="mode-badge">生效中</view>
+        </view>
         <text class="mode-desc">{{ m.desc }}</text>
       </view>
     </view>
@@ -95,11 +99,20 @@ watch(() => props.deviceId, () => loadCurrent(), { immediate: true })
 
 <style scoped>
 .notice {
-  background: #fff8e6;
-  color: #8a6d1f;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  background: rgba(245, 158, 11, 0.1);
   font-size: 24rpx;
-  padding: 16rpx;
-  border-radius: 12rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 14rpx;
+  gap: 10rpx;
+}
+
+.notice-text {
+  flex: 1;
+  color: var(--warning-text);
+  line-height: 1.5;
 }
 
 .state-text,
@@ -108,45 +121,74 @@ watch(() => props.deviceId, () => loadCurrent(), { immediate: true })
   font-size: 26rpx;
 }
 
-.error {
-  color: #ff3b30;
+.current-value {
+  color: var(--text-1);
+  font-weight: 500;
 }
 
+.error {
+  color: var(--danger-text);
+}
+
+/* 模式卡：选中=品牌描边+淡底+生效徽标（与 Web 策略面板同语言） */
 .modes {
   display: flex;
   flex-wrap: wrap;
-  margin: 12rpx -8rpx 0;
+  margin: 16rpx -8rpx 4rpx;
 }
 
 .mode {
   width: calc(50% - 16rpx);
   margin: 8rpx;
-  padding: 20rpx;
+  padding: 22rpx;
   box-sizing: border-box;
-  border: 2rpx solid #eee;
-  border-radius: 12rpx;
+  border: 2rpx solid var(--hairline);
+  border-radius: 16rpx;
+  background: var(--bg-page);
   display: flex;
   flex-direction: column;
+  transition: all 0.18s ease;
 }
 
 .mode.active {
-  border-color: #1aad19;
-  background: #f0faf0;
+  border-color: var(--brand);
+  background: var(--brand-tint);
 }
 
 .mode.disabled {
   opacity: 0.6;
 }
 
+.mode-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .mode-name {
   font-size: 28rpx;
   font-weight: 600;
+  color: var(--text-1);
+}
+
+.mode.active .mode-name {
+  color: var(--brand);
+}
+
+.mode-badge {
+  font-size: 18rpx;
+  color: var(--brand);
+  background: rgba(0, 113, 227, 0.14);
+  border-radius: 999rpx;
+  padding: 2rpx 12rpx;
 }
 
 .mode-desc {
   font-size: 22rpx;
-  color: #999;
-  margin-top: 6rpx;
+  color: var(--text-3);
+  margin-top: 8rpx;
+  line-height: 1.4;
 }
 
 .hint {

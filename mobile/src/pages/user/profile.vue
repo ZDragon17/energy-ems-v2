@@ -2,7 +2,9 @@
   <view class="profile">
     <!-- 用户信息 -->
     <view class="card user-card">
-      <image class="avatar" src="/static/logo.png" mode="aspectFill" />
+      <view class="avatar-wrap">
+        <image class="avatar" src="/static/logo.png" mode="aspectFill" />
+      </view>
       <view class="user-meta">
         <text class="nickname">{{ userInfo.nickname || '未设置' }}</text>
         <text class="phone text-muted">{{ maskPhone(userInfo.phone) }}</text>
@@ -11,12 +13,13 @@
 
     <!-- 通知开关 -->
     <view class="card">
-      <view class="flex-between">
-        <text>推送通知</text>
-        <AppSwitch :checked="notify" color="#1aad19" @change="onNotifyChange" />      </view>
-      <view class="flex-between row2">
-        <text>告警声音</text>
-        <AppSwitch :checked="sound" color="#1aad19" @change="onSoundChange" />
+      <view class="flex-between set-row">
+        <text class="set-label">推送通知</text>
+        <AppSwitch :checked="notify" :color="switchColor" @change="onNotifyChange" />
+      </view>
+      <view class="flex-between set-row">
+        <text class="set-label">告警声音</text>
+        <AppSwitch :checked="sound" :color="switchColor" @change="onSoundChange" />
       </view>
     </view>
 
@@ -29,10 +32,14 @@
 import { ref, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import AppSwitch from '@/components/AppSwitch.vue'
+import { BRAND } from '@/utils/theme'
 
 const userStore = useUserStore()
 const userInfo = userStore.userInfo
 const maskPhone = userStore.maskPhone
+
+/** 开关选中色跟随品牌（theme.ts 单一定义点） */
+const switchColor = BRAND
 
 const notify = ref(true)
 const sound = ref(false)
@@ -70,39 +77,64 @@ onMounted(() => {
   display: flex;
   flex-direction: row;
   align-items: center;
+  padding: 32rpx 28rpx;
+}
+
+/* 头像：品牌渐变光环 */
+.avatar-wrap {
+  padding: 6rpx;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brand), var(--brand-deep));
 }
 
 .avatar {
-  width: 120rpx;
-  height: 120rpx;
+  width: 116rpx;
+  height: 116rpx;
   border-radius: 50%;
   background: #eee;
+  border: 6rpx solid #fff;
 }
 
 .user-meta {
-  margin-left: 24rpx;
+  margin-left: 28rpx;
   display: flex;
   flex-direction: column;
 }
 
 .nickname {
-  font-size: 34rpx;
-  font-weight: 600;
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--text-1);
 }
 
 .phone {
-  margin-top: 8rpx;
+  margin-top: 10rpx;
 }
 
-.row2 {
-  margin-top: 24rpx;
+.set-row {
+  padding: 10rpx 0;
+}
+
+.set-row + .set-row {
+  margin-top: 22rpx;
+}
+
+.set-label {
+  font-size: 28rpx;
+  color: var(--text-1);
 }
 
 .btn-logout {
   margin: 60rpx 40rpx;
-  background: #fff;
-  color: #ff3b30;
-  border-radius: 44rpx;
+  background: var(--bg-card);
+  color: var(--danger-text);
+  border-radius: 24rpx;
   font-size: 30rpx;
+  font-weight: 500;
+  box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.03), 0 8rpx 24rpx rgba(0, 0, 0, 0.04);
+}
+
+.btn-logout::after {
+  border: none;
 }
 </style>

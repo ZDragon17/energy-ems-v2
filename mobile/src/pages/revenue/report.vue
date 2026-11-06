@@ -1,22 +1,26 @@
 <template>
   <view class="report">
-    <!-- 站点选择 + 日/月切换 -->
-    <view class="tabs card">
-      <view class="tab" :class="{ active: type === 'day' }" @tap="switchType('day')">日收益</view>
-      <view class="tab" :class="{ active: type === 'month' }" @tap="switchType('month')">月账单</view>
+    <!-- 站点选择 + 日/月切换：iOS 分段控件样式（灰轨道 + 白色活动块） -->
+    <view class="card seg-card">
+      <view class="seg">
+        <view class="seg-pill" :style="{ transform: `translateX(${type === 'day' ? 0 : 100}%)` }" />
+        <view class="seg-item" :class="{ active: type === 'day' }" @tap="switchType('day')">日收益</view>
+        <view class="seg-item" :class="{ active: type === 'month' }" @tap="switchType('month')">月账单</view>
+      </view>
     </view>
 
     <view v-if="error" class="card error-text">{{ error }}</view>
 
     <!-- 汇总（口径：当前列表合计，冲正行与原行同日相抵） -->
     <view class="card summary">
-      <view>
-        <text class="sum-label">{{ type === 'day' ? '区间收益合计' : '账单合计' }}</text>
+      <view class="sum-block">
+        <!-- 接口单页固定取 31 条：合计口径是「最近 31 天」，标「区间」会让用户以为覆盖任意所选范围 -->
+        <text class="sum-label">{{ type === 'day' ? '近31天收益合计' : '账单合计' }}</text>
         <text class="sum-value">¥{{ fmt2(totalRevenue) }}</text>
       </view>
-      <view>
+      <view class="sum-block right">
         <!-- 日收益记录无电量字段（RevenueDaily 只有金额），日模式展示套利合计而非假 0 电量 -->
-        <text class="sum-label">{{ type === 'day' ? '区间套利合计' : '电量合计' }}</text>
+        <text class="sum-label">{{ type === 'day' ? '近31天套利合计' : '电量合计' }}</text>
         <text class="sum-value">
           {{ type === 'day' ? '¥' + fmt2(totalArbitrage) : fmt2(totalEnergy) + ' kWh' }}
         </text>
@@ -29,7 +33,7 @@
       <view v-for="b in breakdown" :key="b.label" class="row">
         <view class="flex-row">
           <view class="legend-color" :style="{ background: b.color }"></view>
-          <text class="text-muted">{{ b.label }}</text>
+          <text class="text-secondary">{{ b.label }}</text>
         </view>
         <text class="row-revenue">¥{{ fmt2(b.value) }}</text>
       </view>
@@ -103,13 +107,14 @@ const totalArbitrage = computed(() =>
   daily.value.reduce((s, d) => s + (d.arbitrageFee || 0), 0)
 )
 
+/** 构成图例色：引用全局 CSS 变量（inline style 支持 var()），与 token 同源不漂移 */
 const breakdown = computed(() => {
   const last = daily.value[0]
   if (!last) return []
   return [
-    { label: '峰谷套利', value: last.arbitrageFee || 0, color: '#1aad19' },
-    { label: '需量节省', value: last.demandSaveFee || 0, color: '#4a90e2' },
-    { label: '充电收入', value: last.chargeFee || 0, color: '#ff9500' }
+    { label: '峰谷套利', value: last.arbitrageFee || 0, color: 'var(--brand)' },
+    { label: '需量节省', value: last.demandSaveFee || 0, color: 'var(--success)' },
+    { label: '充电收入', value: last.chargeFee || 0, color: 'var(--warning)' }
   ]
 })
 
@@ -159,24 +164,46 @@ onPullDownRefresh(async () => {
 </script>
 
 <style scoped>
-.tabs {
-  display: flex;
-  flex-direction: row;
-  padding: 8rpx;
+.seg-card {
+  padding: 12rpx;
 }
 
-.tab {
+/* iOS 分段控件：灰轨道 + 白色滑动块 + 投影 */
+.seg {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  background: var(--bg-page);
+  border-radius: 16rpx;
+  padding: 6rpx;
+}
+
+.seg-pill {
+  position: absolute;
+  top: 6rpx;
+  left: 6rpx;
+  width: calc(50% - 6rpx);
+  height: calc(100% - 12rpx);
+  background: var(--bg-card);
+  border-radius: 12rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.1);
+  transition: transform 0.22s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.seg-item {
+  position: relative;
   flex: 1;
   text-align: center;
   padding: 16rpx 0;
-  border-radius: 12rpx;
-  color: #666;
+  color: var(--text-2);
   font-size: 28rpx;
+  z-index: 1;
+  transition: color 0.18s ease;
 }
 
-.tab.active {
-  background: #1aad19;
-  color: #fff;
+.seg-item.active {
+  color: var(--text-1);
+  font-weight: 600;
 }
 
 .summary {
@@ -185,30 +212,34 @@ onPullDownRefresh(async () => {
   justify-content: space-between;
 }
 
+.sum-block {
+  flex: 1;
+}
+
+.sum-block.right {
+  text-align: right;
+}
+
 .sum-label {
   display: block;
   font-size: 24rpx;
-  color: #999;
+  color: var(--text-3);
 }
 
 .sum-value {
   display: block;
-  font-size: 36rpx;
-  font-weight: 600;
-  color: #1aad19;
-  margin-top: 8rpx;
-}
-
-.card-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  margin-bottom: 24rpx;
+  font-size: 38rpx;
+  font-weight: 700;
+  color: var(--text-1);
+  margin-top: 10rpx;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
 .legend-color {
   width: 20rpx;
   height: 20rpx;
-  border-radius: 4rpx;
+  border-radius: 6rpx;
   margin-right: 12rpx;
 }
 
@@ -217,8 +248,8 @@ onPullDownRefresh(async () => {
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  padding: 16rpx 0;
-  border-bottom: 1rpx solid #f5f5f5;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid var(--hairline);
   font-size: 26rpx;
 }
 
@@ -228,6 +259,7 @@ onPullDownRefresh(async () => {
 
 .row-period {
   font-weight: 600;
+  color: var(--text-1);
 }
 
 .row-energy {
@@ -237,17 +269,8 @@ onPullDownRefresh(async () => {
 }
 
 .row-revenue {
-  color: #1aad19;
+  color: var(--text-1);
   font-weight: 600;
-}
-
-.error-text {
-  color: #ff3b30;
-  font-size: 26rpx;
-}
-
-.empty-text {
-  text-align: center;
-  padding: 60rpx 0;
+  font-variant-numeric: tabular-nums;
 }
 </style>

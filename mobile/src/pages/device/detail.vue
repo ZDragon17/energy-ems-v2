@@ -1,13 +1,17 @@
 <template>
   <view class="detail">
+    <!-- 设备档案 -->
     <view class="card">
-      <view class="card-title">
-        <text>{{ device?.name || '设备详情' }}</text>
-        <text class="text-muted">{{ device?.status === 'online' ? '在线' : '离线' }}</text>
+      <view class="flex-between">
+        <text class="device-name">{{ device?.name || '设备详情' }}</text>
+        <view class="chip" :class="device?.status === 'online' ? 'success' : 'info'">
+          <view class="chip-dot" />
+          <text>{{ device?.status === 'online' ? '在线' : '离线' }}</text>
+        </view>
       </view>
       <view v-if="device" class="flex-row meta">
-        <text class="text-muted">SN：{{ device.sn }}</text>
-        <text class="text-muted">心跳：{{ fmtTime(device.lastHeartbeat) || '-' }}</text>
+        <text class="text-muted">SN {{ device.sn }}</text>
+        <text class="text-muted">心跳 {{ fmtTime(device.lastHeartbeat) || '-' }}</text>
       </view>
       <view v-if="error" class="error-text">{{ error }}</view>
     </view>
@@ -22,7 +26,7 @@
         {{ stateLoading ? '加载中...' : '暂无实时数据（设备未上报或离线）' }}
       </view>
       <view v-for="e in entries" :key="e.key" class="state-row">
-        <text class="text-muted">{{ e.key }}</text>
+        <text class="text-secondary">{{ e.key }}</text>
         <text class="state-value">{{ e.value }}</text>
       </view>
     </view>
@@ -92,25 +96,22 @@ onMounted(() => {
 
 <style scoped>
 .meta {
-  margin-top: 12rpx;
+  margin-top: 14rpx;
   justify-content: space-between;
 }
 
-.card-title {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 30rpx;
-  font-weight: 600;
+.device-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--text-1);
 }
 
 .state-row {
   display: flex;
   flex-direction: row;
   justify-content: space-between;
-  padding: 16rpx 0;
-  border-bottom: 1rpx solid #f5f5f5;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid var(--hairline);
   font-size: 26rpx;
 }
 
@@ -120,17 +121,7 @@ onMounted(() => {
 
 .state-value {
   font-weight: 600;
-  color: #1aad19;
-}
-
-.error-text {
-  color: #ff3b30;
-  font-size: 26rpx;
-  margin-top: 12rpx;
-}
-
-.empty-text {
-  text-align: center;
-  padding: 40rpx 0;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
 }
 </style>

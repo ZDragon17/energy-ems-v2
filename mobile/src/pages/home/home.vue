@@ -12,21 +12,18 @@
 
     <!-- 4 个数据卡片：口径见 api/home.ts；Stale 表示非今日数据 -->
     <view v-else class="grid">
-      <view class="grid-item card">
-        <text class="grid-label">今日收益</text>
-        <text class="grid-value">¥{{ fmtNum(overview.todayRevenue) }}</text>
-      </view>
-      <view class="grid-item card">
-        <text class="grid-label">储能 SOC{{ overview.socStale ? '（非实时）' : '' }}</text>
-        <text class="grid-value">{{ fmtNum(overview.soc, 0) }}<text class="unit">%</text></text>
-      </view>
-      <view class="grid-item card">
-        <text class="grid-label">变压器负荷率{{ overview.transformerStale ? '（非实时）' : '' }}</text>
-        <text class="grid-value">{{ fmtNum(overview.transformerLoadPct, 1) }}<text class="unit">%</text></text>
-      </view>
-      <view class="grid-item card">
-        <text class="grid-label">今日充电量</text>
-        <text class="grid-value">{{ fmtNum(overview.todayChargeKwh) }}<text class="unit">kWh</text></text>
+      <view v-for="m in kpiCards" :key="m.label" class="grid-item card">
+        <view class="kpi-top">
+          <text class="grid-label">{{ m.label }}</text>
+          <view class="kpi-icon" :class="m.tone">
+            <uni-icons :type="m.icon" size="16" :color="iconColor(m.tone)" />
+          </view>
+        </view>
+        <view class="grid-value-row">
+          <text class="grid-value">{{ m.value }}</text>
+          <text v-if="m.unit" class="unit">{{ m.unit }}</text>
+        </view>
+        <text v-if="m.extra" class="kpi-extra">{{ m.extra }}</text>
       </view>
     </view>
 
@@ -34,7 +31,7 @@
     <view class="card">
       <view class="card-title">
         <text>光伏功率曲线</text>
-        <text class="text-muted">{{ curve?.dataDate || '' }}{{ curve?.stale ? '（历史）' : '' }} 单位：kW</text>
+        <text class="text-muted">{{ curve?.dataDate || '' }}{{ curve?.stale ? '（历史）' : '' }} · kW</text>
       </view>
       <view v-if="curveError" class="error-text">{{ curveError }}</view>
       <view v-else-if="!pvPoints.length" class="text-muted empty-text">{{ loading ? '加载中...' : '暂无功率数据' }}</view>
@@ -43,12 +40,10 @@
           v-for="(item, idx) in pvPoints"
           :key="item.hour"
           class="bar-col"
+          @tap="onBarTap(item)"
         >
           <view class="bar-wrap">
-            <view
-              class="bar"
-              :style="{ height: barHeight(item.value) + 'rpx' }"
-            ></view>
+            <view class="bar" :style="{ height: barHeight(item.value) + 'rpx' }"></view>
           </view>
           <!-- 24 根柱子标签过密，每 4 小时标一次 -->
           <text class="bar-label">{{ idx % 4 === 0 ? item.hour.slice(0, 2) : '' }}</text>
@@ -60,10 +55,16 @@
     <view class="card">
       <view class="card-title"><text>站点运行模式</text></view>
       <view v-if="pcsError" class="error-text">{{ pcsError }}</view>
-      <view v-else-if="!pcsDevices.length" class="text-muted">{{ loading ? '加载中...' : '暂无储能 PCS 设备' }}</view>
+      <view v-else-if="!pcsDevices.length" class="text-muted empty-text">{{ loading ? '加载中...' : '暂无储能 PCS 设备' }}</view>
       <template v-else>
         <picker :range="pcsDevices" range-key="label" :value="pcsIndex" @change="onPcsChange">
-          <view class="picker">目标站点设备：{{ pcsDevices[pcsIndex].label }} ▾</view>
+          <view class="picker-row">
+            <text class="picker-label">目标站点设备</text>
+            <view class="flex-row">
+              <text class="picker-value">{{ pcsDevices[pcsIndex].label }}</text>
+              <uni-icons type="right" size="14" color="#8e8e93" />
+            </view>
+          </view>
         </picker>
         <StrategySwitch :device-id="pcsDevices[pcsIndex].id" :device-name="pcsDevices[pcsIndex].name" />
       </template>
@@ -78,6 +79,7 @@ import { getHomeOverview, getPowerCurve, type HomeOverview, type PowerCurve } fr
 import { getDeviceList, getProducts } from '@/api/device'
 import { getSites } from '@/api/revenue'
 import { errMsg } from '@/api/request'
+import { BRAND, SUCCESS, WARNING, DANGER, INFO } from '@/utils/theme'
 import { fmtNum } from '@/utils/format'
 import StrategySwitch from '@/components/StrategySwitch.vue'
 import { useUserStore } from '@/stores/user'
@@ -114,6 +116,58 @@ const maxValue = computed(() => pvPoints.value.reduce((m, i) => Math.max(m, i.va
 function barHeight(value: number): number {
   // 最高 240rpx；负值（理论上光伏不会出现）按 0 处理
   return Math.round((Math.max(value, 0) / maxValue.value) * 240)
+}
+
+/** 点柱看数：移动端比 hover 可行的读数方式 */
+function onBarTap(item: { hour: string; value: number }) {
+  uni.showToast({ title: `${item.hour} · ${fmtNum(item.value, 1)} kW`, icon: 'none' })
+}
+
+/** KPI 卡：数值深色主体，语义只上图标（与 Web StatCard 同语言，不再整卡染绿） */
+const kpiCards = computed(() => [
+  {
+    label: '今日收益',
+    value: `¥${fmtNum(overview.value.todayRevenue)}`,
+    unit: '',
+    icon: 'wallet',
+    tone: 'success',
+    extra: ''
+  },
+  {
+    label: '储能 SOC',
+    value: fmtNum(overview.value.soc, 0),
+    unit: '%',
+    icon: 'loop',
+    tone: 'brand',
+    extra: overview.value.socStale ? '读数非实时' : ''
+  },
+  {
+    label: '变压器负荷率',
+    value: fmtNum(overview.value.transformerLoadPct, 1),
+    unit: '%',
+    icon: 'bars',
+    tone: 'warning',
+    extra: overview.value.transformerStale ? '读数非实时' : ''
+  },
+  {
+    label: '今日充电量',
+    value: fmtNum(overview.value.todayChargeKwh),
+    unit: 'kWh',
+    icon: 'download-filled',
+    tone: 'brand',
+    extra: ''
+  }
+])
+
+/** uni-icons 颜色取语义色（从 theme.ts 取，与 App.vue token 同源） */
+function iconColor(tone: string): string {
+  const map: Record<string, string> = {
+    success: SUCCESS,
+    warning: WARNING,
+    danger: DANGER,
+    brand: BRAND
+  }
+  return map[tone] || BRAND
 }
 
 /** 储能 PCS 设备 = 产品模板 category 为 pcs 的设备（设备行本身无类型字段），与 Web 策略面板一致 */
@@ -168,7 +222,7 @@ onPullDownRefresh(async () => {
 
 <style scoped>
 .home {
-  padding-bottom: 40rpx;
+  padding-bottom: 48rpx;
 }
 
 .header {
@@ -176,79 +230,106 @@ onPullDownRefresh(async () => {
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  padding: 40rpx 32rpx 20rpx;
+  padding: 40rpx 36rpx 12rpx;
 }
 
 .hello {
   display: block;
-  font-size: 38rpx;
-  font-weight: 600;
+  font-size: 40rpx;
+  font-weight: 700;
+  color: var(--text-1);
+  letter-spacing: -0.01em;
 }
 
 .date {
   display: block;
   font-size: 24rpx;
-  color: #999;
+  color: var(--text-3);
   margin-top: 8rpx;
 }
 
-.error-text {
-  color: #ff3b30;
-  font-size: 26rpx;
-}
-
-.empty-text {
-  text-align: center;
-  padding: 60rpx 0;
-}
-
-.picker {
-  font-size: 26rpx;
-  color: #333;
-  padding: 12rpx 0 20rpx;
-}
-
+/* ---- KPI 2×2 网格（grid 保证两列，不受 box-sizing 影响） ---- */
 .grid {
-  display: flex;
-  flex-wrap: wrap;
-  padding: 0 10rpx;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20rpx;
+  padding: 0 24rpx;
+  margin-bottom: 20rpx;
 }
 
 .grid-item {
-  width: calc(50% - 40rpx);
-  margin: 10rpx;
+  margin: 0;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
 }
 
-.grid-label {
-  font-size: 24rpx;
-  color: #999;
-}
-
-.grid-value {
-  font-size: 44rpx;
-  font-weight: 600;
-  color: #1aad19;
-  margin-top: 12rpx;
-}
-
-.unit {
-  font-size: 24rpx;
-  color: #999;
-  margin-left: 6rpx;
-}
-
-.card-title {
+.kpi-top {
   display: flex;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  font-size: 30rpx;
-  font-weight: 600;
-  margin-bottom: 24rpx;
 }
 
+.grid-label {
+  font-size: 24rpx;
+  color: var(--text-2);
+  flex: 1;
+  margin-right: 8rpx;
+}
+
+/* 图标小色块：同色淡底（与 Web StatCard 同款） */
+.kpi-icon {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 14rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.kpi-icon.brand {
+  background: var(--brand-tint);
+}
+.kpi-icon.success {
+  background: rgba(48, 177, 92, 0.12);
+}
+.kpi-icon.warning {
+  background: rgba(245, 158, 11, 0.14);
+}
+.kpi-icon.danger {
+  background: rgba(255, 59, 48, 0.1);
+}
+
+.grid-value-row {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  margin-top: 16rpx;
+}
+
+.grid-value {
+  font-size: 44rpx;
+  font-weight: 700;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.unit {
+  font-size: 22rpx;
+  color: var(--text-3);
+  margin-left: 6rpx;
+  font-weight: 500;
+}
+
+.kpi-extra {
+  font-size: 20rpx;
+  color: var(--warning-text);
+  margin-top: 8rpx;
+}
+
+/* ---- 光伏柱状图 ---- */
 .chart {
   display: flex;
   flex-direction: row;
@@ -272,15 +353,47 @@ onPullDownRefresh(async () => {
 }
 
 .bar {
-  width: 16rpx;
-  background: linear-gradient(180deg, #4cd964, #1aad19);
-  border-radius: 8rpx 8rpx 0 0;
+  width: 18rpx;
+  background: linear-gradient(180deg, #4d9fff, var(--brand));
+  border-radius: 10rpx 10rpx 0 0;
   min-height: 4rpx;
 }
 
 .bar-label {
   font-size: 20rpx;
-  color: #999;
-  margin-top: 8rpx;
+  color: var(--text-3);
+  margin-top: 10rpx;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 设备选择行 ---- */
+.picker-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--bg-page);
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.picker-label {
+  font-size: 26rpx;
+  color: var(--text-2);
+  white-space: nowrap;
+  margin-right: 16rpx;
+}
+
+.picker-value {
+  flex: 1;
+  text-align: right;
+  font-size: 26rpx;
+  color: var(--text-1);
+  font-weight: 500;
+  margin-right: 8rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 </style>
