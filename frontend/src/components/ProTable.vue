@@ -15,12 +15,12 @@
       :data="rows"
       border
       stripe
-      :empty-text="error ? '加载失败' : '暂无数据'"
+      :empty-text="error ? '加载失败' : emptyText"
       @sort-change="onSortChange"
     >
       <slot />
       <template #empty>
-        <el-empty :image-size="64" :description="error || '暂无数据'">
+        <el-empty :image-size="64" :description="error || emptyText">
           <el-button v-if="error" size="small" type="primary" @click="refresh">重试</el-button>
         </el-empty>
       </template>
@@ -57,11 +57,13 @@ const props = withDefaults(
       list?: unknown[]
       total?: number
     }>
+    /** 空列表引导文案（建议写清「缺什么 + 该做什么」，默认「暂无数据」） */
+    emptyText?: string
     /** 首次加载是否自动执行（含依赖外部筛选初始值时置 false，由页面调 refresh） */
     immediate?: boolean
     defaultPageSize?: number
   }>(),
-  { immediate: true, defaultPageSize: 10 }
+  { immediate: true, defaultPageSize: 10, emptyText: '暂无数据' }
 )
 
 const rows = ref<unknown[]>([])

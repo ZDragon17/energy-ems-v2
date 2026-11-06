@@ -87,14 +87,22 @@ const rules: FormRules = {
     loading.value = true
     try {
       await userStore.login(form.username, form.password)
-      // 落地页分流：redirect 优先；admin 优先落 /platform（平台视角），客户落第一个可见页面
+      // 落地页分流：redirect 优先；admin 优先落 /platform（平台视角），客户按场景分流。
       // 超管（平台运营方）不被站点级 redirect 拽回客户视角：如此前访问 /dashboard 被守卫踢回登录，
       // 重登后应固定落平台概览，而非回到工商储站点页；仅平台级路由（/platform /bigscreen /admin/**）才回跳。
       const redirect = route.query.redirect as string | undefined
+      const scene = userStore.currentScene
+      // 记忆场景命中（上次进过且仍开通）：不再弹选择页，直接回到该场景
+      const sceneRemembered = !!scene && userStore.activeScene === scene.key
       if (redirect && !userStore.isSuperAdmin) {
         router.push(redirect)
       } else if (userStore.isAdmin && userStore.menuPaths.includes('/platform')) {
         router.push('/platform')
+      } else if (userStore.needsScenePicker && !sceneRemembered) {
+        // 多场景租户首次登录（或上次场景已失效）：先进场景选择页
+        router.push('/scene')
+      } else if (scene) {
+        router.push(scene.home)
       } else {
         const { fallbackRoute } = await import('@/router')
         router.push(fallbackRoute(userStore) ?? '/dashboard')

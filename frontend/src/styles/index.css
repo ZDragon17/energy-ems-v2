@@ -164,6 +164,25 @@ a {
   padding: 24px 0;
 }
 
+/* 横向溢出的表格必须给出可拖拽滚动条。
+   Element Plus 默认把 .el-scrollbar__bar.is-horizontal 的高度压到 0，
+   列宽超出容器时右侧列（常含「操作」）对被裁切且无任何可发现提示——
+   走查实测 /asset/sites 溢出 438px、/org/users 367px、/alert/rules 246px。
+   无溢出时 thumb 宽度为 0，本规则不会画出多余轨道。 */
+.el-table .el-scrollbar__bar.is-horizontal {
+  display: block !important;
+  height: 8px;
+  bottom: 2px;
+  opacity: 1;
+}
+.el-table .el-scrollbar__bar.is-horizontal .el-scrollbar__thumb {
+  background: var(--text-secondary);
+  opacity: 0.45;
+}
+.el-table .el-scrollbar__bar.is-horizontal .el-scrollbar__thumb:hover {
+  opacity: 0.7;
+}
+
 /* ---- 分页 ---- */
 .el-pagination {
   --el-pagination-button-bg-color: transparent;

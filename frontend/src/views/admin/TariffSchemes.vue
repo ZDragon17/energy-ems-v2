@@ -40,7 +40,12 @@
       </div>
     </el-card>
 
-    <ProTable ref="tableRef" :loader="loadSchemes">
+    <!-- 空列表不是「没数据」，而是「未配置」：直接给出下一步动作，避免用户以为页面坏了 -->
+    <ProTable
+      ref="tableRef"
+      :loader="loadSchemes"
+      empty-text="该站点尚未配置电价方案，点击右上角「新建方案」创建，或引用上方平台模板"
+    >
       <template #search>
         <el-select v-model="siteId" style="width: 240px" @change="onSiteChange">
           <el-option label="全局默认（site=0）" :value="0" />

@@ -22,7 +22,14 @@
       <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ TYPE_LABELS[row.type] ?? row.type ?? '--' }}</template>
       </el-table-column>
-      <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
+      <!-- 状态前移：10 列合计约 1450px，1280 视口默认只看得到前 5~6 列，
+           关键状态不能落到横向滚动之后才可见（走查实测） -->
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">
+          <StatusTag :value="row.status" />
+        </template>
+      </el-table-column>
+      <el-table-column prop="address" label="地址" min-width="180" show-overflow-tooltip />
       <el-table-column label="装机容量(kW)" width="130">
         <template #default="{ row }">{{ fmtNum(row.capacityKw) }}</template>
       </el-table-column>
@@ -50,12 +57,7 @@
           <el-tag v-else type="warning" size="small">未配置(按 0 计)</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <StatusTag :value="row.status" />
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="240" fixed="right">
+      <el-table-column label="操作" width="210" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
           <el-button size="small" link type="primary" @click="openPricing(row)">充电定价</el-button>

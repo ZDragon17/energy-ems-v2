@@ -1,7 +1,7 @@
 <template>
   <PageContainer>
     <template #title>储能策略</template>
-    <template #description>充放电策略模式选择与下发 · AI 谷充峰放建议</template>
+    <template #description>充放电策略模式配置发布 · AI 谷充峰放建议</template>
     <StrategyPanel />
     <div style="margin-top: 16px">
       <DispatchRecommendCard />

@@ -41,19 +41,22 @@
       </el-table-column>
       <el-table-column label="操作" width="220" fixed="right">
         <template #default="{ row }">
-          <!-- ack/recover 后端为 SUPER_ADMIN|admin 角色门：普通用户隐藏（点了必 403） -->
-          <el-button v-if="canManage" size="small" type="primary" plain :disabled="row.status !== 'active'"
-            @click="onAck(row)">
-            确认
-          </el-button>
-          <el-button v-if="canManage" size="small" type="success" plain :disabled="row.status === 'recovered'"
-            @click="onRecover(row)">
-            恢复
-          </el-button>
-          <el-button v-if="canManage && userStore.modules.includes('workorder')" size="small" text type="warning"
-            @click="onTransfer(row)">
-            转工单
-          </el-button>
+          <!-- ack/recover 后端为 SUPER_ADMIN|admin 角色门：普通用户隐藏（点了必 403）。
+               超管下钻他租户时隐藏操作（ack/recover 按会话租户 404 隔离——下钻=只读观察） -->
+          <template v-if="canOperate">
+            <el-button size="small" type="primary" plain :disabled="row.status !== 'active'"
+              @click="onAck(row)">
+              确认
+            </el-button>
+            <el-button size="small" type="success" plain :disabled="row.status === 'recovered'"
+              @click="onRecover(row)">
+              恢复
+            </el-button>
+            <el-button v-if="userStore.modules.includes('workorder')" size="small" text type="warning"
+              @click="onTransfer(row)">
+              转工单
+            </el-button>
+          </template>
         </template>
       </el-table-column>
     </ProTable>
@@ -61,7 +64,7 @@
 </template>
 
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
@@ -98,6 +101,8 @@ if (isSuperAdmin) {
 
 /** ack/recover/转工单 = SUPER_ADMIN|admin 角色门（后端 @SaCheckRole OR），普通用户隐藏 */
 const canManage = isSuperAdmin || (userStore.userInfo.rawRoles ?? []).includes('admin')
+/** 超管下钻他租户 = 只读观察：ack/recover API 按会话租户 404 隔离（安全设计），操作按钮隐藏 */
+const canOperate = computed(() => canManage && !(isSuperAdmin && !!tenantId.value))
 
 const deviceNames = ref<Record<number, string>>({})
 listDevices()

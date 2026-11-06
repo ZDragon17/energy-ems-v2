@@ -87,6 +87,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import OneLineRenderer from '@/components/oneline/OneLineRenderer.vue'
+import { pickPreferredSiteId } from '@/composables/usePreferredSite'
 import {
   createOneLineDiagram,
   getOneLineDiagram,
@@ -132,10 +133,13 @@ const publishing = ref(false)
 const selected = computed(() => svg.value?.nodes.find((n) => n.id === selectedId.value) ?? null)
 
 listSites({ pageNum: 1, pageSize: 100 })
-  .then((res: unknown) => {
+  .then(async (res: unknown) => {
     const rows = (Array.isArray(res) ? res : (res as { records?: Site[] }).records) ?? []
     sites.value = rows
-    if (rows.length && !siteId.value) siteId.value = rows[0].id
+    // 默认落点挑「有已发布图」的站点（与运行页一致，打开设计器先看到真实图）
+    if (rows.length && !siteId.value) {
+      siteId.value = await pickPreferredSiteId(rows.map((r) => r.id))
+    }
   })
   .catch(() => {})
 

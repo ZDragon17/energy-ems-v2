@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { useAppStore } from '@/stores/app'
 import type { MenuNode } from '@/api/role'
 
 const routes: RouteRecordRaw[] = [
@@ -18,6 +19,14 @@ const routes: RouteRecordRaw[] = [
     // 标 public 会让匿名访客先看到空壳再被 401 踢走；走守卫可登录后回跳
     // module 门：bigscreen 为 PREMIUM 积木，未开通租户按守卫拦截（API 另有后端拦截器兜底）
     meta: { module: 'bigscreen', title: '数据大屏' }
+  },
+  {
+    // 登录后场景选择（工商储 / 光储充 / 虚拟电厂）：独立全屏页，不套布局框架，
+    // 让「进哪个场景」成为登录后的第一个明确动作；单场景租户不经过此页
+    path: '/scene',
+    name: 'ScenePicker',
+    component: () => import('@/views/scene/ScenePicker.vue'),
+    meta: { title: '选择场景' }
   },
   {
     path: '/',
@@ -368,13 +377,14 @@ const router = createRouter({
   routes
 })
 
-type UserStore = ReturnType<typeof useUserStore>
+/** 用户 store 类型（router 守卫与单测共用） */
+export type UserStore = ReturnType<typeof useUserStore>
 
 /**
  * 路由是否对当前用户可见：租户模块（天花板）+ 管理员角色 + 角色菜单分配（子集）。
  * 菜单裁剪在 menuPathsReady 后生效；未 ready（拉取失败/旧会话）放行由菜单层兜底。
  */
-function canAccess(meta: RouteRecordRaw['meta'], userStore: UserStore, routePath = ''): boolean {
+export function canAccess(meta: RouteRecordRaw['meta'], userStore: UserStore, routePath = ''): boolean {
   const roles = (meta?.roles as string[] | undefined) || []
   // store 的 role 是布尔（isAdmin 语义），非角色字符串；用 isAdmin 判管理路由，
   // 原字符串 includes 永远不匹配导致 admin 页面连超管都进不去（E2E 发现）
@@ -450,7 +460,11 @@ router.beforeEach(async (to) => {
     return fb ?? { name: 'NotFound', params: { pathMatch: to.path.slice(1).split('/') } }
   }
   // 菜单隐藏 ≠ 无权访问：直接敲 URL 也必须按模块/角色拦截
-  if (canAccess(meta, userStore, to.path)) return true
+  if (canAccess(meta, userStore, to.path)) {
+    // 当前页面决定当前场景：从收藏/历史记录直接进别的场景页时，侧栏随之切换
+    userStore.syncSceneFromPath(to.path)
+    return true
+  }
   // 无权访问：按原因给出提示，避免静默跳首页让用户困惑
   const module = meta?.module as string | undefined
   if (module && userStore.modules.length > 0 && !userStore.modules.includes(module)) {
@@ -468,10 +482,11 @@ router.beforeEach(async (to) => {
   return { name: 'NotFound', params: { pathMatch: to.path.slice(1).split('/') } }
 })
 
-// 标签页标题跟随路由（404/登录/各业务页）
+// 标签页标题跟随路由（404/登录/各业务页）；平台名用当前白标 systemName，动态白标切租户后一致
 router.afterEach((to) => {
+  const appStore = useAppStore()
   const title = to.meta.title as string | undefined
-  document.title = title ? `${title} · 源枢能源管理平台` : '源枢能源管理平台'
+  document.title = title ? `${title} · ${appStore.systemName}` : appStore.systemName
 })
 
 export default router

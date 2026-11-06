@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { login as apiLogin, logout as apiLogout, getProfile } from '@/api/auth'
 import { getMyMenus, getMyMenuTree, type MenuNode } from '@/api/role'
+import { useAppStore } from '@/stores/app'
+import { SCENES, TENANT_SCENES, sceneByKey, sceneOfPath, type SceneDef, type SceneKey } from '@/constants/scenes'
 
 const TOKEN_KEY = 'ems_token'
 const USER_KEY = 'ems_user'
@@ -9,6 +11,8 @@ const USER_KEY = 'ems_user'
 const MENU_PATHS_KEY = 'ems_menu_paths'
 /** 可见菜单树持久化键：侧边栏渲染来源（会话恢复时先用快照，接口成功后覆盖） */
 const MENU_TREE_KEY = 'ems_menu_tree'
+/** 场景记忆持久化键：JSON map { 用户名: 场景键 }（同一账号回上次场景，换账号不串） */
+const SCENE_KEY = 'ems_scene'
 
 interface UserInfo {
   username: string
@@ -61,6 +65,10 @@ export const useUserStore = defineStore('user', () => {
   const menuState = ref<MenuPathsState>(readMenuPaths())
   const menuTreeState = ref<MenuNode[]>(readMenuTree())
 
+  // 品牌随会话切换：登录/换号读私有白标（会话租户），退出读公共白标（平台）。
+  // 复位先清上一租户自定义，再按当前身份加载，避免跨账号串 Logo。
+  const appStore = useAppStore()
+
   const role = computed(() => userInfo.value.role || '')
   const isAdmin = computed(() => role.value === 'admin')
   const modules = computed(() => userInfo.value.modules || [])
@@ -68,6 +76,88 @@ export const useUserStore = defineStore('user', () => {
   const isSuperAdmin = computed(
     () => (userInfo.value.rawRoles ?? []).includes('SUPER_ADMIN')
   )
+
+  /**
+   * 场景记忆按账号存 { [username]: sceneKey }：
+   * 同一账号下次登录直接回到上次场景，换账号不会串场景（这也是不做全量清理的原因）。
+   */
+  function readSceneMap(): Record<string, string> {
+    try {
+      const raw = localStorage.getItem(SCENE_KEY)
+      if (!raw) return {}
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+    } catch {
+      // 兼容旧格式（单值字符串）与脏数据：读不出就当作没记忆
+      return {}
+    }
+  }
+
+  /** 按当前账号恢复记忆场景（登录/会话自愈后调用） */
+  function restoreScene() {
+    const remembered = readSceneMap()[userInfo.value.username || '']
+    activeScene.value = (sceneByKey(remembered) ? remembered : '') as SceneKey | ''
+  }
+
+  /** 上次进入的场景（登录落地与侧栏过滤依据；'' = 未选择过） */
+  const activeScene = ref<SceneKey | ''>('')
+
+  /**
+   * 当前用户可进入的场景。超管只有一个「平台运营」域；租户按已开通模块判定，
+   * 且菜单树已加载时要求该场景分组下确有可用菜单（未分配菜单的账号不会被引导进空场景）。
+   * 未开通的业务场景不进可选列表（选择页仍会以灰卡展示，引导联系平台开通）。
+   */
+  const availableScenes = computed<SceneDef[]>(() => {
+    if (isSuperAdmin.value) return SCENES.filter((s) => s.key === 'platform')
+    const mods = modules.value
+    const byModule = TENANT_SCENES.filter((s) => s.modules.some((m) => mods.includes(m)))
+    const tree = menuTreeState.value
+    // 菜单树为空（未加载/后端未升级）时退化为纯模块判定，避免登录瞬时空场景
+    if (!tree.length) return byModule
+    return byModule.filter((s) => {
+      const dir = tree.find((n) => n.type === 'M' && s.groups.includes(n.path || ''))
+      if (!dir) return false
+      return (dir.children || []).some((c) => c.type === 'C' && !!c.path && !c.locked)
+    })
+  })
+
+  /** 是否需要场景选择页：只有 ≥2 个已开通场景时才需要（单场景直接进，避免多一次点击） */
+  const needsScenePicker = computed(
+    () => !isSuperAdmin.value && availableScenes.value.length >= 2
+  )
+
+  /** 当前生效场景：记忆值仍可用则用它，否则取第一个已开通场景 */
+  const currentScene = computed<SceneDef | undefined>(() => {
+    const remembered = sceneByKey(activeScene.value)
+    if (remembered && availableScenes.value.some((s) => s.key === remembered.key)) {
+      return remembered
+    }
+    return availableScenes.value[0]
+  })
+
+  /** 切换场景：写当前账号的记忆值（路由跳转由调用方决定） */
+  function setScene(key: SceneKey) {
+    activeScene.value = key
+    const map = readSceneMap()
+    map[userInfo.value.username || ''] = key
+    localStorage.setItem(SCENE_KEY, JSON.stringify(map))
+  }
+
+  // store 首次水合：userInfo 已从 localStorage 恢复，这里按账号还原上次场景
+  restoreScene()
+
+  /**
+   * 让「当前场景」跟随实际打开的页面：直接进 /evcs/** 时侧栏应显示光储充，
+   * 而不是沿用记忆里的工商储。仅在菜单树能判定归属、且该场景已开通时切换。
+   */
+  function syncSceneFromPath(path: string) {
+    if (isSuperAdmin.value) return
+    const scene = sceneOfPath(path, menuTreeState.value)
+    if (!scene) return
+    if (!availableScenes.value.some((s) => s.key === scene.key)) return
+    if (currentScene.value?.key === scene.key) return
+    setScene(scene.key)
+  }
 
   async function login(username: string, password: string) {
     const res = await apiLogin({ username, password }) as any
@@ -88,8 +178,12 @@ export const useUserStore = defineStore('user', () => {
     }
     localStorage.setItem(TOKEN_KEY, res.token)
     localStorage.setItem(USER_KEY, JSON.stringify(userInfo.value))
+    // 换账号登录：按该账号自己的记忆还原场景（避免沿用上一个账号的场景）
+    restoreScene()
     await loadMyMenus()
     await loadMyMenuTree()
+    // 登录成功：按当前租户刷新品牌（私有白标；竞态守卫在 app store 内丢弃过期响应）
+    void appStore.loadWhiteLabel()
   }
 
   /**
@@ -132,10 +226,15 @@ export const useUserStore = defineStore('user', () => {
     userInfo.value = {} as UserInfo
     menuState.value = { paths: [], ready: false }
     menuTreeState.value = []
+    activeScene.value = ''
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
     localStorage.removeItem(MENU_PATHS_KEY)
     localStorage.removeItem(MENU_TREE_KEY)
+    // SCENE_KEY 不删：按账号存的场景记忆要在下次登录继续生效（换账号时按自己的键取值）
+    // 退出：先清掉当前租户自定义品牌，再回平台公共白标（匿名登录页品牌）
+    appStore.resetWhiteLabel()
+    void appStore.loadWhiteLabel()
   }
 
   /**
@@ -167,8 +266,11 @@ export const useUserStore = defineStore('user', () => {
       await logout()
       return false
     }
+    restoreScene()
     await loadMyMenus()
     await loadMyMenuTree()
+    // 会话恢复成功：按当前租户刷新品牌
+    void appStore.loadWhiteLabel()
     return true
   }
 
@@ -185,6 +287,13 @@ export const useUserStore = defineStore('user', () => {
     menuPathsReady: computed(() => menuState.value.ready),
     /** 可见菜单树（侧边栏渲染来源；空数组 = 未加载/后端未升级，侧边栏回退静态菜单） */
     menuTree: computed(() => menuTreeState.value),
+    /** 当前场景与场景集合（登录落地、场景选择页、侧栏菜单过滤共用） */
+    activeScene,
+    availableScenes,
+    needsScenePicker,
+    currentScene,
+    setScene,
+    syncSceneFromPath,
     loadMyMenus,
     loadMyMenuTree,
     login,

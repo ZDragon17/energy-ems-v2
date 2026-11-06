@@ -3,41 +3,19 @@
     <el-aside :width="appStore.sidebarCollapsed ? '64px' : '228px'" class="aside">
       <BrandLogo :collapsed="appStore.sidebarCollapsed" />
       <el-scrollbar class="menu-scroll">
-        <el-menu
-          :default-active="route.path"
-          router
-          :collapse="appStore.sidebarCollapsed"
-          :collapse-transition="false"
-          class="menu"
-        >
-          <template v-for="item in sceneMenuItems" :key="item.path">
-            <el-sub-menu v-if="item.children?.length" :index="item.path">
-              <template #title>
-                <el-icon><component :is="item.icon" /></el-icon>
-                <span>{{ item.title }}</span>
-              </template>
-              <el-menu-item
-                v-for="child in item.children"
-                :key="child.path"
-                :index="'/' + child.path"
-                :disabled="child.locked"
-              >
-                <template #title>
-                  <el-icon v-if="child.locked"><Lock /></el-icon>
-                  <span>{{ child.title }}</span>
-                </template>
-              </el-menu-item>
-            </el-sub-menu>
-            <el-menu-item v-else :index="'/' + item.path" :disabled="item.locked">
-              <el-icon><component :is="item.icon" /></el-icon>
-              <template #title>
-                <el-icon v-if="item.locked"><Lock /></el-icon>
-                <span>{{ item.title }}</span>
-              </template>
-            </el-menu-item>
-          </template>
-        </el-menu>
+        <!-- 场景菜单：随顶部场景切换器变化，只含当前场景的业务分组 -->
+        <SidebarMenuGroup
+          :items="sceneMenuItems"
+          :collapsed="appStore.sidebarCollapsed"
+          :default-openeds="sceneOpeneds"
+          :menu-key="sceneMenuKey"
+        />
       </el-scrollbar>
+      <!-- 通用菜单：首页/组织管理固定在侧栏底部，切场景时位置与顺序都不变 -->
+      <div v-if="commonMenuItems.length" class="common-menu">
+        <div v-if="!appStore.sidebarCollapsed" class="common-menu-title">通用</div>
+        <SidebarMenuGroup :items="commonMenuItems" :collapsed="appStore.sidebarCollapsed" />
+      </div>
       <!-- 底部大屏入口：投屏场景常用，放侧栏底比藏进菜单更顺手。
            仅对开通 bigscreen 积木的租户用户显示（超管投屏走平台概览大屏方向，不常驻此入口） -->
       <div v-if="bigscreenVisible" class="aside-foot">
@@ -57,8 +35,28 @@
               <Fold v-else />
             </el-icon>
           </el-button>
+          <!-- 场景切换：多场景租户常驻顶部，随时换视角；单场景/超管不显示 -->
+          <el-dropdown v-if="userStore.needsScenePicker" trigger="click" @command="switchScene">
+            <span class="scene-switch">
+              <el-icon :size="15"><component :is="userStore.currentScene?.icon || 'Menu'" /></el-icon>
+              <span>{{ userStore.currentScene?.name || '场景' }}</span>
+              <el-icon :size="12"><ArrowDown /></el-icon>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="s in userStore.availableScenes"
+                  :key="s.key"
+                  :command="s.key"
+                  :disabled="s.key === userStore.currentScene?.key"
+                >
+                  {{ s.name }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: isSuperAdmin ? '/platform' : '/dashboard' }">
+            <el-breadcrumb-item :to="{ path: isSuperAdmin ? '/platform' : userStore.currentScene?.home || '/dashboard' }">
               {{ isSuperAdmin ? '平台概览' : '首页' }}
             </el-breadcrumb-item>
             <el-breadcrumb-item v-if="route.meta.title">{{ route.meta.title }}</el-breadcrumb-item>
@@ -113,15 +111,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import type { Component } from 'vue'
 import { ElNotification } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import { useTheme } from '@/composables/useTheme'
+import { COMMON_GROUPS } from '@/constants/scenes'
 import BrandLogo from '@/components/BrandLogo.vue'
 import ProfileDialog from '@/components/ProfileDialog.vue'
+import SidebarMenuGroup from '@/components/SidebarMenuGroup.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -132,9 +132,14 @@ const theme = useTheme()
 /** 个人中心弹窗（头像下拉入口：改资料 + 改密码） */
 const profileVisible = ref(false)
 
-// 首登/管理员重置后的强制改密提醒（V55 mustChangePassword）：不阻断使用，
-// 常驻通知直到改密成功（ProfileDialog 置 false → watch 关闭通知）或登出
+// 首登/管理员重置后的改密提醒（V55 mustChangePassword）：本轮无后端强制门禁，仅「建议改密」、不阻断使用。
+// 刻意不用 duration:0 常驻：通知浮层会物理拦截右上角页面操作按钮的点击（实测新建站点/
+// 新增用户按钮完全点不动），10s 自动消失——提醒目的已达成，改密入口在个人中心长期可见
 let pwdNotifyHandle: { close: () => void } | null = null
+function closePwdNotify() {
+  pwdNotifyHandle?.close()
+  pwdNotifyHandle = null
+}
 watch(
   () => userStore.userInfo.mustChangePassword,
   (v: boolean | undefined) => {
@@ -142,11 +147,13 @@ watch(
       pwdNotifyHandle = ElNotification.warning({
         title: '安全提醒：请尽快修改密码',
         message: '当前使用初始/重置密码，请打开头像菜单 → 个人中心修改密码。',
-        duration: 0
+        duration: 10000,
+        onClose: () => {
+          pwdNotifyHandle = null
+        }
       })
     } else if (!v && pwdNotifyHandle) {
-      pwdNotifyHandle.close()
-      pwdNotifyHandle = null
+      closePwdNotify()
     }
   },
   { immediate: true }
@@ -156,8 +163,7 @@ watch(
   () => userStore.token,
   (v) => {
     if (!v && pwdNotifyHandle) {
-      pwdNotifyHandle.close()
-      pwdNotifyHandle = null
+      closePwdNotify()
     }
   }
 )
@@ -169,8 +175,24 @@ onMounted(() => {
   appStore.loadWhiteLabel()
   // 后台重校验可见菜单：管理员调整分配后无需等下次登录（守卫用 localStorage 热数据即时生效）
   userStore.loadMyMenus()
-  userStore.loadMyMenuTree()
+  // 菜单树回来后按当前页面路径对齐场景：刷新页面时记忆场景与 URL 不一致会被纠正
+  void userStore.loadMyMenuTree().then(() => userStore.syncSceneFromPath(route.path))
 })
+
+// 响应式（R8）：窄视口（<768px，手机/分屏）自动折叠侧边栏——固定 228px 侧边栏
+// 在 390px 视口下占近半宽，标题竖排、表格压扁，页面完全不可用。
+// 仅折叠不锁定：宽屏手动展开不受影响；用户手动切换仍优先（进入窄屏折叠一次）
+const MOBILE_BREAKPOINT = 768
+function applyResponsiveSidebar() {
+  if (window.innerWidth < MOBILE_BREAKPOINT && !appStore.sidebarCollapsed) {
+    appStore.toggleSidebar()
+  }
+}
+onMounted(() => {
+  applyResponsiveSidebar()
+  window.addEventListener('resize', applyResponsiveSidebar)
+})
+onUnmounted(() => window.removeEventListener('resize', applyResponsiveSidebar))
 
 // ---- keep-alive include 名单（渲染期累积，幂等）----
 // meta.keepAlive 的页面把自身组件名（name ?? SFC 推断名）注册进 include；
@@ -208,6 +230,9 @@ interface MenuItem {
  * 侧边栏菜单：优先后端菜单树（/me/menu-tree，服务端已按「租户模块 ∩ 角色菜单」剪枝，
  * 分组/顺序/命名由 sys_menu 驱动，管理员改分配后无需发版）；树为空（未加载/后端未升级）
  * 时回退静态 IA（legacyMenuItems），滚动部署期不白屏。
+ *
+ * 多场景租户（≥2 个已开通场景）只渲染当前场景的分组 + 公共分组（首页/组织管理/平台管理），
+ * 把「工商储 / 光储充 / 虚拟电厂」从平铺混排改成一次只看一个域；单场景租户与超管不过滤。
  */
 const iconByPath: Record<string, string> = {
   '/dashboard': 'Odometer',
@@ -224,11 +249,6 @@ function iconOf(path: string | undefined, type: string): string {
   }
   return type === 'M' ? 'Menu' : 'Document'
 }
-
-/** 侧边栏菜单：菜单树全量平铺（租户与平台超管统一导航形态；场景切换器已停用） */
-const sceneMenuItems = computed<MenuItem[]>(() => {
-  return menuItems.value
-})
 
 const menuItems = computed<MenuItem[]>(() => {
   const tree = userStore.menuTree
@@ -280,6 +300,44 @@ const menuItems = computed<MenuItem[]>(() => {
   }
   return legacyMenuItems.value
 })
+
+/** 侧边栏菜单：按当前场景过滤（多场景租户），单场景/超管保持全量平铺 */
+const sceneMenuItems = computed<MenuItem[]>(() => {
+  const items = menuItems.value
+  const scene = userStore.currentScene
+  if (!userStore.needsScenePicker || !scene) return items
+  const norm = (p: string) => p.replace(/^\//, '')
+  const allowed = new Set(scene.groups.map(norm))
+  return items.filter((it) => allowed.has(it.path))
+})
+
+/** 多场景时场景菜单只有一个分组目录，进场景即展开（不让侧栏只剩一行折叠标题） */
+const sceneOpeneds = computed<string[]>(() => {
+  const scene = userStore.currentScene
+  if (!userStore.needsScenePicker || !scene) return []
+  return scene.groups.map((g) => g.replace(/^\//, ''))
+})
+
+/** 切换场景时重建菜单，使 default-openeds 重新生效，同时清掉上一场景的展开状态 */
+const sceneMenuKey = computed(() => sceneMenuItems.value.map((it) => it.path).join('|'))
+
+/** 通用菜单（首页概览、组织管理、平台/系统管理）：固定在侧栏底部，不随场景切换增删或移位。
+ * 单场景租户与超管不拆分——全量菜单本身就是一个域，拆开反而多一层。
+ */
+const commonMenuItems = computed<MenuItem[]>(() => {
+  if (!userStore.needsScenePicker) return []
+  const norm = (p: string) => p.replace(/^\//, '')
+  const allowed = new Set(COMMON_GROUPS.map(norm))
+  return menuItems.value.filter((it) => allowed.has(it.path))
+})
+
+/** 顶部场景切换：先记选择再跳该场景落地页（跨场景时当前页不属于新场景，必须跳转） */
+function switchScene(key: string) {
+  const target = userStore.availableScenes.find((s) => s.key === key)
+  if (!target) return
+  userStore.setScene(target.key)
+  router.push(target.home)
+}
 
 /** 静态 IA（历史行为，作为菜单树不可用时的兜底） */
 const legacyMenuItems = computed<MenuItem[]>(() => {
@@ -350,8 +408,16 @@ const legacyMenuItems = computed<MenuItem[]>(() => {
   return items
 })
 
-/** 大屏入口可见性：租户开通 bigscreen 积木才显示；平台超管不常驻（平台概览后续可做大屏展示） */
-const bigscreenVisible = computed(() => !isSuperAdmin.value && userStore.modules.includes('bigscreen'))
+/** 大屏入口可见性：租户开通 bigscreen 积木、且后端可见路径含派生运行态 /bigscreen 才显示；
+     平台超管不常驻（平台概览后续可做大屏展示）。菜单未 ready 或已撤销大屏授权时不显示，
+     与路由守卫 canAccess 同源，避免「按钮可见但直访被拒」的断点。 */
+const bigscreenVisible = computed(
+  () =>
+    !isSuperAdmin.value &&
+    userStore.modules.includes('bigscreen') &&
+    userStore.menuPathsReady &&
+    userStore.menuPaths.includes('/bigscreen')
+)
 
 /** 大屏是独立全屏视图（自带 1920×1080 缩放），新标签页打开不打断当前会话 */
 function openBigscreen() {
@@ -380,53 +446,53 @@ async function handleCommand(cmd: string) {
   display: flex;
   flex-direction: column;
 }
-.scene-switcher {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-base);
+/* 顶部场景切换器（旧版侧栏 radio 切换器已随场景入口重构移除） */
+.scene-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--brand-600);
+  background: color-mix(in srgb, var(--brand-600) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand-600) 22%, transparent);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.16s ease;
 }
-.scene-switcher .el-radio-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.scene-switcher .el-radio-button__inner {
-  font-size: 12px;
-  padding: 5px 10px;
+.scene-switch:hover {
+  background: color-mix(in srgb, var(--brand-600) 16%, transparent);
 }
 .menu-scroll {
   flex: 1;
 }
-.menu {
-  border-right: none;
-  background: transparent;
-  padding: 4px 8px;
-  --el-menu-bg-color: transparent;
-  --el-menu-text-color: var(--text-secondary);
-  --el-menu-hover-bg-color: var(--bg-hover);
-  --el-menu-active-color: var(--brand-600);
-  --el-menu-item-height: 40px;
+/* 通用菜单：底部固定区，滚动区外，切场景不位移 */
+.common-menu {
+  border-top: 1px solid var(--border-base);
+  padding-top: 4px;
+  max-height: 46%;
+  overflow-y: auto;
+  flex-shrink: 0;
 }
-/* 菜单项胶囊化：左右留边 + 圆角 + 选中浅色底 */
-.menu :deep(.el-menu-item),
-.menu :deep(.el-sub-menu__title) {
-  border-radius: var(--radius-control);
-  margin-bottom: 2px;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-.menu :deep(.el-menu-item.is-active) {
-  background: color-mix(in srgb, var(--brand-600) 10%, transparent);
-  font-weight: 600;
-}
-.menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
-  color: var(--text-primary);
-}
-.menu :deep(.el-menu-item.is-active:hover) {
-  background: color-mix(in srgb, var(--brand-600) 14%, transparent);
+.common-menu-title {
+  padding: 2px 16px 4px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
 }
 .aside-foot {
   border-top: 1px solid var(--border-base);
   padding: 10px 12px;
   display: flex;
+}
+/* 紧邻通用菜单时不重复画线：两者读作同一个底部固定区（菜单项在上、动作按钮在下）。
+   单场景/超管没有通用区时仍保留这条线，避免按钮悬空。 */
+.common-menu + .aside-foot {
+  border-top: none;
+  padding-top: 2px;
 }
 .bigscreen-btn {
   width: 100%;

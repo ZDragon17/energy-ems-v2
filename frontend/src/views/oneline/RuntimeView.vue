@@ -36,6 +36,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PageContainer from '@/components/PageContainer.vue'
 import OneLineRenderer from '@/components/oneline/OneLineRenderer.vue'
 import { usePolling } from '@/composables/usePageData'
+import { pickPreferredSiteId } from '@/composables/usePreferredSite'
 import request from '@/api/request'
 import { subscribeRealtime } from '@/api/realtime'
 import {
@@ -65,10 +66,13 @@ const statusByNode = ref<Record<string, string>>({})
 let valuesInFlight = false
 
 listSites({ pageNum: 1, pageSize: 100 })
-  .then((res: unknown) => {
+  .then(async (res: unknown) => {
     const rows = (Array.isArray(res) ? res : (res as { records?: Site[] }).records) ?? []
     sites.value = rows
-    if (rows.length && !siteId.value) siteId.value = rows[0].id
+    // 默认落点挑「有已发布图」的站点（站点列表按创建倒序，最新建的常是空白站）
+    if (rows.length && !siteId.value) {
+      siteId.value = await pickPreferredSiteId(rows.map((r) => r.id))
+    }
   })
   .catch(() => {})
 

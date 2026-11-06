@@ -2,8 +2,8 @@
   <div class="strategy-panel">
     <div class="panel-head">
       <div class="panel-title-wrap">
-        <span class="panel-title">策略下发</span>
-        <span class="panel-sub">选择模式后需确认下发，设备侧按版本号生效</span>
+        <span class="panel-title">策略配置</span>
+        <span class="panel-sub">选择模式后确认发布站点策略；设备侧执行不在此面板回读，状态以设备指令确认为准</span>
       </div>
       <el-select
         v-model="deviceId"
@@ -16,9 +16,9 @@
       </el-select>
     </div>
 
-    <!-- 读取失败 ≠ 未下发：给重试入口，避免管理员误以为无策略而重复下发（Opus 终审 P2） -->
+    <!-- 读取失败 ≠ 未发布：给重试入口，避免管理员误以为无策略而重复发布（Opus 终审 P2） -->
     <div v-if="loadFailed" class="load-failed">
-      <span>当前策略读取失败，显示的「生效中」可能不准确</span>
+      <span>当前策略配置读取失败，显示的「当前配置」可能不准确</span>
       <el-button size="small" type="primary" plain :loading="loadingStrategy" @click="loadCurrentStrategy">
         重试
       </el-button>
@@ -44,7 +44,7 @@
         <span class="mode-text">
           <span class="mode-name">
             {{ m.name }}
-            <span v-if="current === m.mode" class="mode-badge">生效中</span>
+            <span v-if="current === m.mode" class="mode-badge">当前配置</span>
           </span>
           <span class="mode-desc">{{ m.desc }}</span>
         </span>
@@ -54,16 +54,16 @@
       </button>
     </div>
 
-    <!-- 两步确认条：选中即出现，防止误触直接改写设备策略 -->
+    <!-- 两步确认条：选中即出现，防止误触直接改写站点策略配置 -->
     <transition name="confirm-bar">
       <div v-if="selected && selected !== current" class="confirm-bar">
         <span class="confirm-text">
-          将对 <b>{{ currentDeviceName }}</b> 下发「<b>{{ selectedName }}</b>」策略
+          将对 <b>{{ currentDeviceName }}</b> 发布「<b>{{ selectedName }}</b>」策略
         </span>
         <span class="confirm-actions">
           <el-button size="small" @click="selected = undefined">取消</el-button>
           <el-button size="small" type="primary" :loading="dispatching" @click="confirmDispatch">
-            确认下发
+            确认发布
           </el-button>
         </span>
       </div>
@@ -71,7 +71,7 @@
 
     <el-alert
       v-if="!isAdmin"
-      title="策略下发仅管理员可用，当前为只读模式"
+      title="策略配置仅管理员可修改，当前为只读模式"
       type="info"
       :closable="false"
       show-icon
@@ -84,7 +84,7 @@
         <span class="v">{{ currentDeviceName }}</span>
       </div>
       <div class="meta-item">
-        <span class="k">下发状态</span>
+        <span class="k">发布状态</span>
         <span class="v">
           <span class="status-dot" :class="statusTone" />{{ statusText }}
         </span>
@@ -118,11 +118,11 @@ import { useUserStore } from '@/stores/user'
 import { fmtTime } from '@/utils/format'
 
 /**
- * 策略下发面板：储能策略页与光储充-储能管理页共用。
+ * 策略配置面板：储能策略页与光储充-储能管理页共用。
  * 修复旧实现写死 deviceId=1 的越权隐患：设备由用户从 PCS 列表中选择。
- * 切换设备时经 GET /api/devices/{id}/strategy 回显当前生效策略；接口不可用时静默保持"未下发"。
- * 交互（本版改造）：点选模式 → 底部确认条二次确认 → 才真正下发；
- * 「生效中」高亮始终来自后端回读（current），选中态（selected）仅是本地暂存。
+ * 切换设备时经 GET /api/devices/{id}/strategy 回显当前配置记录；接口不可用时静默保持"未发布"。
+ * 交互（本版改造）：点选模式 → 底部确认条二次确认 → 才真正发布；
+ * 「当前配置」高亮始终来自后端回读（current），不回读设备执行状态；选中态（selected）仅是本地暂存。
  */
 const MODES: Array<{ mode: StrategyMode; name: string; desc: string; icon: string }> = [
   { mode: 'STANDARD_ARBITRAGE', name: '标准套利', desc: '峰谷价差自动充放电', icon: 'TrendCharts' },
@@ -147,14 +147,14 @@ const pcsDevices = ref<{ id: number; name: string }[]>([])
 const loadingDevices = ref(false)
 // 未读取到设备当前策略前不高亮任何模式
 const current = ref<StrategyMode>()
-const statusText = ref('未下发')
-/** 策略读取失败（非 404 的 HTTP 错误/网络异常）：与「未下发」是两种状态，展示重试入口 */
+/** 策略读取失败（非 404 的 HTTP 错误/网络异常）：与「未发布」是两种状态，展示重试入口 */
 const loadFailed = ref(false)
 /** 当前策略回读进行中：期间禁用模式卡，防止在 unknown 生效态上误选 */
 const loadingStrategy = ref(false)
 
-/** 用户已点选但未确认下发的模式（两步确认交互的暂存态） */
+/** 用户已点选但未确认发布的模式（两步确认交互的暂存态） */
 const selected = ref<StrategyMode>()
+const statusText = ref('未发布')
 const dispatching = ref(false)
 
 interface StrategyMeta {
@@ -173,15 +173,15 @@ const strategyMeta = ref<StrategyMeta | null>(null)
 
 const selectedName = computed(() => MODES.find((m) => m.mode === selected.value)?.name ?? '')
 const statusTone = computed(() =>
-  statusText.value === '已生效' || statusText.value === '已下发' ? 'success' : statusText.value === '下发失败' ? 'danger' : 'idle'
+  statusText.value === '已发布' ? 'success' : statusText.value === '发布失败' ? 'danger' : 'idle'
 )
 
 /**
  * 拉取设备当前生效策略（GET /api/devices/{id}/strategy）。
  * 用 fetch 直连而非共享 axios 实例：避免拦截器对 404 弹错误 toast。
  * 状态三分（Opus 终审 P2）：读取失败（非 404 错误/网络异常）显式报错可重试；
- * 404/空数据才是「未下发」；有数据「已生效」。
- * 竞态守卫：快速切换设备时旧响应不得覆盖新设备状态（请求序号校验）。
+ * 404/空数据才是「未发布」（平台配置记录）；有记录即「当前配置」，均为平台配置状态，
+ * 不代表设备已收到并执行。
  */
 let strategyReqSeq = 0
 async function loadCurrentStrategy() {
@@ -193,7 +193,7 @@ async function loadCurrentStrategy() {
   try {
     if (!deviceId.value) {
       current.value = undefined
-      statusText.value = '未下发'
+      statusText.value = '未发布'
       return
     }
     const token = localStorage.getItem('ems_token')
@@ -202,10 +202,10 @@ async function loadCurrentStrategy() {
     })
     if (seq !== strategyReqSeq) return // 设备已切走，丢弃旧响应
     if (!res.ok) {
-      // 404 = 后端明确无策略记录，才算「未下发」；其余 HTTP 错误一律读取失败
+      // 404 = 后端明确无策略记录，才算「未发布」；其余 HTTP 错误一律读取失败
       if (res.status === 404) {
         current.value = undefined
-        statusText.value = '未下发'
+        statusText.value = '未发布'
       } else {
         loadFailed.value = true
         statusText.value = '读取失败'
@@ -228,10 +228,10 @@ async function loadCurrentStrategy() {
         canaryPct: data.canaryPct,
         updateTime: data.updateTime
       }
-      statusText.value = '已生效'
+      statusText.value = '已发布'
     } else {
       current.value = undefined
-      statusText.value = '未下发'
+      statusText.value = '未发布'
     }
   } catch {
     /* 网络异常：读取失败态（不伪装成未下发），状态归位不留上一设备脏显示 */
@@ -302,16 +302,16 @@ async function confirmDispatch() {
   const targetDeviceId = deviceId.value
   const targetDeviceName = currentDeviceName.value
   dispatching.value = true
-  statusText.value = '下发中...'
+  statusText.value = '发布中...'
   try {
     await updateStrategy(targetDeviceId, mode)
-    statusText.value = '已下发'
-    ElMessage.success(`已对「${targetDeviceName}」下发「${MODES.find((m) => m.mode === mode)?.name}」`)
+    statusText.value = '已发布'
+    ElMessage.success(`已向「${targetDeviceName}」发布「${MODES.find((m) => m.mode === mode)?.name}」配置，尚未确认设备执行`)
     selected.value = undefined
-    // 重拉当前策略，刷新版本/时间/生效中高亮（内部有竞态守卫，设备已切走时不会误写状态）
+    // 重拉当前策略，刷新版本/时间/当前配置高亮（内部有竞态守卫，设备已切走时不会误写状态）
     await loadCurrentStrategy()
   } catch {
-    statusText.value = '下发失败'
+    statusText.value = '发布失败'
   } finally {
     dispatching.value = false
   }

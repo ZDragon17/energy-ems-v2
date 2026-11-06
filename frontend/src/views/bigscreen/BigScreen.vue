@@ -71,7 +71,6 @@ import { subscribeRealtime } from '@/api/realtime'
 import echarts from '@/utils/echarts'
 import type { EChartsOption } from 'echarts'
 import { getOverview, getPowerCurve, getEnergyComposition } from '@/api/revenue'
-import { getPublicWhiteLabel } from '@/api/site'
 import { getDefaultDashboard, parseLayout, type DashCard } from '@/api/dashboardConfig'
 import CptTrendCard from '@/components/CptTrendCard.vue'
 import request from '@/api/request'
@@ -87,7 +86,7 @@ const DESIGN_W = 1920
 const DESIGN_H = 1080
 
 const appStore = useAppStore()
-/** 默认标题用全局白标 systemName；公开接口拉到配置后再覆盖 */
+/** 标题用当前会话白标 systemName（登录后读私有白标，租户品牌；匿名仅登录页用公共白标） */
 const systemName = computed(() => appStore.systemName)
 const now = ref('')
 // 初始 '--'：接口失败/首帧未返回时显示无数据，不把「当日零收益」伪装出来（与 SOC 仪表 null→'--' 同口径）
@@ -334,9 +333,8 @@ onMounted(() => {
   fitScale()
   window.addEventListener('resize', onResize)
 
-  getPublicWhiteLabel()
-    .then((w) => { appStore.systemName = w?.systemName || appStore.systemName })
-    .catch(() => { /* 用默认标题 */ })
+  // 大屏路由需登录，白标走 store：已登录读私有（会话租户品牌），竞态/空字段由 store 统一处理
+  void appStore.loadWhiteLabel()
 
   // 先按兜底布局初始化，再取发布布局覆盖（配置变更重建图表）
   void initCharts()
