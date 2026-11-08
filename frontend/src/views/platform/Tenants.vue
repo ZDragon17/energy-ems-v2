@@ -38,6 +38,14 @@
             <el-button size="small" text type="primary" @click="openDrawer(row)">模块</el-button>
             <el-button size="small" text type="primary" @click="openWhiteLabel(row)">白标</el-button>
             <el-button size="small" text @click="viewSite(row)">查看站点</el-button>
+            <!-- 停用/启用（R34 实测：后端 PUT status 能力在、前端无入口） -->
+            <el-button
+              v-if="row.id !== 1"
+              size="small"
+              text
+              :type="row.status === 0 ? 'success' : 'danger'"
+              @click="toggleTenant(row)"
+            >{{ row.status === 0 ? '启用' : '停用' }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -155,10 +163,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ModuleDrawer from '@/views/platform/components/ModuleDrawer.vue'
-import { getTenants, createTenant, updateTenantWhiteLabel, getTenantWhiteLabel, type TenantVO } from '@/api/tenant'
+import { getTenants, createTenant, updateTenant, updateTenantWhiteLabel, getTenantWhiteLabel, type TenantVO } from '@/api/tenant'
 import { getLicenseCatalog, groupOf, type ModuleDef } from '@/api/license'
 
 const router = useRouter()
@@ -222,6 +230,25 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+/** 停用/启用租户（R34 实测补入口）：停用后该租户用户即时拒绝新请求（后端 TenantModuleInterceptor/登录门） */
+async function toggleTenant(row: TenantVO) {
+  const disabling = row.status !== 0
+  try {
+    await ElMessageBox.confirm(
+      disabling
+        ? `确认停用客户「${row.name}」？停用后该客户全部用户将无法登录与访问。`
+        : `确认启用客户「${row.name}」？`,
+      '提示',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  await updateTenant(row.id, { status: disabling ? 0 : 1 })
+  ElMessage.success(disabling ? '已停用' : '已启用')
+  await load()
 }
 
 onMounted(async () => {
