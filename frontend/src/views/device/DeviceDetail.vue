@@ -7,7 +7,16 @@
       <el-button v-if="device?.sn" @click="goDevices">返回设备列表</el-button>
     </template>
 
-    <el-row :gutter="16">
+    <el-row v-if="loadError" :gutter="16">
+      <el-col :span="24">
+        <div class="dd-card">
+          <el-empty :image-size="90" :description="`无法查看该设备：${loadError}`">
+            <el-button type="primary" @click="goDevices">返回设备列表</el-button>
+          </el-empty>
+        </div>
+      </el-col>
+    </el-row>
+    <el-row v-else :gutter="16">
       <el-col :span="14">
         <div class="dd-card">
           <div class="dd-card-title">台账信息</div>
@@ -98,6 +107,8 @@ const isAdmin = computed(() => userStore.isAdmin)
 
 const deviceId = ref(route.params.id as string)
 const device = ref<DeviceInstance | null>(null)
+/** 加载失败（403 无站点权限 / 404 不存在）：显示明确错误态而非 "--" 空壳（R23 实测） */
+const loadError = ref('')
 const sites = ref<Site[]>([])
 const loading = ref(false)
 
@@ -136,8 +147,13 @@ const siteLabel = computed(() => {
 
 async function reload() {
   loading.value = true
+  loadError.value = ''
   try {
     device.value = await getDevice(deviceId.value)
+  } catch (e) {
+    // 403/404：拦截器已 toast；页面就地给明确错误态替代 "--" 空壳
+    loadError.value = e instanceof Error ? e.message : '设备加载失败'
+    device.value = null
   } finally {
     loading.value = false
   }
