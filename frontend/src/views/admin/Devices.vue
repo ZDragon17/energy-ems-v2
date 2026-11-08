@@ -3,7 +3,8 @@
     <template #title>设备列表</template>
     <template #description>全部接入设备的运行状态总览</template>
     <template #actions>
-      <el-button type="primary" @click="openDialog()">新建设备</el-button>
+      <!-- 写操作按后端 @SaCheckRole(admin) 对齐：普通用户隐藏写按钮 -->
+      <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建设备</el-button>
     </template>
 
     <ProTable ref="tableRef" :loader="loadDevices">
@@ -36,8 +37,8 @@
       <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="goDetail(row)">详情</el-button>
-          <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button v-if="isAdmin" size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
@@ -78,16 +79,19 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import { useUserStore } from '@/stores/user'
 import { listDevices, createDevice, updateDevice, deleteDevice, type Device } from '@/api/device'
 import { listSites, type Site } from '@/api/site'
 import { listProducts, type ProductTemplate } from '@/api/product'
 
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
 const CATEGORY_LABELS: Record<string, string> = {
   pcs: 'PCS',
   inverter: '逆变器',

@@ -3,7 +3,8 @@
     <template #title>站点管理</template>
     <template #description>储能站点档案与容量配置</template>
     <template #actions>
-      <el-button type="primary" @click="openDialog()">新建站点</el-button>
+      <!-- 写操作按后端 @SaCheckRole(admin) 对齐：普通用户隐藏写按钮（所见即所得，免提交才 403） -->
+      <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建站点</el-button>
     </template>
 
     <ProTable ref="tableRef" :loader="loadSites">
@@ -60,8 +61,8 @@
       <el-table-column label="操作" width="210" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" link type="primary" @click="openPricing(row)">充电定价</el-button>
-          <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button v-if="isAdmin" size="small" link type="primary" @click="openPricing(row)">充电定价</el-button>
+          <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
@@ -138,14 +139,18 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import { useUserStore } from '@/stores/user'
 import { fmtNum } from '@/utils/format'
 import { listSites, createSite, updateSite, deleteSite, type Site } from '@/api/site'
 import { getEvcsPricing, setEvcsPricing, type EvcsPricing } from '@/api/evcs'
+
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
 
 /** Site 已含 capacityKw/台账字段，别名保持原引用名不动 */
 type SiteWithCapacity = Site

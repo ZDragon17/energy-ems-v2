@@ -3,7 +3,7 @@
     <template #title>告警规则</template>
     <template #description>遥测阈值规则配置，命中后进入告警中心</template>
     <template #actions>
-      <el-button type="primary" @click="openDialog()">新建规则</el-button>
+      <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建规则</el-button>
     </template>
 
     <!-- 平台告警规则模板：客户参考 + 一键引用（平台侧维护，模板是平台权威配置） -->
@@ -88,7 +88,7 @@
           <el-tag v-if="silencedIds.has(row.id)" type="warning" size="small" disable-transitions>
             静默中
           </el-tag>
-          <el-dropdown v-else @command="(min: number) => onSilence(row, min)">
+          <el-dropdown v-else-if="isAdmin" @command="(min: number) => onSilence(row, min)">
             <el-button size="small" link type="primary">静默</el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -103,7 +103,7 @@
       <el-table-column label="操作" width="130" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>

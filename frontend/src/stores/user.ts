@@ -25,6 +25,8 @@ interface UserInfo {
   /** 首登/管理员重置后待改密（V55）：前端据此提醒，改密成功后置 false */
   mustChangePassword?: boolean
   modules?: string[]
+  /** 可见站点 ID 集合（null=超管全量；空数组=未绑定任何站点——列表页据此给绑定引导） */
+  visibleSiteIds?: number[] | null
   /** 登录响应 roles 原值（SUPER_ADMIN / admin / 自定义 code），刷新后经 /auth/me 回填 */
   rawRoles?: string[]
 }
@@ -174,6 +176,7 @@ export const useUserStore = defineStore('user', () => {
       email: user.email,
       mustChangePassword: user.mustChangePassword === true,
       modules: res.modules || [],
+      visibleSiteIds: user.visibleSiteIds ?? null,
       rawRoles: roles
     }
     localStorage.setItem(TOKEN_KEY, res.token)
@@ -245,7 +248,7 @@ export const useUserStore = defineStore('user', () => {
    */
   async function initSession(): Promise<boolean> {
     try {
-      const profile = (await getProfile()) as any
+      const profile = await getProfile()
       if (!profile) return false
       const roles: string[] = profile.roles || []
       const modules: string[] = profile.modules || []
@@ -259,6 +262,7 @@ export const useUserStore = defineStore('user', () => {
         email: profile.email,
         mustChangePassword: profile.mustChangePassword === true,
         modules: modules.length ? modules : userInfo.value.modules,
+        visibleSiteIds: profile.visibleSiteIds ?? null,
         rawRoles: roles.length ? roles : userInfo.value.rawRoles
       }
       localStorage.setItem(USER_KEY, JSON.stringify(userInfo.value))

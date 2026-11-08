@@ -3,7 +3,7 @@
     <template #title>电价方案</template>
     <template #description>分时(TOU)/阶梯/需量费率方案管理，直接决定计费口径</template>
     <template #actions>
-      <el-button type="primary" @click="openSchemeDialog()">新建方案</el-button>
+      <el-button v-if="isAdmin" type="primary" @click="openSchemeDialog()">新建方案</el-button>
     </template>
 
     <!-- 平台电价模板：一键引用为站点方案（平台侧维护，客户只读+引用） -->
@@ -75,7 +75,7 @@
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="openDetails(row)">费率明细</el-button>
           <el-button size="small" link type="primary" @click="openSchemeDialog(row)">编辑</el-button>
-          <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
@@ -312,6 +312,7 @@ import { listSites, type Site } from '@/api/site'
 
 const userStore = useUserStore()
 const isSuperAdmin = computed(() => userStore.isSuperAdmin)
+const isAdmin = computed(() => userStore.isAdmin)
 
 const MODE_LABELS: Record<string, string> = { tou: '分时', stepped: '阶梯', demand: '需量' }
 const MODE_TYPE: Record<string, 'danger' | 'primary' | 'warning'> = {

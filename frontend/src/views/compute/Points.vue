@@ -8,7 +8,8 @@
             <el-select v-model="siteId" placeholder="选择站点" style="width: 240px" @change="onSiteChange">
               <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
             </el-select>
-            <el-button type="primary" :disabled="!siteId" @click="openDialog()">新建点位</el-button>
+            <!-- 写操作按后端 @SaCheckRole(admin) 对齐 -->
+            <el-button v-if="isAdmin" type="primary" :disabled="!siteId" @click="openDialog()">新建点位</el-button>
           </div>
         </div>
       </template>
@@ -39,7 +40,7 @@
           <template #default="{ row }">
             <el-button size="small" link type="primary" @click="showCurve(row)">曲线</el-button>
             <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
+            <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -102,7 +103,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
+import { useUserStore } from '@/stores/user'
 import echarts from '@/utils/echarts'
+
 import { listSites, type Site } from '@/api/site'
 import {
   listComputedPoints,
@@ -115,6 +118,8 @@ import {
 } from '@/api/computedPoint'
 
 const sites = ref<Site[]>([])
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
 const siteId = ref(0)
 const points = ref<ComputedPoint[]>([])
 const loading = ref(false)

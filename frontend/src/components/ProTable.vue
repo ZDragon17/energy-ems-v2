@@ -20,7 +20,7 @@
     >
       <slot />
       <template #empty>
-        <el-empty :image-size="64" :description="error || emptyText">
+        <el-empty :image-size="64" :description="error || (noSite ? '你的账号还没有可访问的站点，请联系管理员在「用户站点绑定」中绑定' : emptyText)">
           <el-button v-if="error" size="small" type="primary" @click="refresh">重试</el-button>
         </el-empty>
       </template>
@@ -42,7 +42,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useUserStore } from '@/stores/user'
 
 /**
  * 列表页标准骨架（B 类单薄问题的核心解法）：
@@ -72,6 +73,12 @@ const page = ref(1)
 const pageSize = ref(props.defaultPageSize)
 const loading = ref(false)
 const error = ref('')
+// 无站点权限（visibleSiteIds 空集）：空态引导改说「绑定站点」而不是「暂无数据」
+const userStore = useUserStore()
+const noSite = computed(() => {
+  const ids = userStore.userInfo.visibleSiteIds
+  return Array.isArray(ids) && ids.length === 0
+})
 
 async function load() {
   loading.value = true

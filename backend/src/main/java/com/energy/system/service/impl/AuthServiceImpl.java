@@ -235,6 +235,8 @@ public class AuthServiceImpl implements IAuthService {
         vo.setTenantId(user.getTenantId());
         // 首登强制改密标记：密码从未修改过（种子超管/管理员新建或重置）即为待改密
         vo.setMustChangePassword(!Boolean.TRUE.equals(user.getPasswordChanged()));
+        // 可见站点集合：前端区分「无数据」与「无站点权限」（空集列表页给绑定引导）
+        vo.setVisibleSiteIds(visibleSitesProvider.visibleSiteIds(user.getId()));
         return vo;
     }
 }

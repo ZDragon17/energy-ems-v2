@@ -14,6 +14,8 @@ export interface AuthUser {
   phone?: string
   email?: string
   tenantId?: number
+  /** 可见站点 ID 集合（null=超管全量；空数组=未绑定任何站点） */
+  visibleSiteIds?: number[] | null
 }
 
 /** 后端真实 LoginVO：token + 用户信息 + 权限码/角色码/功能模块 */
@@ -32,6 +34,8 @@ export interface LoginResult {
 export interface CurrentUser extends AuthUser {
   roles?: string[]
   modules?: string[]
+  /** 首登/管理员重置后待改密（V55） */
+  mustChangePassword?: boolean
 }
 
 export function login(data: LoginPayload) {

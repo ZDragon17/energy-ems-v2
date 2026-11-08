@@ -3,7 +3,7 @@
     <template #title>用户管理</template>
     <template #description>平台账号与角色分配</template>
     <template #actions>
-      <el-button type="primary" @click="openDialog()">新建用户</el-button>
+      <el-button v-if="canWrite" type="primary" @click="openDialog()">新建用户</el-button>
     </template>
 
     <ProTable ref="tableRef" :loader="loadUsers">
@@ -46,9 +46,9 @@
       </el-table-column>
       <el-table-column label="操作" width="190" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" link type="primary" @click="openMenus(row)">菜单</el-button>
-          <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button v-if="canWrite" size="small" link type="primary" @click="openMenus(row)">菜单</el-button>
+          <el-button v-if="canWrite" size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button v-if="canWrite" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
@@ -121,6 +121,7 @@ import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtTime } from '@/utils/format'
+import { useUserStore } from '@/stores/user'
 import request from '@/api/request'
 import { listMenuTree, getRoleMenus, getMyMenuTree, type MenuNode } from '@/api/role'
 
@@ -151,8 +152,10 @@ interface RoleOption {
 
 // 用户管理双域复用：/org/users = 租户自服务（服务层按会话租户分流）；/admin|system = 平台全视角
 const route = useRoute()
+// 写操作门：新建/编辑/删除/菜单分配后端均为 @SaCheckRole(admin)——普通用户隐藏写按钮（所见即所得）
+const userStore = useUserStore()
+const canWrite = computed(() => userStore.isAdmin)
 const isOrg = computed(() => route.path.startsWith('/org'))
-
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const keyword = ref('')
 const dialogVisible = ref(false)

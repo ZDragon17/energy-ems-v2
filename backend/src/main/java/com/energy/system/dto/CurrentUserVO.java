@@ -41,4 +41,10 @@ public class CurrentUserVO implements Serializable {
 
     /** 是否需要强制修改密码（首次登录/管理员重置密码后，前端引导改密） */
     private Boolean mustChangePassword;
+
+    /**
+     * 当前用户可见站点 ID 集合（null=超管全量；空集=未绑定任何站点）。
+     * 前端据此区分「无数据」与「无站点权限」，空集时列表页给绑定引导而非误导性的「暂无数据」。
+     */
+    private List<Long> visibleSiteIds;
 }
