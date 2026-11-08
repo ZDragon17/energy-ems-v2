@@ -20,7 +20,7 @@
         <el-button type="primary" :disabled="!canLoad" :loading="carbon.loading.value" @click="carbon.reload">
           生成
         </el-button>
-        <el-button text type="primary" @click="factorVisible = true">排放因子</el-button>
+        <el-button text type="primary" @click="openFactors">排放因子</el-button>
       </div>
 
       <template v-if="carbon.data.value">
@@ -161,6 +161,12 @@ watch(siteId, () => {
   if (siteId.value) void carbon.reload()
   if (factorVisible.value) loadFactors()
 })
+
+/** 打开因子弹窗：每次打开都刷新列表（R32 实测：直接 v-model 置 true 不加载，弹窗恒空） */
+function openFactors() {
+  factorVisible.value = true
+  loadFactors()
+}
 
 const empty = computed(() => !(carbon.data.value?.days ?? []).some((d) => d.emissionKg > 0))
 
