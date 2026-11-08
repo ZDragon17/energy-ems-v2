@@ -67,6 +67,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { subscribeRealtime } from '@/api/realtime'
 import echarts from '@/utils/echarts'
 import type { EChartsOption } from 'echarts'
@@ -86,6 +87,7 @@ const DESIGN_W = 1920
 const DESIGN_H = 1080
 
 const appStore = useAppStore()
+const router = useRouter()
 /** 标题用当前会话白标 systemName（登录后读私有白标，租户品牌；匿名仅登录页用公共白标） */
 const systemName = computed(() => appStore.systemName)
 const now = ref('')
@@ -327,11 +329,20 @@ async function loadData() {
   await loadAlerts()
 }
 
+// Esc 退出大屏（投屏惯例：全屏页 Esc = 返回上一页）；大屏页无 header/返回按钮，
+// 键盘是唯一逃生口（R29 实测发现）
+function onEsc(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    void router.back()
+  }
+}
+
 onMounted(() => {
   tick()
   clockTimer = window.setInterval(tick, 1000)
   fitScale()
   window.addEventListener('resize', onResize)
+  window.addEventListener('keydown', onEsc)
 
   // 大屏路由需登录，白标走 store：已登录读私有（会话租户品牌），竞态/空字段由 store 统一处理
   void appStore.loadWhiteLabel()
@@ -371,6 +382,7 @@ onBeforeUnmount(() => {
   offRealtime()
   window.clearInterval(clockTimer)
   window.removeEventListener('resize', onResize)
+  window.removeEventListener('keydown', onEsc)
   ;[powerChart, socChart, loadChart, rankChart, touChart].forEach((c) => c?.dispose())
 })
 </script>
