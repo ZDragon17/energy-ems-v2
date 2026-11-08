@@ -40,6 +40,11 @@ services:
       - "18083:18083" # Dashboard
     environment:
       EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_DASHBOARD_PASSWORD:?请在 .env 中设置 EMQX_DASHBOARD_PASSWORD}
+    # 设备认证/授权 HTTP 回调（EmqxHookController）：不挂载时 1883 匿名可发布，
+    # 任意伪造 SN 遥测直写计费链路（走查 cross/15 S-05）。回滚 = 删除 volumes 两行。
+    volumes:
+      - ./deploy/emqx/emqx-auth.hocon:/opt/emqx/etc/emqx-auth.hocon:ro
+      - ./deploy/emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
 
   # 遥测消息总线（KRaft 单节点，与后端 energy.bus 配置配对）
   kafka:
@@ -102,6 +107,9 @@ services:
       # 与 Dockerfile EXPOSE 8082 / ports 8082:8082 对齐：prod profile 未写 server.port，
       # 不设此项应用在容器内回落 8080，宿主 8082 映射到的端口无进程监听
       SERVER_PORT: "8082"
+      # 平台订阅连接凭据（emqx-auth.hocon 超级用户约定；.env 注入，密码不得入库）
+      MQTT_USERNAME: ${MQTT_USERNAME:?请在 .env 中设置 MQTT_USERNAME}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?请在 .env 中设置 MQTT_PASSWORD}
     ports:
       - "8082:8082"
 
