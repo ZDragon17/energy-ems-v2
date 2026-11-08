@@ -47,7 +47,15 @@
           height="340px"
           style="margin-top: 8px"
           @retry="carbon.reload"
-        />
+        >
+          <!-- 全零区分「无账单数据」与「账单电量为0」：前者引导去生成账单，后者说明无外购（全光伏覆盖） -->
+          <template #empty>
+            <el-empty :image-size="72"
+              :description="carbon.data.value?.hasBillData === false
+                ? '所选时间范围内暂无电费账单数据，先生成日账单后即可核算碳排'
+                : '时间范围内账单电量为 0（全部由光伏自发自用覆盖），无外购电力碳排'" />
+          </template>
+        </ChartCard>
       </template>
       <el-empty v-else-if="!carbon.loading.value" description="选择站点与日期范围后生成" />
     </el-card>

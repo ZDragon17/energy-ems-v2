@@ -49,8 +49,10 @@
       />
       <el-empty
         v-if="!previewData || !previewData.columns.length"
-        :description="canPreview ? '点击「生成预览」查看报表' : '选择站点、模板与日期范围后生成预览'"
-      />
+        :description="canPreview ? '点击上方「生成预览」查看报表；没有合适模板时先「管理模板」新建' : '选择站点、模板与日期范围后生成预览'"
+      >
+        <el-button text type="primary" @click="openManager">管理模板</el-button>
+      </el-empty>
     </el-card>
 
     <!-- 模板管理抽屉：列表 + 行编辑 -->

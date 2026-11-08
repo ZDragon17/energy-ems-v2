@@ -22,6 +22,11 @@ export function chartAxisLabel(): string {
   return getComputedStyle(document.documentElement).getPropertyValue('--text-secondary').trim()
 }
 
+/** 次级说明文字（比轴标签更弱一级；环形图中心副标题等） */
+export function chartSecondaryLabel(): string {
+  return getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim()
+}
+
 export function chartSplitLine(): { lineStyle: { color: string } } {
   return {
     lineStyle: {

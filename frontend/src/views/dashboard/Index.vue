@@ -93,7 +93,7 @@ import StatCard from '@/components/StatCard.vue'
 import ChartCard from '@/components/ChartCard.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { usePageData, usePolling } from '@/composables/usePageData'
-import { lineChartBase, pieChartBase } from '@/utils/chartTheme'
+import { lineChartBase, pieChartBase, chartAxisLabel, chartSecondaryLabel } from '@/utils/chartTheme'
 import { fmtMoney, fmtNum, fmtPct, fmtTime } from '@/utils/format'
 import { getOverview, getPowerCurve, getEnergyComposition } from '@/api/revenue'
 import { listAlerts } from '@/api/alert'
@@ -225,8 +225,8 @@ const pieOption = computed(() => {
           subtext: '总电量 kWh',
           left: 'center',
           top: '36%',
-          textStyle: { fontSize: 20, fontWeight: 700, color: '#1d2129' },
-          subtextStyle: { fontSize: 11, color: '#86909c' }
+          textStyle: { fontSize: 20, fontWeight: 700, color: chartAxisLabel() },
+          subtextStyle: { fontSize: 11, color: chartSecondaryLabel() }
         }
       : undefined
   }

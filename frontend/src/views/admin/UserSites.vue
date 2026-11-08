@@ -44,7 +44,10 @@
           <el-empty :image-size="64" description="该用户暂无可见站点" />
         </template>
       </el-table>
-      <el-empty v-else description="请先选择用户" :image-size="80" />
+      <el-empty v-else :description="users.length ? '请先选择用户' : '暂无可选用户，请先在用户管理中创建'"
+        :image-size="80">
+        <el-button v-if="!users.length" type="primary" @click="$router.push(isOrg ? '/org/users' : '/admin/users')">去创建用户</el-button>
+      </el-empty>
     </div>
   </PageContainer>
 </template>

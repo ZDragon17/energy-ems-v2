@@ -133,6 +133,9 @@ public class CarbonService {
         out.put("totalPurchaseKwh", scale(totalPurchase));
         out.put("totalPvKwh", scale(totalPv));
         out.put("totalEmissionKg", scale(totalEmission));
+        // 空态语义区分：窗口内无任何日账单行（用户还没生成账单）vs 有账单但电量为 0（全光伏覆盖）。
+        // 前端据此给出不同引导文案，避免「配了因子却全是 0」的困惑（五轮交互实测发现 #2）
+        out.put("hasBillData", !purchase.isEmpty());
         out.put("totalEmissionTon", totalEmission.divide(BigDecimal.valueOf(1000), 4, RoundingMode.HALF_UP));
         out.put("factor", factor.getFactor());
         out.put("factorSource", factor.getSource());

@@ -28,6 +28,8 @@ export interface CarbonMonthly {
   factor: number
   factorSource: string
   note: string
+  /** 窗口内是否有日账单数据（false=用户还没生成账单；用于空态区分「无账单」与「电量为0」） */
+  hasBillData?: boolean
 }
 
 export function getCarbonMonthly(siteId: number, start: string, end: string) {

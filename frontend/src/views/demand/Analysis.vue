@@ -1,7 +1,7 @@
 <template>
   <PageContainer>
     <template #title>需量分析</template>
-    <template #description>需量电费趋势 · 读账单口径（bill_daily.demand_fee），纯展示不参与计费</template>
+    <template #description>需量电费趋势 · 与电费账单同口径，仅展示分析用途</template>
 
     <el-card shadow="never">
       <div class="toolbar">
@@ -34,7 +34,7 @@
             <div class="stat"><div class="stat-num">{{ summary.data.value.billDays }}</div><div class="stat-label">账单天数</div></div>
           </el-col>
         </el-row>
-        <p class="note">口径：需量电费来自日账单（DemandCalculator 按需量单价实算）；账单暂未落「最大需量 kW」明细，kW 级曲线待计费补列后接入。</p>
+        <p class="note">口径说明：需量电费与电费账单完全一致；功率（kW）级需量曲线将在账单支持后开放。</p>
 
         <ChartCard
           title="日费用趋势"

@@ -15,10 +15,18 @@
 
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="16">
-        <ChartCard title="近 24 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" @retry="overview.reload" />
+        <ChartCard title="近 24 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" @retry="overview.reload">
+          <template #empty>
+            <el-empty :image-size="72" description="当前没有充电负载——桩空闲或今日尚无充电会话" />
+          </template>
+        </ChartCard>
       </el-col>
       <el-col :span="8">
-        <ChartCard title="收入构成" subtitle="元" :loading="overview.loading.value" :error="overview.error.value" :empty="revenueEmpty" :option="pieOption" height="340px" @retry="overview.reload" />
+        <ChartCard title="收入构成" subtitle="元" :loading="overview.loading.value" :error="overview.error.value" :empty="revenueEmpty" :option="pieOption" height="340px" @retry="overview.reload">
+          <template #empty>
+            <el-empty :image-size="72" description="最新数据日暂无充电收入（无充电会话或定价未配置）" />
+          </template>
+        </ChartCard>
       </el-col>
     </el-row>
   </PageContainer>
@@ -65,6 +73,8 @@ const metricCards = computed(() => [
   { label: '储能 SOC', value: fmtPct(overview.data.value?.storageSoc), icon: 'Suitcase', tone: 'brand' as const }
 ])
 
+// 空态语义区分：充电功率全 0 是「当前无充电负载」而非「无数据」——桩在线但没人充电是正常运营态，
+// 用「暂无数据」会让用户以为页面坏了（五轮交互实测发现 #4）
 const chargeAllZero = computed(() => !(overview.data.value?.chargePower ?? []).some((v) => v !== 0))
 const revenueEmpty = computed(() => !(overview.data.value?.items ?? []).some((d) => d.value > 0))
 

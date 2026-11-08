@@ -25,7 +25,9 @@
             :status-by-node="statusByNode"
           />
         </div>
-        <el-empty v-else-if="!loading" description="该站点暂无一次图，可在「一次图设计器」创建" />
+        <el-empty v-else-if="!loading" description="该站点暂无一次图">
+          <el-button type="primary" @click="$router.push('/oneline')">去一次图设计器创建</el-button>
+        </el-empty>
       </div>
     </el-card>
   </PageContainer>

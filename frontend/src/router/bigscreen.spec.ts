@@ -66,7 +66,7 @@ describe('canAccess /bigscreen 大屏路由守卫', () => {
     expect(canAccess(bigscreenMeta, s, '/bigscreen')).toBe(true)
   })
 
-  it('超管不因 bigscreen 按钮而放行运行态（平台侧入口仍是设计器）', () => {
+  it('超管 + 持有设计器路径 → 放行运行态（设计器是大屏能力的平台锚点）', () => {
     const s = storeOf({
       isAdmin: true,
       isSuperAdmin: true,
@@ -74,8 +74,9 @@ describe('canAccess /bigscreen 大屏路由守卫', () => {
       menuPaths: ['/admin/dashboard-designer'],
       menuPathsReady: true
     })
-    // 超管 modules 含 bigscreen，但后端不下发 /bigscreen 派生路径（平台侧走设计器）→ 运行态拒绝
-    expect(canAccess(bigscreenMeta, s, '/bigscreen')).toBe(false)
+    // 超管侧栏「数据大屏」按钮直达运行态（五轮交互实测：旧版守卫误拦、按钮永远弹回）。
+    // 后端 API 仍有模块门兜底，此处仅为前端不误拦；设计器路径是同一能力的授权锚点
+    expect(canAccess(bigscreenMeta, s, '/bigscreen')).toBe(true)
   })
 })
 

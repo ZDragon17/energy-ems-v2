@@ -76,12 +76,12 @@ public class AiForecastQueryService {
     public Map<LocalDate, Map<Integer, BigDecimal>> loadDailyHourly(Long siteId, LocalDate from, LocalDate toExclusive) {
         List<String> sns = findSnsByCategory(siteId, "meter");
         if (sns.isEmpty()) {
-            throw new BusinessException(422, "站点无电表设备，无法预测负荷: siteId=" + siteId);
+            throw new BusinessException(422, "该站点还没有接入电表设备");
         }
         Map<LocalDate, Map<Integer, BigDecimal>> daily = dailyHourlySiteSum(sns, from, toExclusive,
                 "activePower");
         if (daily.isEmpty()) {
-            throw new BusinessException(422, "站点近期无负荷遥测数据，无法预测: siteId=" + siteId);
+            throw new BusinessException(422, "该站点近期没有负荷上报数据，暂无法预测");
         }
         return daily;
     }
@@ -135,7 +135,7 @@ public class AiForecastQueryService {
      */
     public BigDecimal pvCapacityKw(Site site) {
         if (site.getPvCapacityKw() == null) {
-            throw new BusinessException(422, "站点未配置光伏容量: siteId=" + site.getId());
+            throw new BusinessException(422, "请先在站点台账中填写光伏装机容量");
         }
         return site.getPvCapacityKw();
     }
@@ -147,7 +147,7 @@ public class AiForecastQueryService {
      */
     public BigDecimal storagePowerKw(Site site) {
         if (site.getStoragePowerKw() == null) {
-            throw new BusinessException(422, "站点未配置储能额定功率: siteId=" + site.getId());
+            throw new BusinessException(422, "请先在站点台账中填写储能额定功率");
         }
         return site.getStoragePowerKw();
     }
@@ -167,7 +167,7 @@ public class AiForecastQueryService {
     public List<TariffTouPeriod> effectiveTouPeriods(Long siteId) {
         TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId);
         if (scheme == null) {
-            throw new BusinessException(422, "站点未配置生效费率方案，无法生成充放电计划: siteId=" + siteId);
+            throw new BusinessException(422, "请先为该站点绑定生效中的电价方案");
         }
         return periodMapper.selectList(
                 new LambdaQueryWrapper<TariffTouPeriod>()

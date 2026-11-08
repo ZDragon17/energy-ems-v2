@@ -194,24 +194,6 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'asset', title: '电价方案', icon: 'Coin', keepAlive: true }
       },
       {
-        path: 'system/white-label',
-        name: 'SystemWhiteLabel',
-        component: () => import('@/views/admin/WhiteLabel.vue'),
-        meta: { module: 'admin', title: '白标设置', icon: 'Brush', roles: ['admin'] }
-      },
-      {
-        path: 'system/roles',
-        name: 'SystemRoles',
-        component: () => import('@/views/admin/Roles.vue'),
-        meta: { module: 'admin', title: '角色管理', icon: 'Key', roles: ['admin'], keepAlive: true }
-      },
-      {
-        path: 'system/user-sites',
-        name: 'SystemUserSites',
-        component: () => import('@/views/admin/UserSites.vue'),
-        meta: { module: 'admin', title: '用户站点绑定', icon: 'Connection', roles: ['admin'] }
-      },
-      {
         path: 'reports',
         name: 'ReportCenter',
         component: () => import('@/views/report/Custom.vue'),
@@ -399,8 +381,18 @@ export function canAccess(meta: RouteRecordRaw['meta'], userStore: UserStore, ro
   // 模块拦截仅在本地快照完整（modules 非空）时生效；快照残缺（旧会话恢复中/失败）
   // 时放宽给 menuPathsReady 与菜单层兜底，避免信息不足误锁 404。
   if (module && userStore.modules.length > 0 && !userStore.modules.includes(module)) return false
-  // 角色菜单：菜单页（有 module 元信息）须在可见路径集内；详情页等无 module 路由不受限
-  if (module && userStore.menuPathsReady && routePath && !userStore.menuPaths.includes(routePath)) {
+  // 角色菜单：菜单页（有 module 元信息）须在可见路径集内；详情页等无 module 路由不受限。
+  // /bigscreen 运行态入口无 sys_menu C 节点（后端从模块授权派生且超管不派生，见
+  // SysMenuServiceImpl 派生注释），模块快照已含 bigscreen 即视为有权——
+  // 否则超管/设计器用户点侧栏「数据大屏」被守卫弹回（五轮交互实测发现）
+  if (module && module !== 'bigscreen' && userStore.menuPathsReady && routePath
+      && !userStore.menuPaths.includes(routePath)) {
+    return false
+  }
+  if (module === 'bigscreen' && userStore.menuPathsReady && routePath
+      && !userStore.menuPaths.includes(routePath)
+      && !userStore.menuPaths.includes('/admin/dashboard-designer')
+      && !userStore.isSuperAdmin) {
     return false
   }
   return true

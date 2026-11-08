@@ -91,6 +91,17 @@
           </el-dropdown>
         </div>
       </el-header>
+<!-- 首登/管理员重置后的改密提醒（V55 mustChangePassword）：不用 ElNotification 浮层——
+     右上角浮层会物理拦截主题切换与头像菜单（实测点击被 role=alert 节点拦截）。
+     改为 header 下方内嵌横幅：不遮任何控件、可关闭、点「去修改」直达个人中心。 -->
+<div v-if="showPwdBanner" class="pwd-banner">
+  <el-icon :size="15" class="pwd-banner-icon"><WarningFilled /></el-icon>
+  <span>当前使用初始/重置密码，建议尽快修改以保证账号安全。</span>
+  <el-button size="small" type="warning" plain class="pwd-banner-btn" @click="goProfile">去修改</el-button>
+  <el-button text size="small" class="pwd-banner-close" @click="dismissPwdBanner">
+    <el-icon :size="14"><Close /></el-icon>
+  </el-button>
+</div>
       <el-main class="main">
         <!-- 列表/仪表页路由 meta.keepAlive 缓存组件状态：切走再切回不重新请求；
              向导等未标记页面不进 include 名单，正常渲染不留缓存。
@@ -114,7 +125,6 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import type { Component } from 'vue'
-import { ElNotification } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import { useTheme } from '@/composables/useTheme'
@@ -132,41 +142,17 @@ const theme = useTheme()
 /** 个人中心弹窗（头像下拉入口：改资料 + 改密码） */
 const profileVisible = ref(false)
 
-// 首登/管理员重置后的改密提醒（V55 mustChangePassword）：本轮无后端强制门禁，仅「建议改密」、不阻断使用。
-// 刻意不用 duration:0 常驻：通知浮层会物理拦截右上角页面操作按钮的点击（实测新建站点/
-// 新增用户按钮完全点不动），10s 自动消失——提醒目的已达成，改密入口在个人中心长期可见
-let pwdNotifyHandle: { close: () => void } | null = null
-function closePwdNotify() {
-  pwdNotifyHandle?.close()
-  pwdNotifyHandle = null
+// 改密提醒横幅（V55 mustChangePassword）：header 下方内嵌，不遮右上角控件；
+// 本会话内关闭后不再弹（下个会话若仍是初始密码会再提醒）
+const pwdBannerDismissed = ref(false)
+const showPwdBanner = computed(() => userStore.userInfo.mustChangePassword === true && !pwdBannerDismissed.value)
+function dismissPwdBanner() {
+  pwdBannerDismissed.value = true
 }
-watch(
-  () => userStore.userInfo.mustChangePassword,
-  (v: boolean | undefined) => {
-    if (v && !pwdNotifyHandle) {
-      pwdNotifyHandle = ElNotification.warning({
-        title: '安全提醒：请尽快修改密码',
-        message: '当前使用初始/重置密码，请打开头像菜单 → 个人中心修改密码。',
-        duration: 10000,
-        onClose: () => {
-          pwdNotifyHandle = null
-        }
-      })
-    } else if (!v && pwdNotifyHandle) {
-      closePwdNotify()
-    }
-  },
-  { immediate: true }
-)
-// 登出置空 userInfo：先关旧通知，防换账号登录叠加第二条
-watch(
-  () => userStore.token,
-  (v) => {
-    if (!v && pwdNotifyHandle) {
-      closePwdNotify()
-    }
-  }
-)
+function goProfile() {
+  pwdBannerDismissed.value = true
+  profileVisible.value = true
+}
 
 /** 平台超管 = 平台运营单域：无业务场景切换，左侧菜单直接是平台运营菜单 */
 const isSuperAdmin = computed(() => userStore.isSuperAdmin)
@@ -558,5 +544,22 @@ async function handleCommand(cmd: string) {
   padding: 0;
   overflow-y: auto;
   scroll-behavior: smooth;
+}
+/* 改密提醒横幅：内嵌不遮挡，warning 语义色随亮暗主题 */
+.pwd-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px;
+  background: var(--el-color-warning-light-9);
+  border-bottom: 1px solid var(--el-color-warning-light-7);
+  color: var(--el-color-warning-dark-2);
+  font-size: 13px;
+}
+.pwd-banner-btn {
+  margin-left: auto;
+}
+.pwd-banner-close {
+  color: inherit;
 }
 </style>
