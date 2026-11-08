@@ -19,7 +19,7 @@
       </template>
 
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="站点名称" min-width="170" />
+      <el-table-column prop="name" label="站点名称" min-width="170" show-overflow-tooltip />
       <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ TYPE_LABELS[row.type] ?? row.type ?? '--' }}</template>
       </el-table-column>

@@ -22,7 +22,7 @@
       </template>
 
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="设备名称" min-width="160" />
+      <el-table-column prop="name" label="设备名称" min-width="160" show-overflow-tooltip />
       <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ typeOf(row) }}</template>
       </el-table-column>
