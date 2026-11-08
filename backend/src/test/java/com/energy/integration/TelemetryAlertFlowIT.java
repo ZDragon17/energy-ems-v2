@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -271,12 +272,16 @@ class TelemetryAlertFlowIT extends AbstractIT {
         assertEquals(0, resp.getBody().get("code"), "遥测上报应成功");
     }
 
-    /** 轮询查询单值（最长 5 秒） */
+    /**
+     * 轮询查询单值（最长 5 秒）。空结果视为"尚未出现"，继续轮询而非抛
+     * EmptyResultDataAccessException（单值 queryForObject 空结果直接抛异常，
+     * 会把"异步链路尚未完成"误判为用例失败）。
+     */
     private Long pollId(String sql, Object... args) throws InterruptedException {
         for (int i = 0; i < 25; i++) {
-            Long v = jdbcTemplate.queryForObject(sql, Long.class, args);
-            if (v != null) {
-                return v;
+            List<Long> vs = jdbcTemplate.queryForList(sql, Long.class, args);
+            if (!vs.isEmpty() && vs.get(0) != null) {
+                return vs.get(0);
             }
             Thread.sleep(200);
         }

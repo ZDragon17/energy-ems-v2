@@ -145,6 +145,9 @@ public class ThresholdNode implements AlertRuleNode {
         }
         List<AlertRule> rules = new ArrayList<>(alertRuleMapper.selectList(new LambdaQueryWrapper<AlertRule>()
                 .eq(AlertRule::getEnabled, 1)
+                // 平台模板行（is_template=1，tenant_id=1）只供一键引用，不参与真实匹配：
+                // 否则租户 1 的设备会按模板触发真实告警（全量走查 slices/04 P1-1）
+                .eq(AlertRule::getIsTemplate, 0)
                 .eq(AlertRule::getMetric, metric)));
         // 命中即停：顺序决定哪条规则生效，必须确定（原无 ORDER BY，随堆表行序漂移）
         rules.sort(AlertRule.MATCH_ORDER);
