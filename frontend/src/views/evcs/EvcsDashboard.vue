@@ -8,7 +8,7 @@
         <StatCard v-bind="m">
           <!-- 口径副标注：利用率=有充电功率的小时占比；营收/充电量按最新数据日（非自然日） -->
           <template v-if="m.label === '桩利用率'" #extra>有充电功率的小时占比</template>
-          <template v-else-if="m.label === '今日营收' || m.label === '今日充电量'" #extra>{{ dayLabel }}</template>
+          <template v-else-if="m.label === '今日充电收益' || m.label === '今日充电量'" #extra>{{ dayLabel }}</template>
         </StatCard>
       </el-col>
     </el-row>
@@ -67,7 +67,9 @@ const dayLabel = computed(() => {
 })
 
 const metricCards = computed(() => [
-  { label: '今日营收', value: fmtMoney(overview.data.value?.todayRevenue), prefix: '¥', icon: 'Money', tone: 'success' as const },
+  // 「今日充电收益」而非「今日营收」：首页概览的「今日收益」是站点总收益（账单口径），
+  // 本卡是充电收益（遥测口径），金额不同——同名会让用户以为两处数字打架（R21 实测）
+  { label: '今日充电收益', value: fmtMoney(overview.data.value?.todayRevenue), prefix: '¥', icon: 'Money', tone: 'success' as const },
   { label: '今日充电量', value: fmtNum(overview.data.value?.todayChargeKwh), suffix: 'kWh', icon: 'Lightning', tone: 'brand' as const },
   { label: '桩利用率', value: fmtPct(overview.data.value?.chargerUtilPct), icon: 'Odometer', tone: 'warning' as const },
   { label: '储能 SOC', value: fmtPct(overview.data.value?.storageSoc), icon: 'Suitcase', tone: 'brand' as const }

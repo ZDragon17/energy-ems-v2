@@ -114,6 +114,26 @@ public class AlertSilenceService {
         return result;
     }
 
+    /**
+     * 提前解除某规则的静默（管理员）：删除 Redis TTL key 与下标。
+     * 实测发现：静默中的行没有解除入口，值班员误操作后只能干等 TTL 到期。
+     *
+     * @param ruleId 规则ID
+     */
+    public void clear(Long ruleId) {
+        if (ruleId == null) {
+            throw new BusinessException("ruleId 不能为空");
+        }
+        com.energy.alert.entity.AlertRule rule = alertRuleMapper.selectById(ruleId);
+        if (rule == null || (rule.getTenantId() != null && !rule.getTenantId().equals(currentTenantId()))) {
+            throw new BusinessException(404, "规则不存在: " + ruleId);
+        }
+        com.energy.common.context.TenantContext.assertSiteVisible(rule.getSiteId());
+        stringRedisTemplate.delete(KEY_PREFIX + ruleId);
+        stringRedisTemplate.opsForSet().remove(INDEX_KEY, String.valueOf(ruleId));
+        log.info("alert silence cleared: ruleId={}", ruleId);
+    }
+
     /** 当前租户（未登录/系统调度上下文兜底默认租户，与 AlertRecordService 等同口径） */
     private static Long currentTenantId() {
         Long t = com.energy.common.context.TenantContext.getTenantId();

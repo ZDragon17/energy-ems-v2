@@ -82,13 +82,10 @@
           />
         </template>
       </el-table-column>
-      <el-table-column label="静默" width="110">
+      <el-table-column label="静默" width="130">
         <template #default="{ row }">
           <!-- Redis TTL 静默：后端 AlertSilenceService，到期自动恢复 -->
-          <el-tag v-if="silencedIds.has(row.id)" type="warning" size="small" disable-transitions>
-            静默中
-          </el-tag>
-          <el-dropdown v-else-if="isAdmin" @command="(min: number) => onSilence(row, min)">
+          <el-dropdown v-if="isAdmin && !silencedIds.has(row.id)" @command="(min: number) => onSilence(row, min)">
             <el-button size="small" link type="primary">静默</el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -98,6 +95,12 @@
               </el-dropdown-menu>
             </template>
           </el-dropdown>
+          <template v-else>
+            <el-tag type="warning" size="small" disable-transitions>
+              静默中
+            </el-tag>
+            <el-button v-if="isAdmin" link size="small" type="warning" style="margin-left: 6px" @click="onClearSilence(row)">解除</el-button>
+          </template>
         </template>
       </el-table-column>
       <el-table-column label="操作" width="130" fixed="right">
@@ -205,7 +208,7 @@ import {
   type AlertRule
 } from '@/api/alertRule'
 import RuleFlow from '@/components/alert/RuleFlow.vue'
-import { SILENCE_OPTIONS, silenceRule, listActiveSilence } from '@/api/alertSilence'
+import { SILENCE_OPTIONS, silenceRule, listActiveSilence, clearSilence } from '@/api/alertSilence'
 import { listSites, type Site } from '@/api/site'
 import { useUserStore } from '@/stores/user'
 
@@ -286,6 +289,13 @@ async function refreshSilenced() {
 async function onSilence(row: AlertRule, minutes: number) {
   await silenceRule(row.id, minutes)
   ElMessage.success(`规则已静默 ${minutes} 分钟，期间不再产生新告警`)
+  await refreshSilenced()
+}
+
+/** 提前解除静默（R22 实测：误设静默只能干等 TTL，值班场景不可接受） */
+async function onClearSilence(row: AlertRule) {
+  await clearSilence(row.id)
+  ElMessage.success('已解除静默，规则恢复产生新告警')
   await refreshSilenced()
 }
 
