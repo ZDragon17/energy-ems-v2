@@ -110,7 +110,17 @@ export const useUserStore = defineStore('user', () => {
    * 未开通的业务场景不进可选列表（选择页仍会以灰卡展示，引导联系平台开通）。
    */
   const availableScenes = computed<SceneDef[]>(() => {
-    if (isSuperAdmin.value) return SCENES.filter((s) => s.key === 'platform')
+    // 超管持全模块（scopedModules 不裁剪业务码，见后端 AuthServiceImpl）——
+    // 平台域 + 全部业务场景都可选：此前只回 platform，导致场景选择页三张业务卡
+    // 全被标「未开通」，而超管实际能进全部页面（实测发现 R18-P1）
+    if (isSuperAdmin.value) {
+      const tree = menuTreeState.value
+      const biz = TENANT_SCENES.filter((s) => {
+        const dir = tree.find((n) => n.type === 'M' && s.groups.includes(n.path || ''))
+        return !dir || (dir.children || []).some((c) => c.type === 'C' && !!c.path && !c.locked)
+      })
+      return [...SCENES.filter((s) => s.key === 'platform'), ...biz]
+    }
     const mods = modules.value
     const byModule = TENANT_SCENES.filter((s) => s.modules.some((m) => mods.includes(m)))
     const tree = menuTreeState.value
