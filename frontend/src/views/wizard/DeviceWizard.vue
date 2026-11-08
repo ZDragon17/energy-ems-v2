@@ -120,10 +120,10 @@ interface CategoryOption {
 
 /** 已知品类的展示名；其余品类用 category 原文展示 */
 const CATEGORY_META: Record<string, { label: string; desc: string }> = {
-  pcs: { label: 'PCS', desc: '储能变流器' },
-  inverter: { label: 'Inverter', desc: '光伏逆变器' },
-  meter: { label: 'Meter', desc: '电表' },
-  charger: { label: 'Charger', desc: '充电桩' }
+  pcs: { label: '储能变流器', desc: 'PCS · 储能充放电控制' },
+  inverter: { label: '光伏逆变器', desc: 'Inverter · 光伏发电接入' },
+  meter: { label: '电表', desc: 'Meter · 计量与关口表' },
+  charger: { label: '充电桩', desc: 'Charger · 直流/交流充电' }
 }
 
 // 兜底四类：产品列表拉取失败/为空时仍可走完向导
