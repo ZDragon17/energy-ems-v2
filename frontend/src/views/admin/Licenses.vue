@@ -90,7 +90,9 @@
           </el-checkbox-group>
         </el-form-item>
         <el-form-item label="到期日">
-          <el-date-picker v-model="genExpiry" value-format="YYYY-MM-DD" style="width: 180px" />
+          <!-- @keydown.enter.stop：日期框内按 Enter 确认选择，但事件冒泡会关闭整个签发弹窗
+               并丢失已填的模块勾选（R71 实测）。阻断后 Enter 只确认日期。 -->
+          <el-date-picker v-model="genExpiry" value-format="YYYY-MM-DD" style="width: 180px" @keydown.enter.stop />
         </el-form-item>
       </el-form>
       <div v-if="genCode" class="gen-result">
