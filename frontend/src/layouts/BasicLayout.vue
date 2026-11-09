@@ -125,6 +125,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import type { Component } from 'vue'
+import { ElNotification } from 'element-plus'
+import { subscribeRealtime } from '@/api/realtime'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import { useTheme } from '@/composables/useTheme'
@@ -164,6 +166,26 @@ onMounted(() => {
   // 菜单树回来后按当前页面路径对齐场景：刷新页面时记忆场景与 URL 不一致会被纠正
   void userStore.loadMyMenuTree().then(() => userStore.syncSceneFromPath(route.path))
 })
+
+// 全局告警推送（R51 实测）：此前只有「告警中心页」订阅 alert.fired——
+// 用户在首页/工单/报表时紧急告警完全无感知（SSE 连上但无人消费）。
+// 布局层统一订阅：任意页面都能收到新告警弹窗，点击直达告警中心；
+// 紧急告警不自动消失（duration 0），需用户确认。
+const offGlobalAlert = subscribeRealtime((event, data) => {
+  if (event !== 'alert.fired') return
+  const a = data as { level?: string; message?: string; metric?: string }
+  const urgent = a.level === 'urgent'
+  ElNotification({
+    title: urgent ? '紧急告警' : '新告警',
+    message: a.message || a.metric || '设备告警',
+    type: urgent ? 'error' : a.level === 'important' ? 'warning' : 'info',
+    duration: urgent ? 0 : 6000,
+    onClick: () => {
+      void router.push('/alert/center')
+    }
+  })
+})
+onUnmounted(() => offGlobalAlert())
 
 // 响应式（R8）：窄视口（<768px，手机/分屏）自动折叠侧边栏——固定 228px 侧边栏
 // 在 390px 视口下占近半宽，标题竖排、表格压扁，页面完全不可用。
