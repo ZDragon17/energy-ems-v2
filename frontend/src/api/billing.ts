@@ -13,6 +13,6 @@ export function getRevenueComposition() {
   return request.get<unknown, RevenueCompositionItem[]>('/billing/composition')
 }
 
-export function exportMonthly() {
-  return request.get('/billing/export/monthly', { responseType: 'blob' })
+export function exportMonthly(year?: number) {
+  return request.get('/billing/export/monthly', { responseType: 'blob', params: { year } })
 }

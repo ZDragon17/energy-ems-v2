@@ -107,14 +107,17 @@ const total = computed(() => arbitrage.value + demand.value + service.value)
 const pieOption = computed(() => pieChartBase(compositionData.value, ' 元'))
 
 const exporting = ref(false)
+/** 最近账期（composition 返回；导出按此月取数并命名，与页面明细一致） */
+const latestPeriod = computed(() => compositionData.value.find((i) => i.month)?.month as string | undefined)
 async function onExport() {
   exporting.value = true
   try {
-    const blob = (await exportMonthly()) as unknown as Blob
+    const blob = (await exportMonthly(latestPeriod.value ? Number(latestPeriod.value.slice(0, 4)) : undefined)) as unknown as Blob
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `月账单-${new Date().toISOString().slice(0, 10)}.xlsx`
+    // 与导出内容一致：按最近账期命名，而非导出当天（否则用户拿到 11 月名 10 月数的文件）
+    a.download = `月账单-${latestPeriod.value ?? new Date().toISOString().slice(0, 10)}.xlsx`
     a.click()
     URL.revokeObjectURL(url)
   } finally {
