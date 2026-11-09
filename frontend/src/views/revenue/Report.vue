@@ -13,7 +13,12 @@
             <ChartCard title="月收益走势" subtitle="元" :loading="trend.loading.value" :error="trend.error.value" :empty="trendEmpty" :option="barOption" height="360px" @retry="trend.reload" />
           </el-col>
           <el-col :span="8">
-            <ChartCard title="收益构成分解" subtitle="元" :loading="composition.loading.value" :error="composition.error.value" :empty="compositionEmpty" :option="pieOption" height="360px" @retry="composition.reload" />
+            <ChartCard title="收益构成分解" subtitle="元" :loading="composition.loading.value" :error="composition.error.value" :empty="compositionEmpty" :option="pieOption" height="360px" @retry="composition.reload">
+              <!-- /billing/composition 恒返回三项（无账单时取当前月、值全 0），两种成因无法区分：空态文案并列说明 -->
+              <template #empty>
+                <el-empty :image-size="72" description="最近账期暂无收益数据（无月账单或本期各项收益均为 0）" />
+              </template>
+            </ChartCard>
           </el-col>
         </el-row>
 
