@@ -68,7 +68,20 @@ public class DashboardQueryService {
         result.put("soc", soc == null ? null : round2(soc));
         result.put("socStale", soc == null);
         result.put("todayChargeKwh", round2(latestDayChargeKwh(null)));
+        // 数据日期：今日收益/充电量取的是最近账单日而非自然日（R79 实测：月初数据是上月账单，
+        // 「今日」标签会误导），前端 dateExtra 据此渲染副标注
+        result.put("dataDate", latestBillDate());
         return result;
+    }
+
+    /** 可见站点范围内的最近账单日（revenue_daily MAX），无数据返回 null */
+    private String latestBillDate() {
+        String vis = visibleSitesClause();
+        String sql = "SELECT MAX(revenue_date) FROM revenue_daily WHERE 1 = 1" + vis;
+        List<Object> params = new ArrayList<>();
+        addVisibleSiteParams(params);
+        java.sql.Date d = jdbcTemplate.queryForObject(sql, java.sql.Date.class, params.toArray());
+        return d == null ? null : d.toLocalDate().toString();
     }
 
     /**
