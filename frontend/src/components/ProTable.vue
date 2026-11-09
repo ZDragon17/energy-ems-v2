@@ -17,6 +17,7 @@
       stripe
       :empty-text="error ? '加载失败' : emptyText"
       @sort-change="onSortChange"
+      @selection-change="(rows: unknown[]) => emit('selection-change', rows)"
     >
       <slot />
       <template #empty>
@@ -44,6 +45,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useUserStore } from '@/stores/user'
+
+/** 多选批量操作：行 selection 变化透传给页面（type="selection" 列由页面自行声明） */
+const emit = defineEmits<{ 'selection-change': [rows: unknown[]] }>()
 
 /**
  * 列表页标准骨架（B 类单薄问题的核心解法）：

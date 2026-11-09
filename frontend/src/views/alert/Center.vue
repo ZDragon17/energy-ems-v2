@@ -3,8 +3,14 @@
     <template #title>告警中心</template>
     <template #description>设备告警的确认与恢复处理</template>
 
-    <ProTable ref="tableRef" :loader="loadAlerts">
+    <ProTable ref="tableRef" :loader="loadAlerts" @selection-change="(rows: unknown[]) => (selected = rows as Array<{ id: number; status: string }>)">
       <template #search>
+        <div v-if="selected.length && canOperate" class="batch-bar">
+          <span class="batch-count">已选 {{ selected.length }} 条（仅活动/已确认可恢复）</span>
+          <el-button size="small" type="success" plain :loading="batchLoading" @click="onBatchRecover">
+            批量恢复
+          </el-button>
+        </div>
         <el-select v-if="isSuperAdmin" v-model="tenantId" placeholder="全部租户" clearable filterable
           style="width: 160px" @change="refresh">
           <el-option v-for="t in tenants" :key="t.id" :label="t.name" :value="t.id" />
@@ -21,6 +27,7 @@
         </el-select>
       </template>
 
+      <el-table-column type="selection" width="42" :selectable="selectableRow" />
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="message" label="告警内容" min-width="260" show-overflow-tooltip />
       <el-table-column label="设备" width="170">
@@ -70,7 +77,7 @@ import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtTime } from '@/utils/format'
-import { listAlerts, ackAlert, recoverAlert } from '@/api/alert'
+import { listAlerts, ackAlert, recoverAlert, batchRecoverAlerts } from '@/api/alert'
 import { createFromAlert } from '@/api/workorder'
 import { useRouter } from 'vue-router'
 import { listDevices } from '@/api/device'
@@ -85,6 +92,8 @@ const userStore = useUserStore()
  * 设备名由 devices 列表本地映射（deviceId → name），拉取失败降级显示 #id。
  */
 const tableRef = ref<InstanceType<typeof ProTable>>()
+/** 多选批量恢复（R47）：选中行快照（type="selection" 列由下方声明） */
+const selected = ref<Array<{ id: number; status: string }>>([])
 const level = ref('')
 const status = ref('')
 
@@ -144,6 +153,35 @@ async function onRecover(row: { id: number }) {
   await recoverAlert(row.id)
   ElMessage.success('已恢复')
   tableRef.value?.reload()
+}
+
+/** 已恢复行不可选（批量恢复无意义） */
+function selectableRow(row: { status: string }) {
+  return row.status !== 'recovered'
+}
+
+
+const batchLoading = ref(false)
+/** 批量恢复（R47）：只提交 active/ack 行；后端逐条幂等跳过失败行 */
+async function onBatchRecover() {
+  const ids = selected.value.filter((r) => r.status !== 'recovered').map((r) => r.id)
+  if (!ids.length) {
+    ElMessage.warning('所选行中没有可恢复的告警')
+    return
+  }
+  await ElMessageBox.confirm(`确认批量恢复所选 ${ids.length} 条告警？`, '批量恢复', {
+    type: 'warning',
+    confirmButtonText: '恢复'
+  })
+  batchLoading.value = true
+  try {
+    const n = await batchRecoverAlerts(ids)
+    ElMessage.success(`已恢复 ${n} 条`)
+    selected.value = []
+    tableRef.value?.reload()
+  } finally {
+    batchLoading.value = false
+  }
 }
 
 const router = useRouter()

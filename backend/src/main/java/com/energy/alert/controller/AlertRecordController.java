@@ -13,9 +13,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
 
 /**
  * 告警记录接口。
@@ -80,5 +84,20 @@ public class AlertRecordController {
     @PostMapping("/{id}/recover")
     public Result<AlertRecord> recover(@PathVariable Long id) {
         return Result.success(alertRecordService.recover(id));
+    }
+
+    /**
+     * 批量恢复（值班批量操作，R47 实测：告警风暴后逐条点恢复不可接受）。
+     * 逐条复用单条守卫与幂等语义；单条失败跳过不中断。
+     *
+     * @param body {ids: number[]}
+     * @return 实际恢复条数
+     */
+    @OpLog(module = "告警", action = "批量恢复告警")
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PostMapping("/batch-recover")
+    public Result<Integer> batchRecover(@RequestBody Map<String, List<Long>> body) {
+        List<Long> ids = body == null ? List.of() : body.getOrDefault("ids", List.of());
+        return Result.success(alertRecordService.recoverBatch(ids));
     }
 }

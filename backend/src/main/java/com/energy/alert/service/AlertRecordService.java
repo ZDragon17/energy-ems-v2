@@ -10,17 +10,21 @@ import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.observability.BusinessMetrics;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 
 /**
  * 告警记录服务。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AlertRecordService {
+
 
     private final AlertRecordMapper alertRecordMapper;
     private final BusinessMetrics metrics;
@@ -111,6 +115,30 @@ public class AlertRecordService {
             metrics.alertRecovered();
         }
         return alertRecordMapper.selectById(id);
+    }
+
+    /**
+     * 批量恢复（值班批量操作）：逐条走 {@link #recover} 的守卫与幂等语义，
+     * 单条失败（404/越权/状态冲突）跳过并计数，不中断整批。
+     *
+     * @param ids 记录ID集合
+     * @return 实际恢复条数
+     */
+    public int recoverBatch(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        int ok = 0;
+        for (Long id : ids) {
+            try {
+                recover(id);
+                ok++;
+            } catch (BusinessException e) {
+                // 单条越权/不存在/状态冲突跳过——批量操作不应被一条脏数据拖垮
+                log.warn("batch recover skip id={}: {}", id, e.getMessage());
+            }
+        }
+        return ok;
     }
 
     private AlertRecord mustGet(Long id) {

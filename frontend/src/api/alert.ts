@@ -49,3 +49,8 @@ export function ackAlert(id: number) {
 export function recoverAlert(id: number) {
   return request.post(`/alert/records/${id}/recover`)
 }
+
+/** 批量恢复（值班批量操作）：单条失败跳过，返回实际恢复条数 */
+export function batchRecoverAlerts(ids: number[]) {
+  return request.post<unknown, number>('/alert/records/batch-recover', { ids })
+}
