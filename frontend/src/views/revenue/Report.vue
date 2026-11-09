@@ -3,7 +3,7 @@
     <template #title>收益报表</template>
     <template #description>月度收益走势、投资回收测算、账单与日收益明细 · 数据口径与账单一致</template>
     <template #actions>
-      <el-button type="primary" :icon="Download" :loading="exporting" @click="onExport">导出月度报表</el-button>
+    <el-button type="primary" :icon="Download" :loading="exporting" @click="onExport">导出月账单</el-button>
     </template>
 
     <el-tabs v-model="tab" class="report-tabs">
@@ -114,7 +114,7 @@ async function onExport() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `monthly-report-${new Date().toISOString().slice(0, 10)}.xlsx`
+    a.download = `月账单-${new Date().toISOString().slice(0, 10)}.xlsx`
     a.click()
     URL.revokeObjectURL(url)
   } finally {
