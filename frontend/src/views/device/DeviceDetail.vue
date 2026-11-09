@@ -83,6 +83,16 @@
         :closable="false"
         show-icon
       />
+      <!-- 命令执行结果查询（R67：V60 ACK 闭环读侧此前无 UI，「以命令日志为准」无兑现路径） -->
+      <div v-if="lastCommandId" class="cmd-result-row">
+        <el-button size="small" :loading="cmdQuerying" @click="refreshCommandResult">
+          查询执行结果
+        </el-button>
+        <el-tag v-if="cmdStatus" :type="cmdStatus === 'success' ? 'success' : cmdStatus === 'pending' ? 'info' : 'danger'" size="small">
+          {{ CMD_RESULT_LABEL[cmdStatus] ?? cmdStatus }}
+        </el-tag>
+        <span v-if="cmdStatusDetail" class="cmd-detail">{{ cmdStatusDetail }}</span>
+      </div>
     </div>
   </PageContainer>
 </template>
@@ -96,7 +106,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import DeviceLifecycleCard from '@/components/device/DeviceLifecycleCard.vue'
 import DeviceKeysCard from '@/components/device/DeviceKeysCard.vue'
 import { fmtTime } from '@/utils/format'
-import { getDevice, getDeviceState, sendDeviceCommand, type DeviceInstance } from '@/api/deviceDetail'
+import { getDevice, getDeviceState, sendDeviceCommand, getCommandResult, type DeviceInstance } from '@/api/deviceDetail'
 import { listSites, type Site } from '@/api/site'
 import { useUserStore } from '@/stores/user'
 
@@ -119,6 +129,16 @@ const cmd = reactive({ functionCode: '', params: '' })
 const sending = ref(false)
 const cmdResult = ref('')
 const cmdOk = ref(false)
+/** 最近一次下发的命令日志 ID（查询执行结果用，R67） */
+const lastCommandId = ref<number | null>(null)
+const cmdQuerying = ref(false)
+const cmdStatus = ref('')
+const cmdStatusDetail = ref('')
+const CMD_RESULT_LABEL: Record<string, string> = {
+  pending: '等待设备确认',
+  success: '执行成功',
+  failed: '执行失败'
+}
 
 onMounted(() => {
   reload()
@@ -191,16 +211,40 @@ async function onSend() {
   )
   sending.value = true
   cmdResult.value = ''
+  lastCommandId.value = null
+  cmdStatus.value = ''
+  cmdStatusDetail.value = ''
   try {
     const logId = await sendDeviceCommand(deviceId.value, { functionCode: cmd.functionCode, params: cmd.params || undefined })
     cmdOk.value = true
-    cmdResult.value = `指令已受理，命令日志 ID：${logId}（执行结果以 device_command_log 为准）`
+    lastCommandId.value = logId
+    cmdResult.value = `指令已受理，命令日志 ID：${logId}`
   } catch (e) {
     // 设备离线等失败场景如实展示后端错误信息（拦截器已 toast，这里留痕到面板）
     cmdOk.value = false
     cmdResult.value = `指令下发失败：${e instanceof Error ? e.message : '未知错误'}`
   } finally {
     sending.value = false
+  }
+}
+
+/** 查询命令执行结果（V60 ACK 闭环：pending→success/failed；超时由后端扫描置 failed(ACK_TIMEOUT)） */
+async function refreshCommandResult() {
+  if (!lastCommandId.value) return
+  cmdQuerying.value = true
+  try {
+    const r = await getCommandResult(deviceId.value, lastCommandId.value)
+    cmdStatus.value = r.result || ''
+    const parts: string[] = []
+    if (r.ackTime) parts.push(`设备确认于 ${fmtTime(r.ackTime, true)}`)
+    if (r.errorCode) parts.push(`错误码 ${r.errorCode}`)
+    if (r.errorMessage) parts.push(r.errorMessage)
+    cmdStatusDetail.value = parts.join(' · ')
+  } catch {
+    cmdStatus.value = ''
+    cmdStatusDetail.value = ''
+  } finally {
+    cmdQuerying.value = false
   }
 }
 

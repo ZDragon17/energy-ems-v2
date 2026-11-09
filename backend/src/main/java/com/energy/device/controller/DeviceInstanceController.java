@@ -3,6 +3,7 @@ package com.energy.device.controller;
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
+import com.energy.device.dto.CommandLogView;
 import com.energy.device.dto.CommandRequest;
 import com.energy.device.dto.DeviceInstanceRequest;
 import com.energy.device.dto.TelemetryReportRequest;
@@ -85,6 +86,19 @@ public class DeviceInstanceController {
     @PostMapping("/{id}/command")
     public Result<Long> command(@PathVariable Long id, @Valid @RequestBody CommandRequest req) {
         return Result.success(deviceCommandService.sendCommand(id, req));
+    }
+
+    /**
+     * 查询命令执行结果（V60 ACK 闭环的读侧，R67 实测补齐：
+     * 服务层 queryCommand 早已实现但无 REST 端点——「执行结果以 device_command_log 为准」无兑现路径）。
+     *
+     * @param id       设备ID
+     * @param commandId 命令日志ID（下发接口返回的 Long）
+     * @return 结果视图（result=pending/success/failed + ackTime/errorCode/errorMessage）
+     */
+    @GetMapping("/{id}/commands/{commandId}")
+    public Result<CommandLogView> commandResult(@PathVariable Long id, @PathVariable Long commandId) {
+        return Result.success(deviceCommandService.queryCommand(id, commandId));
     }
 
     /**
