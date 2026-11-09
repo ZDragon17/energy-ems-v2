@@ -48,10 +48,18 @@ public class SysWhiteLabelServiceImpl extends ServiceImpl<SysWhiteLabelMapper, S
             entity.setTenantId(tenantId);
             applyUpdate(entity, req);
             baseMapper.insert(entity);
-        } else {
-            applyUpdate(entity, req);
-            baseMapper.updateById(entity);
+            return;
         }
+        // UpdateWrapper 显式 set 全字段：登录页背景/Favicon 清空是合法操作，
+        // updateById 会跳过 null 字段导致「清空」静默失效（R73 实测）
+        com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysWhiteLabel> uw =
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysWhiteLabel>()
+                        .eq(SysWhiteLabel::getTenantId, tenantId)
+                        .set(SysWhiteLabel::getSystemName, req.getSystemName())
+                        .set(SysWhiteLabel::getLogoUrl, req.getLogoUrl())
+                        .set(SysWhiteLabel::getLoginBgUrl, req.getLoginBgUrl())
+                        .set(SysWhiteLabel::getFaviconUrl, req.getFaviconUrl());
+        baseMapper.update(null, uw);
     }
 
     /**
