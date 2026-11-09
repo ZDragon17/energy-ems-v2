@@ -169,6 +169,18 @@ import ModuleDrawer from '@/views/platform/components/ModuleDrawer.vue'
 import { getTenants, createTenant, updateTenant, updateTenantWhiteLabel, getTenantWhiteLabel, type TenantVO } from '@/api/tenant'
 import { getLicenseCatalog, groupOf, type ModuleDef } from '@/api/license'
 
+// R84 实测：后端 WhiteLabelUpdateReq 对 URL 字段无格式校验，垃圾值原样入库并被
+// <img>/favicon 引用（破图 + 控制台报错）。前端侧择一兜底：http(s) 绝对地址或站内 / 相对路径。
+const BRAND_URL_RE = /^(https?:\/\/\S+|\/\S+)$/
+/** 返回第一个格式非法的品牌 URL 字段名；全部合法（含空值）返回 null */
+function badBrandUrl(...values: string[]): string | null {
+  for (const v of values) {
+    const t = v.trim()
+    if (t && !BRAND_URL_RE.test(t)) return t
+  }
+  return null
+}
+
 const router = useRouter()
 const tenants = ref<TenantVO[]>([])
 const loading = ref(false)
@@ -270,6 +282,11 @@ async function submitCreate() {
     ElMessage.warning('初始密码至少 6 位')
     return
   }
+  const badWl = badBrandUrl(form.wlLogoUrl, form.wlLoginBgUrl, form.wlFaviconUrl)
+  if (badWl) {
+    ElMessage.warning(`客户白标地址格式不正确：${badWl}（需为 http(s):// 开头的地址或 / 开头的站内路径）`)
+    return
+  }
   creating.value = true
   try {
     const tid = await createTenant({
@@ -324,6 +341,11 @@ function openWhiteLabel(row: TenantVO) {
 async function submitWhiteLabel() {
   if (!wlForm.systemName.trim()) {
     ElMessage.warning('系统名称不能为空')
+    return
+  }
+  const bad = badBrandUrl(wlForm.logoUrl, wlForm.loginBgUrl, wlForm.faviconUrl)
+  if (bad) {
+    ElMessage.warning(`品牌地址格式不正确：${bad}（需为 http(s):// 开头的地址或 / 开头的站内路径）`)
     return
   }
   if (!wlTarget.value) return
