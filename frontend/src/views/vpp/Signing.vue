@@ -158,6 +158,11 @@ async function onSave() {
     ElMessage.warning('请选择站点并填写可调容量')
     return
   }
+  // 签约期必填（R38 实测）：无日期的签约在结算页永远「-- ~ --」且被期间校验拒绝，产生死数据
+  if (!signingRange.value?.[0] || !signingRange.value?.[1]) {
+    ElMessage.warning('请选择签约起止日期')
+    return
+  }
   saving.value = true
   try {
     const payload: Partial<VppSigning> = {
