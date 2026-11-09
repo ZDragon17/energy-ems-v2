@@ -128,10 +128,10 @@
       />
       <el-form v-loading="pricingLoading" :model="pricingForm" label-position="top">
         <el-form-item label="电费(元/kWh)">
-          <el-input-number v-model="pricingForm.energyPrice" :min="0" :max="100" :precision="4" :step="0.1" style="width: 100%" />
+          <el-input-number v-model="pricingForm.energyPrice" :min="0" :max="100" :precision="4" :step="0.1" style="width: 100%" @input="(v: number | undefined) => (rawEnergyInput = v ?? null)" />
         </el-form-item>
         <el-form-item label="服务费(元/kWh)">
-          <el-input-number v-model="pricingForm.servicePrice" :min="0" :max="100" :precision="4" :step="0.1" style="width: 100%" />
+          <el-input-number v-model="pricingForm.servicePrice" :min="0" :max="100" :precision="4" :step="0.1" style="width: 100%" @input="(v: number | undefined) => (rawServiceInput = v ?? null)" />
         </el-form-item>
       </el-form>
     </FormDrawer>
@@ -314,11 +314,24 @@ async function openPricing(row: Site) {
   }
 }
 
+let rawEnergyInput: string | number | null = null
+let rawServiceInput: string | number | null = null
+
 async function onSavePricing() {
   if (pricingSiteId.value == null || pricingForm.energyPrice == null || pricingForm.servicePrice == null) {
     ElMessage.warning('请填写电费与服务费单价')
     return
   }
+  // el-input-number 会把越界输入静默钳位到 min/max（R75 实测：填 -1 实际是 0），
+  // 用户以为存了原值——保存前显式提示，让用户知情
+  const clamped: string[] = []
+  if (rawEnergyInput !== null && Number(rawEnergyInput) !== pricingForm.energyPrice) clamped.push(`电费 ${rawEnergyInput} → ${pricingForm.energyPrice}`)
+  if (rawServiceInput !== null && Number(rawServiceInput) !== pricingForm.servicePrice) clamped.push(`服务费 ${rawServiceInput} → ${pricingForm.servicePrice}`)
+  if (clamped.length) {
+    ElMessage.warning(`输入超出范围（0~100），已按边界值保存：${clamped.join('、')}`)
+  }
+  rawEnergyInput = null
+  rawServiceInput = null
   pricingSaving.value = true
   try {
     await setEvcsPricing({
