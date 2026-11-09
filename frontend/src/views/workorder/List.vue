@@ -11,6 +11,9 @@
           <el-option label="已处理" value="resolved" />
           <el-option label="已关闭" value="closed" />
         </el-select>
+        <el-select v-model="siteId" placeholder="全部站点" clearable filterable style="width: 180px" @change="refresh">
+          <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
+        </el-select>
         <el-button size="default" type="primary" plain @click="openCreate">新建工单</el-button>
       </template>
 
@@ -31,6 +34,10 @@
         <template #default="{ row }">
           <StatusTag :value="row.status" />
         </template>
+      </el-table-column>
+      <!-- 站点列（R48 实测）：筛选支持站点但列表不显示归属，筛完看不出是哪个站 -->
+      <el-table-column label="站点" min-width="150" show-overflow-tooltip>
+        <template #default="{ row }">{{ siteName(row.siteId) }}</template>
       </el-table-column>
       <el-table-column label="处理人" width="90">
         <template #default="{ row }">{{ row.assigneeId ? `#${row.assigneeId}` : '--' }}</template>
@@ -140,11 +147,18 @@ import { onUnmounted } from 'vue'
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const status = ref('')
+const siteId = ref<number | undefined>()
 const createVisible = ref(false)
 const detailVisible = ref(false)
 const saving = ref(false)
 const sites = ref<Site[]>([])
 const detail = ref<{ order: WorkOrder; events: unknown[] } | null>(null)
+
+/** 站点名映射（列表站点列；站点未加载时降级 #id） */
+function siteName(id?: number) {
+  if (id == null) return '--'
+  return sites.value.find((s) => s.id === id)?.name ?? `#${id}`
+}
 
 const form = ref<Partial<WorkOrder>>({ siteId: undefined, title: '', description: '', priority: 'normal' })
 
@@ -160,7 +174,8 @@ listSites({ pageNum: 1, pageSize: 100 })
 
 async function loadOrders(params: { page: number; size: number }) {
   const res = await listWorkOrders({
-    status: status.value || undefined
+    status: status.value || undefined,
+    siteId: siteId.value || undefined
   })
   const rows = (Array.isArray(res) ? res : []) as WorkOrder[]
   // ProTable 分页：后端当前返回全量列表，内存分页（工单量级小）
