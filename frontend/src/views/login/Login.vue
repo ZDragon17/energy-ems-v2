@@ -22,7 +22,7 @@
         </div>
         <el-form ref="formRef" :model="form" :rules="rules" size="large">
           <el-form-item prop="username">
-            <el-input v-model="form.username" placeholder="账号" :prefix-icon="User" />
+            <el-input v-model="form.username" placeholder="账号" :prefix-icon="User" @keyup.enter="onSubmit" />
           </el-form-item>
           <el-form-item prop="password">
             <el-input
