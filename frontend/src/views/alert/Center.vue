@@ -72,7 +72,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
-import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -198,17 +198,10 @@ async function onTransfer(row: { id: number; message?: string }) {
   router.push('/workorders')
 }
 
-// SSE 实时告警：推送到达即弹提醒并刷新列表（轮询兜底仍在 usePageData/手动刷新）
-const offRealtime = subscribeRealtime((event, data) => {
-  if (event !== 'alert.fired') return
-  const a = data as { level?: string; message?: string; metric?: string }
-  ElNotification({
-    title: '新告警',
-    message: a.message || a.metric || '',
-    type: a.level === 'urgent' ? 'error' : a.level === 'important' ? 'warning' : 'info',
-    duration: 5000
-  })
-  tableRef.value?.reload()
+// SSE 实时告警：只负责刷新本页列表（R52 实测：全局弹窗已由 BasicLayout 统一订阅，
+// 页面内再弹会重复出两条）。轮询兜底仍在 usePageData/手动刷新。
+const offRealtime = subscribeRealtime((event) => {
+  if (event === 'alert.fired') tableRef.value?.reload()
 })
 onUnmounted(() => offRealtime())
 </script>
