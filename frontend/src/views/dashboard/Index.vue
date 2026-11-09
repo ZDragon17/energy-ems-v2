@@ -12,7 +12,7 @@
     <el-row :gutter="16">
       <el-col v-for="m in metricCards" :key="m.label" :span="6">
         <!-- 今日收益/充电量按最新数据日统计，后端返回 dataDate 时副标注展示 -->
-        <StatCard v-bind="m" :style="{ cursor: m.to ? 'pointer' : undefined }"
+        <StatCard v-bind="m" :loading="overview.loading.value" :style="{ cursor: m.to ? 'pointer' : undefined }"
           @click="m.to ? $router.push(m.to) : undefined">
           <template v-if="dateExtra && (m.label === '今日收益' || m.label === '今日充电量')" #extra>{{ dateExtra }}</template>
         </StatCard>

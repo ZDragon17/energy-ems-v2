@@ -6,7 +6,11 @@
         <el-icon :size="15"><component :is="icon" /></el-icon>
       </span>
     </div>
-    <div class="stat-value num">
+    <!-- loading 态：数值区出骨架条（R41 弱网实测：慢网下 KPI 空白跳变无等待反馈） -->
+    <div v-if="loading" class="stat-value num">
+      <el-skeleton style="width: 70%" :rows="1" animated />
+    </div>
+    <div v-else class="stat-value num">
       <span v-if="prefix" class="affix">{{ prefix }}</span>
       <span class="num-main">{{ displayValue }}</span>
       <span v-if="suffix" class="affix">{{ suffix }}</span>
@@ -30,6 +34,8 @@ const props = defineProps<{
   /** 全局注册的图标组件名（@element-plus/icons-vue）或组件对象 */
   icon?: object | string
   tone?: 'brand' | 'success' | 'warning' | 'danger'
+  /** 数据加载中：数值区显示骨架条而非空值（弱网/慢查询等待反馈） */
+  loading?: boolean
 }>()
 
 const displayValue = computed(() =>
