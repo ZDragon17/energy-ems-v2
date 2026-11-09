@@ -64,6 +64,12 @@
             <span v-else>--</span>
           </template>
         </el-table-column>
+        <el-table-column label="操作" width="110" fixed="right">
+          <template #default="{ row }">
+            <!-- 版本历史（V62 端点前端接入——R61/R62 实测）：同签约同月全部版本（冲正链） -->
+            <el-button size="small" link type="primary" @click="showVersions(row)">版本</el-button>
+          </template>
+        </el-table-column>
       </ProTable>
     </div>
 
@@ -85,6 +91,37 @@
         </el-form-item>
       </el-form>
     </FormDrawer>
+
+    <!-- 版本历史（V62 冲正链）：current 为生效版本，superseded 为被更正替代的历史版本 -->
+    <el-dialog v-model="versionsVisible" title="结算版本历史" width="760px" append-to-body>
+      <el-table v-loading="versionsLoading" :data="versions" size="small">
+        <el-table-column prop="billVersion" label="版本" width="70">
+          <template #default="{ row }">v{{ row.billVersion }}</template>
+        </el-table-column>
+        <el-table-column label="生命周期" width="110">
+          <template #default="{ row }">
+            <el-tag v-if="row.lifecycle === 'current'" type="success">当前生效</el-tag>
+            <el-tag v-else-if="row.lifecycle === 'superseded'" type="info">已替代</el-tag>
+            <el-tag v-else type="warning">{{ row.lifecycle }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="容量补偿(元)" width="110">
+          <template #default="{ row }">{{ fmtNum(row.capacityCompensation) }}</template>
+        </el-table-column>
+        <el-table-column label="电量补偿(元)" width="110">
+          <template #default="{ row }">{{ fmtNum(row.energyCompensation) }}</template>
+        </el-table-column>
+        <el-table-column label="合计(元)" width="100">
+          <template #default="{ row }">{{ fmtNum(row.total) }}</template>
+        </el-table-column>
+        <el-table-column label="创建时间" width="160">
+          <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="更正说明" min-width="160" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.correctionReason || '--' }}</template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
   </PageContainer>
 </template>
 
@@ -94,11 +131,12 @@ import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatCard from '@/components/StatCard.vue'
-import { fmtMoney, fmtNum } from '@/utils/format'
+import { fmtMoney, fmtNum, fmtTime } from '@/utils/format'
 import {
   listSettlements,
   listSignings,
   createSettlement,
+  listSettlementVersions,
   type VppSettlement,
   type VppSigning
 } from '@/api/vpp'
@@ -181,6 +219,23 @@ async function onSettle() {
     refresh()
   } finally {
     saving.value = false
+  }
+}
+
+// ---- 版本历史（V62 冲正链）：同签约同月全部版本，billVersion 降序 ----
+const versionsVisible = ref(false)
+const versions = ref<VppSettlement[]>([])
+const versionsLoading = ref(false)
+
+async function showVersions(row: VppSettlement) {
+  versionsVisible.value = true
+  versionsLoading.value = true
+  try {
+    versions.value = (await listSettlementVersions(row.id)) ?? []
+  } catch {
+    versions.value = []
+  } finally {
+    versionsLoading.value = false
   }
 }
 </script>
