@@ -32,10 +32,13 @@
       <el-table-column label="到期日期" width="120">
         <template #default="{ row }">{{ row.endDate || '--' }}</template>
       </el-table-column>
-      <el-table-column v-if="isAdmin" label="操作" width="130" fixed="right">
+      <el-table-column v-if="isAdmin" label="操作" width="190" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" link type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button v-if="row.status === 'signed'" size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <!-- 解约（V62 端点已存在但此前无 UI 入口——R61 实测补齐） -->
+          <el-button v-if="row.status === 'signed'" size="small" link type="warning" @click="onTerminate(row)">解约</el-button>
+          <el-button v-if="row.status !== 'signed'" size="small" link disabled>已解约</el-button>
+          <el-button v-if="row.status === 'signed'" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
@@ -98,6 +101,7 @@ import {
   createSigning,
   updateSigning,
   deleteSigning,
+  terminateSigning,
   type VppSigning
 } from '@/api/vpp'
 import { listSites, type Site } from '@/api/site'
@@ -188,6 +192,29 @@ async function onDelete(row: VppSigning) {
   await ElMessageBox.confirm(`确认删除签约（站点：${siteName(row.siteId)}）？`, '提示', { type: 'warning' })
   await deleteSigning(row.id)
   ElMessage.success('已删除')
+  tableReload()
+}
+
+/** 解约（V62）：生效日 + 原因必填；行锁幂等、有调度/结算历史禁删但可解约 */
+async function onTerminate(row: VppSigning) {
+  const { value } = await ElMessageBox.prompt(
+    `解约「${siteName(row.siteId)}」签约。请输入生效日期（yyyy-MM-dd，不早于起约日、不晚于今天）：`,
+    '解约确认',
+    {
+      type: 'warning',
+      inputValue: new Date().toISOString().slice(0, 10),
+      inputPattern: /^\d{4}-\d{2}-\d{2}$/,
+      inputErrorMessage: '生效日期格式应为 yyyy-MM-dd',
+      confirmButtonText: '解约'
+    }
+  )
+  const { value: reason } = await ElMessageBox.prompt('请输入解约原因（必填，1-255 字）：', '解约原因', {
+    inputPattern: /^.{1,255}$/,
+    inputErrorMessage: '原因不能为空且不超过 255 字',
+    confirmButtonText: '确认'
+  })
+  await terminateSigning(row.id, { effectiveDate: value, reason })
+  ElMessage.success('已解约，生效日之后不再参与调度与结算')
   tableReload()
 }
 </script>

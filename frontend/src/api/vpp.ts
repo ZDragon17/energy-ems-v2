@@ -83,3 +83,38 @@ export function listDispatches(signingId?: number) {
 export function listSettlements(signingId?: number) {
   return request.get<unknown, VppSettlement[]>('/vpp/settlements', { params: { signingId } })
 }
+
+/** 解约（V62）：{effectiveDate, reason} 必填；生效日须在起约之后且不晚于今天 */
+export function terminateSigning(id: number, data: { effectiveDate: string; reason: string }) {
+  return request.post(`/vpp/signings/${id}/terminate`, data)
+}
+
+/** 结算更正预览（V62）：只读，返回补录/冲销差额与新输入指纹 */
+export function previewCorrection(id: number, data: {
+  additions: Array<{ dispatchDate: string; reductionKw: number; hours: number; remark?: string }>
+  voidDispatchIds: number[]
+}) {
+  return request.post<unknown, {
+    inputFingerprint: string
+    capacityDelta: number
+    energyDelta: number
+    totalDelta: number
+    expectedVersion: number
+  }>(`/vpp/settlements/${id}/corrections/preview`, data)
+}
+
+/** 结算更正提交（V62）：requestId 幂等 + expectedVersion 乐观锁 + 指纹重校 */
+export function submitCorrection(id: number, data: {
+  requestId: string
+  expectedVersion: number
+  inputFingerprint: string
+  additions: Array<{ dispatchDate: string; reductionKw: number; hours: number; remark?: string }>
+  voidDispatchIds: number[]
+}) {
+  return request.post<unknown, VppSettlement>(`/vpp/settlements/${id}/corrections`, data)
+}
+
+/** 结算版本历史（V62）：同签约同月全部版本，billVersion 降序 */
+export function listSettlementVersions(id: number) {
+  return request.get<unknown, VppSettlement[]>(`/vpp/settlements/${id}/versions`)
+}
