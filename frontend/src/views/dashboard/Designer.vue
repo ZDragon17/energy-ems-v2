@@ -96,7 +96,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import { listSites, type Site } from '@/api/site'
 import { listComputedPoints, type ComputedPoint } from '@/api/computedPoint'
@@ -252,7 +252,17 @@ function loadDraft() {
     .catch(() => ElMessage.warning('看板配置加载失败，仅可编辑'))
 }
 
-function resetDraft() {
+/** 还原草稿：丢弃当前未保存布局，从服务端草稿重载——不可撤销，必须先确认（R63 实测） */
+async function resetDraft() {
+  try {
+    await ElMessageBox.confirm(
+      '将丢弃当前所有未保存的布局修改，并从最近一次保存的草稿重新加载。此操作不可撤销。',
+      '还原草稿',
+      { type: 'warning', confirmButtonText: '还原', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
   configId.value = undefined
   cards.value = []
   selectedId.value = undefined
