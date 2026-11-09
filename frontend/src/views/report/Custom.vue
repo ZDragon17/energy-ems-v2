@@ -27,32 +27,45 @@
         <el-button text type="primary" @click="openManager">管理模板</el-button>
       </div>
 
-      <el-table
-        v-if="previewData && previewData.columns.length"
-        :data="tableRows"
-        size="small"
-        border
-        style="margin-top: 12px"
-        max-height="480"
-      >
-        <el-table-column prop="label" label="指标" width="180" fixed="left" />
-        <el-table-column v-for="(col, i) in previewData.columns" :key="col" :label="col" min-width="96">
-          <template #default="{ row }">{{ fmtCell(row.values[i]) }}</template>
-        </el-table-column>
-      </el-table>
       <el-alert
-        v-if="previewData"
-        :title="previewData.note"
-        type="info"
+        v-if="preview.error.value"
+        :title="preview.error.value"
+        type="error"
+        show-icon
         :closable="false"
         style="margin-top: 12px"
-      />
-      <el-empty
-        v-if="!previewData || !previewData.columns.length"
-        :description="canPreview ? '点击上方「生成预览」查看报表；没有合适模板时先「管理模板」新建' : '选择站点、模板与日期范围后生成预览'"
       >
-        <el-button text type="primary" @click="openManager">管理模板</el-button>
-      </el-empty>
+        <el-button size="small" type="primary" plain @click="preview.reload">重试</el-button>
+      </el-alert>
+      <template v-else>
+        <el-table
+          v-if="previewData && previewData.columns.length"
+          v-loading="preview.loading.value"
+          :data="tableRows"
+          size="small"
+          border
+          style="margin-top: 12px"
+          max-height="480"
+        >
+          <el-table-column prop="label" label="指标" width="180" fixed="left" />
+          <el-table-column v-for="(col, i) in previewData.columns" :key="col" :label="col" min-width="96">
+            <template #default="{ row }">{{ fmtCell(row.values[i]) }}</template>
+          </el-table-column>
+        </el-table>
+        <el-alert
+          v-if="previewData"
+          :title="previewData.note"
+          type="info"
+          :closable="false"
+          style="margin-top: 12px"
+        />
+        <el-empty
+          v-if="!previewData || !previewData.columns.length"
+          :description="canPreview ? '点击上方「生成预览」查看报表；没有合适模板时先「管理模板」新建' : '选择站点、模板与日期范围后生成预览'"
+        >
+          <el-button text type="primary" @click="openManager">管理模板</el-button>
+        </el-empty>
+      </template>
     </el-card>
 
     <!-- 模板管理抽屉：列表 + 行编辑 -->
