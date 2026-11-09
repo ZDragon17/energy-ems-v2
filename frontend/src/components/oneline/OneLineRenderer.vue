@@ -13,7 +13,9 @@
       </marker>
     </defs>
 
-    <!-- 连线：端点取两图元中心连线与图元边界近似交点（中点即可，v1 图元几何已知） -->
+    <!-- 连线：端点取两图元中心连线与图元边界近似交点（中点即可，v1 图元几何已知）。
+         pointer-events:none —— 连线无交互，且几何穿过图元时不得抢走图元的点选/拖拽
+         （R55 实测：disconnector 方框中心空心，点击穿透到连线导致图元选不中） -->
     <line
       v-for="(link, i) in svg.links"
       :key="'l' + i"
@@ -24,6 +26,7 @@
       stroke="#5a7ea6"
       stroke-width="3"
       marker-end="url(#ol-arrow)"
+      style="pointer-events: none"
     />
 
     <!-- 图元 -->
@@ -35,6 +38,9 @@
       :class="{ selected: node.id === selectedId }"
       @pointerdown.stop="$emit('nodeClick', node, $event)"
     >
+      <!-- 透明命中区：图元多为空心几何（方框/圆环），中心空白处点击会穿透到画布。
+           透明矩形铺满图元包围盒，保证整块区域可点选（R55 实测） -->
+      <rect x="0" y="0" :width="NODE_W" height="46" fill="transparent" />
       <!-- 母线：粗横线 -->
       <rect v-if="node.type === 'busbar'" x="0" y="0" :width="NODE_W" height="10" rx="2" fill="#4fc3f7" />
       <!-- 断路器/刀闸：方框（遥信分合变色） -->
