@@ -116,7 +116,7 @@
             :timestamp="fmtTime(e.createTime, true)"
             :type="e.toStatus === 'closed' ? 'success' : e.toStatus === 'resolved' ? 'primary' : undefined"
           >
-            {{ e.action }}
+            {{ ACTION_LABELS[e.action] ?? e.action }}
             <span v-if="e.note" style="color: var(--text-secondary, #909399)">· {{ e.note }}</span>
           </el-timeline-item>
         </el-timeline>
@@ -144,6 +144,16 @@ import {
 } from '@/api/workorder'
 import { subscribeRealtime } from '@/api/realtime'
 import { onUnmounted } from 'vue'
+
+// 流转留痕 action 是后端英文动词（WorkOrderService：create/assign/start/resolve/close），
+// 时间线展示中文映射，未知动作原样兜底
+const ACTION_LABELS: Record<string, string> = {
+  create: '创建工单',
+  assign: '派单',
+  start: '开始处理',
+  resolve: '处理完毕',
+  close: '关闭工单'
+}
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const status = ref('')
