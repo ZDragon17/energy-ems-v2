@@ -40,3 +40,4 @@
 
 - R102 电价方案列表「默认价」标识语义（收尾）：已完成并提交 7a32b31。diff 与已验证补丁逐字节一致（git apply -R --check 通过），vue-tsc 通过；tooltip 文案「签约未填写单价，结算按系统默认价兜底」。代理在浏览器实证周中死亡，本项由主控固化。语义结论：value fallback→「默认价」tag、无误读；tooltip 提供完整语义。1440 宽度列宽无重叠风险（列宽收窄 4 处 + tooltip 浮层）。
 - R103 报表中心模板重名预览歧义：无缺陷（实证推翻静态初判）。先静态判「后端无重名校验」（grep 关键词漏检），E2E 造同名模板实坐（logs/r103-c.cjs）：第 2 次 POST 返回 409「同站点下模板名已存在: R103重名模板」——后端强制同站点唯一，下拉不可能出现同名两项；前端 el-select v-model 绑 id 亦无串号路径。临时模板已清理（removed:1）。教训：静态初判必须实证校验，grep 漏检不代表不存在。
+- R104 设备列表状态列 vs 详情页一致性：无缺陷。数据流分析：status 为 DB 持久化字段（telemetry 事件→online、OfflineScanService 超时→offline），非请求时推导；列表 listDevices 与详情 getDevice(id) 独立请求同一来源，两页均无 keepAlive/行缓存复用（DeviceDetail.vue:172 device.value = await getDevice(id)）。浏览器实证（logs/r104-1-list.png、r104-2-detail.png）：列表「1号光伏逆变器=在线」→ 详情同值「在线」（/devices/9601）。秒级窗口内两页差异属正常时刻语义，非缺陷。
