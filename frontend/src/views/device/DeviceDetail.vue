@@ -192,6 +192,10 @@ async function loadState() {
 }
 
 async function onSend() {
+  // 前端拦截（功能码缺失/参数非法 JSON）时先清掉上次下发的结果条，
+  // 避免旧成功结果被误读为本次结果（R97，同 R94 旧数据残留模式）；命令日志查询行保留（上次指令真实存在）
+  cmdResult.value = ''
+  cmdOk.value = false
   if (!cmd.functionCode) {
     ElMessage.warning('请填写功能码')
     return
