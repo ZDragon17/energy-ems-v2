@@ -368,6 +368,21 @@ watch(cards, () => {
 
 // 轮询注册保持在 setup 顶层（Vue 生命周期钩子须同步注册，嵌套在 onMounted 内属脆弱写法）
 usePolling(() => void loadData(), 60_000)
+
+// 常驻大屏不刷新页面也要吃到发布更新（R95）：随数据轮询同频复核发布布局，
+// 与当前 cards 序列化一致时不动（避免每分钟无谓重建图表实例）
+async function refreshLayout() {
+  try {
+    const config = await getDefaultDashboard()
+    const layout = parseLayout(config)
+    if (layout && JSON.stringify(layout.cards) !== JSON.stringify(cards.value)) {
+      cards.value = layout.cards
+    }
+  } catch {
+    /* 布局复核失败保持现状，下一轮再试 */
+  }
+}
+usePolling(() => void refreshLayout(), 60_000)
 // SSE 实时刷新信号（遥测冲刷 ≥1s 一次）：推到即重拉，轮询保留为断线降级
 const offRealtime = subscribeRealtime((event) => {
   if (event === 'telemetry.tick') void loadData()
