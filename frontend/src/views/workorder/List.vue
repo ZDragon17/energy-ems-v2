@@ -39,8 +39,8 @@
       <el-table-column label="站点" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">{{ siteName(row.siteId) }}</template>
       </el-table-column>
-      <el-table-column label="处理人" width="90">
-        <template #default="{ row }">{{ row.assigneeId ? `#${row.assigneeId}` : '--' }}</template>
+      <el-table-column label="处理人" width="120">
+        <template #default="{ row }">{{ assigneeLabel(row) }}</template>
       </el-table-column>
       <el-table-column label="创建时间" width="150">
         <template #default="{ row }">{{ fmtTime(row.createTime, true) }}</template>
@@ -142,6 +142,7 @@ import {
   type WorkOrder,
   type WorkOrderEvent
 } from '@/api/workorder'
+import request from '@/api/request'
 import { subscribeRealtime } from '@/api/realtime'
 import { onUnmounted } from 'vue'
 
@@ -169,6 +170,27 @@ function siteName(id?: number) {
   if (id == null) return '--'
   return sites.value.find((s) => s.id === id)?.name ?? `#${id}`
 }
+
+/** 处理人昵称映射（R108）：/system/users 为 admin 角色接口，普通用户 403 静默降级 #id */
+const userNames = ref<Record<number, string>>({})
+function assigneeLabel(row: WorkOrder) {
+  if (row.assigneeId == null) return '--'
+  const name = userNames.value[row.assigneeId]
+  return name ? `${name} (#${row.assigneeId})` : `#${row.assigneeId}`
+}
+request
+  .get<unknown, { records?: Array<{ id: number; nickname?: string; username?: string }> }>('/system/users', {
+    params: { pageNum: 1, pageSize: 500 }
+  })
+  .then((res) => {
+    const rows = res?.records ?? []
+    const map: Record<number, string> = {}
+    for (const u of rows) if (u?.id != null) map[u.id] = u.nickname || u.username || ''
+    userNames.value = map
+  })
+  .catch(() => {
+    /* 无用户列表权限：保持 #id 降级 */
+  })
 
 const form = ref<Partial<WorkOrder>>({ siteId: undefined, title: '', description: '', priority: 'normal' })
 
