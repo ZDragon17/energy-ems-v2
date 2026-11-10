@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.energy.common.context.TenantContext;
 import com.energy.common.context.TenantContextHolder;
 import com.energy.common.exception.BusinessException;
+import com.energy.device.entity.DeviceInstance;
+import com.energy.device.mapper.DeviceInstanceMapper;
 import com.energy.site.dto.SiteSaveReq;
 import com.energy.site.dto.SiteVO;
 import com.energy.site.entity.Site;
@@ -34,7 +36,7 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
     private final UserSiteMapper userSiteMapper;
     private final SysUserMapper sysUserMapper;
     private final SysRoleMapper sysRoleMapper;
-
+    private final DeviceInstanceMapper deviceInstanceMapper;
     /** 超管登录名 */
     private static final String ADMIN_USERNAME = "admin";
 
@@ -43,12 +45,14 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
      *
      * @param userSiteMapper 用户站点绑定 Mapper
      * @param sysUserMapper  系统用户 Mapper
-     * @param sysRoleMapper  角色 Mapper（判定租户管理员/admin 角色）
+     * @param deviceInstanceMapper 设备实例 Mapper（删除站点前校验挂载设备）
      */
-    public SiteServiceImpl(UserSiteMapper userSiteMapper, SysUserMapper sysUserMapper, SysRoleMapper sysRoleMapper) {
+    public SiteServiceImpl(UserSiteMapper userSiteMapper, SysUserMapper sysUserMapper, SysRoleMapper sysRoleMapper,
+                           DeviceInstanceMapper deviceInstanceMapper) {
         this.userSiteMapper = userSiteMapper;
         this.sysUserMapper = sysUserMapper;
         this.sysRoleMapper = sysRoleMapper;
+        this.deviceInstanceMapper = deviceInstanceMapper;
     }
 
     /**
@@ -175,6 +179,12 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
     public void deleteSite(Long id) {
         // 同 saveSite 更新分支：客户自助下的越权删除防线
         TenantContext.assertSiteVisible(id);
+        // R112：站点下仍有在册设备（未软删）时拒绝删除，防止设备成孤儿（此前后端裸删）
+        Long deviceCount = deviceInstanceMapper.selectCount(
+                new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSiteId, id));
+        if (deviceCount != null && deviceCount > 0) {
+            throw new BusinessException("站点下仍有 " + deviceCount + " 台设备，请先移除设备后再删除站点");
+        }
         baseMapper.deleteById(id);
     }
 
