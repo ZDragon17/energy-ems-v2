@@ -178,6 +178,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
         // 停用/重置密码/菜单覆盖/角色绑定变更都会改变目标用户的权限数据面：
         // 撤权必须在事务提交后执行，避免 DB 回滚时用户已被踢出（安全不变量不等于“必须立即踢”）。
+        // 写库必须先于撤权判定：本方法是 updateUser 唯一持久化点（R153 曾缺失致全字段静默丢失）。
+        baseMapper.updateById(user);
         boolean disabled = user.getStatus() != null && user.getStatus() == 0;
         boolean passwordReset = StringUtils.hasText(req.getPassword());
         boolean menuScopeChanged = req.getMenuIds() != null;
