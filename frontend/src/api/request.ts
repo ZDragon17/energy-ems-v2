@@ -1,0 +1,182 @@
+import axios, {
+  type AxiosInstance,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig
+} from 'axios'
+import { ElMessage } from 'element-plus'
+import { buildDedupKey } from '@/utils/requestKey'
+
+const TOKEN_KEY = 'ems_token'
+
+/** 错误提示节流：列表页多请求同时失败时只弹一条（2s 窗口） */
+let lastErrToastAt = 0
+function toastError(message: string) {
+  const now = Date.now()
+  if (now - lastErrToastAt < 2000) {
+    return
+  }
+  lastErrToastAt = now
+  ElMessage.error(message)
+}
+
+// ---- 写操作防重复提交（吸收云捷EMS 拦截器思路）----
+// 写请求（POST/PUT/DELETE/PATCH）在「在途」或「完成后 1s 内」的重复调用被静默拒绝：
+// 防双击重复建单/重复下发。GET 不去重（轮询与多组件同接口是合法并发）。
+// FormData（文件上传）不参与去重。重复请求以 { __dedup: true } 拒绝，
+// 响应拦截器识别后不再弹错误提示（调用方 catch 到的是普通 rejected promise）。
+const DEDUP_METHODS = new Set(['post', 'put', 'delete', 'patch'])
+const DEDUP_WINDOW_MS = 1000
+const inFlightWrites = new Set<string>()
+const lastCompletedAt = new Map<string, number>()
+
+/** 供测试注入：清空去重状态 */
+export function resetDedupState() {
+  inFlightWrites.clear()
+  lastCompletedAt.clear()
+}
+
+// 响应拦截器已拆 { code, message, data } 信封，调用方拿到的是 payload 本身；
+// 分页接口后端返回 records/list 两种字段风格（兼容 MyBatis-Plus IPage 与自定义分页）
+export interface PageResult<T> {
+  records?: T[]
+  list?: T[]
+  total?: number
+}
+
+const service: AxiosInstance = axios.create({
+  baseURL: '/api',
+  timeout: 15000
+})
+
+service.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  const token = localStorage.getItem(TOKEN_KEY)
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  // X-Trace-Id 透传：后端 TraceIdFilter 支持上游 traceId 并在响应头回写同值，
+  // 用户报障时前端请求 ID 与后端日志可直接关联
+  const traceId = globalThis.crypto?.randomUUID?.().replace(/-/g, '')
+  if (traceId) {
+    config.headers['X-Trace-Id'] = traceId
+  }
+  const method = (config.method || 'get').toLowerCase()
+  if (DEDUP_METHODS.has(method) && !(config.data instanceof FormData)) {
+    const key = buildDedupKey(method, config.url || '', config.params, config.data)
+    const now = Date.now()
+    const lastDone = lastCompletedAt.get(key) ?? 0
+    if (inFlightWrites.has(key) || now - lastDone < DEDUP_WINDOW_MS) {
+      // 静默拒绝重复：不带 config（response 拦截器无从清理，也不需要）
+      return Promise.reject({ __dedup: true, message: '重复请求已拦截' })
+    }
+    inFlightWrites.add(key)
+    // key 挂到 config 上，响应拦截器据此释放
+    ;(config as { __dedupKey?: string }).__dedupKey = key
+  }
+  return config
+})
+
+function releaseDedup(config?: InternalAxiosRequestConfig) {
+  const key = (config as { __dedupKey?: string } | undefined)?.__dedupKey
+  if (key) {
+    inFlightWrites.delete(key)
+    lastCompletedAt.set(key, Date.now())
+    // 防字典无限增长（复审 P2-6）：超阈值时清扫窗口外的陈旧记录
+    if (lastCompletedAt.size > 256) {
+      const now = Date.now()
+      for (const [k, t] of lastCompletedAt) {
+        if (now - t > DEDUP_WINDOW_MS) {
+          lastCompletedAt.delete(k)
+        }
+      }
+    }
+  }
+}
+
+service.interceptors.response.use(
+  (response: AxiosResponse) => {
+    releaseDedup(response.config)
+    if (response.config.responseType === 'blob') {
+      const blob = response.data as Blob
+      // 导出失败时后端仍返回 JSON 错误信封：直接存盘会把错误信息写成 .xlsx，
+      // 这里解析并按业务错误抛出（走下方统一的 401/403/提示分支语义）
+      if (blob && blob.type && blob.type.includes('application/json')) {
+        return blob.text().then((text) => {
+          let parsed: { code?: number; message?: string } = {}
+          try {
+            parsed = JSON.parse(text) as { code?: number; message?: string }
+          } catch {
+            parsed = {}
+          }
+          const message = parsed.message || '导出失败'
+          if (parsed.code === 401) {
+            localStorage.removeItem(TOKEN_KEY)
+            ElMessage.error('登录已过期，请重新登录')
+            if (window.location.pathname !== '/login') {
+              window.location.href = '/login'
+            }
+          } else {
+            toastError(message)
+            console.error('Blob API Error:', parsed.code, message)
+          }
+          return Promise.reject(new Error(message))
+        })
+      }
+      return blob
+    }
+    const data = response.data
+    // 兼容 { code, message, data } 信封
+    if (data && typeof data === 'object' && 'code' in data) {
+      if (data.code === 0 || data.code === 200) {
+        return data.data
+      }
+      // 业务码 401：登录态失效（后端全局异常处理器返回 HTTP 200 + 业务码），清 token 跳登录页
+      if (data.code === 401) {
+        localStorage.removeItem(TOKEN_KEY)
+        ElMessage.error('登录已过期，请重新登录')
+        if (window.location.pathname !== '/login') {
+          window.location.href = '/login'
+        }
+        return Promise.reject(new Error(data.message || 'Error'))
+      }
+      // 业务码 403：越权访问，统一提示
+      if (data.code === 403) {
+        ElMessage.error(data.message || '无权限')
+        return Promise.reject(new Error(data.message || '无权限'))
+      }
+      // 其余业务错误：统一提示（页面可自行 catch 做额外处理）
+      toastError(data.message || '请求失败')
+      console.error('API Error:', data.message)
+      return Promise.reject(new Error(data.message || 'Error'))
+    }
+    return data
+  },
+  (error) => {
+    // 防重复提交拦截的静默拒绝：不弹提示（双击场景弹窗反而是噪音）
+    if (error && (error as { __dedup?: boolean }).__dedup) {
+      return Promise.reject(error)
+    }
+    releaseDedup(error?.config)
+    const status = error.response?.status
+    if (status === 401) {
+      localStorage.removeItem(TOKEN_KEY)
+      ElMessage.error('登录已过期，请重新登录')
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+      return Promise.reject(error)
+    }
+    // HTTP 403：越权访问，统一提示（防御分支，正常走上面的业务码路径）
+    if (status === 403) {
+      ElMessage.error('无权限')
+      return Promise.reject(error)
+    }
+    // HTTP 4xx/5xx：统一提示（401/403 已在上面分支处理）；附 traceId 供报障关联后端日志
+    const traceId = (error.response?.headers?.['x-trace-id'] ??
+      error.config?.headers?.['X-Trace-Id']) as string | undefined
+    toastError(`请求失败(${status ?? 'network'})${traceId ? ` trace=${traceId}` : ''}`)
+    console.error('Request Error:', status, error.message)
+    return Promise.reject(error)
+  }
+)
+
+export default service

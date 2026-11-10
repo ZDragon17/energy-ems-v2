@@ -1,0 +1,212 @@
+package com.energy.billing.controller;
+
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
+import com.alibaba.excel.EasyExcel;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.energy.billing.dto.DailyBillRequest;
+import com.energy.billing.dto.ManualMeterRequest;
+import com.energy.billing.dto.MonthlyBillRequest;
+import com.energy.billing.engine.BillingJobRecord;
+import com.energy.billing.engine.BillingJobService;
+import com.energy.billing.entity.BillDaily;
+import com.energy.billing.entity.BillMonthly;
+import com.energy.billing.entity.ManualMeter;
+import com.energy.billing.export.BillMonthlyExcelRow;
+import com.energy.billing.service.BillDailyService;
+import com.energy.billing.service.BillMonthlyService;
+import com.energy.billing.service.ManualMeterService;
+import com.energy.common.exception.BusinessException;
+import com.energy.common.result.Result;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * 账单相关接口。
+ */
+@RestController
+@RequestMapping("/api/billing")
+@RequiredArgsConstructor
+@Slf4j
+public class BillingController {
+
+    private final BillDailyService billDailyService;
+    private final BillMonthlyService billMonthlyService;
+    private final ManualMeterService manualMeterService;
+    private final BillingJobService billingJobService;
+    private final com.energy.revenue.service.RevenueService revenueService;
+
+    /**
+     * 生成日账单（管理员：走幂等引擎，同 siteId+date+version 重复触发零重复执行）。
+     *
+     * @param req 请求（billVersion 缺省 1；费率变更重算显式递增）
+     * @return 任务记录
+     */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PostMapping("/daily/generate")
+    public Result<BillingJobRecord> generateDaily(@RequestBody DailyBillRequest req) {
+        int version = req.getBillVersion() == null ? 1 : req.getBillVersion();
+        return Result.success(billingJobService.runDailyBill(req.getSiteId(), req.getDate(), version));
+    }
+
+    /**
+     * 分页查询日账单。
+     *
+     * @param siteId 站点ID
+     * @param start  起始日期 yyyy-MM-dd
+     * @param end    结束日期 yyyy-MM-dd
+     * @param page   页码，默认 1
+     * @param size   每页大小，默认 20
+     * @return 分页
+     */
+    @GetMapping("/daily")
+    public Result<Page<BillDaily>> dailyPage(@RequestParam(required = false) Long siteId,
+                                             @RequestParam(required = false) LocalDate start,
+                                             @RequestParam(required = false) LocalDate end,
+                                             @RequestParam(defaultValue = "1") long page,
+                                             @RequestParam(defaultValue = "20") long size) {
+        return Result.success(billDailyService.page(siteId, start, end, page, size));
+    }
+
+    /**
+     * 生成月账单（管理员：走幂等引擎）。
+     *
+     * @param req 请求（billVersion 缺省 1；费率变更重算显式递增）
+     * @return 任务记录
+     */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PostMapping("/monthly/generate")
+    public Result<BillingJobRecord> generateMonthly(@RequestBody MonthlyBillRequest req) {
+        int version = req.getBillVersion() == null ? 1 : req.getBillVersion();
+        return Result.success(billingJobService.runMonthlyBill(req.getSiteId(), req.getYyyyMM(), version));
+    }
+
+    /**
+     * 查询月账单列表。
+     *
+     * @param siteId 站点ID
+     * @param year   年份
+     * @return 月账单列表
+     */
+    @GetMapping("/monthly")
+    public Result<List<BillMonthly>> monthlyList(@RequestParam(required = false) Long siteId,
+                                                 @RequestParam(required = false) Integer year) {
+        return Result.success(billMonthlyService.list(siteId, year));
+    }
+
+    /**
+     * 收益构成（前端收益报表页「本月明细」卡片）：三项数值均来自同月/同可见站点
+     * {@code revenue_daily} 的套利收益 / 需量管理节省 / 服务费收入，不再用月购电
+     * 成本冒充收益（F2）。
+     *
+     * <p>接口路径、数组结构与 code（energyFee/demandFee/serviceFee）保持兼容：
+     * energyFee ← arbitrage_fee、demandFee ← demand_save_fee、serviceFee ← service_fee；
+     * 旧 code 仅作兼容别名，业务含义已纠正为真实收益。月份选择沿用现有规则：
+     * 指定站点/可见站点最新月账单所在月；无月账单取当前月。三项严格同月同站点集合。
+     * 只读展示已有收益，不重算历史账单/收益，也不修改 revenue_daily 计算口径。</p>
+     *
+     * @param siteId 站点ID（可空=全部可见站点聚合）
+     * @return 构成列表 [{code, name, value, month}]
+     */
+    @GetMapping("/composition")
+    public Result<List<java.util.Map<String, Object>>> composition(
+            @RequestParam(required = false) Long siteId) {
+        com.energy.common.context.TenantContext.assertSiteVisible(siteId);
+        // 月份规则先沿用现有：最新账期月账单所在月；无月账单取当前月
+        List<BillMonthly> months = billMonthlyService.latestMonthRows(siteId);
+        java.time.YearMonth feeMonth = java.time.YearMonth.now();
+        if (!months.isEmpty()) {
+            feeMonth = java.time.YearMonth.parse(months.get(0).getBillMonth());
+        }
+        // 收益与购电成本是两类账：三项均读 revenue_daily，不用成本相减推算收益
+        com.energy.revenue.service.RevenueService.MonthRevenueSummary rev =
+                revenueService.monthRevenueSummary(siteId, feeMonth);
+        String month = feeMonth.toString();
+        List<java.util.Map<String, Object>> items = List.of(
+                java.util.Map.of("code", "energyFee", "name", "套利收益",
+                        "value", rev.arbitrageFee(), "month", month),
+                java.util.Map.of("code", "demandFee", "name", "需量管理收益",
+                        "value", rev.demandSaveFee(), "month", month),
+                java.util.Map.of("code", "serviceFee", "name", "服务费收入",
+                        "value", rev.serviceFee(), "month", month));
+        return Result.success(items);
+    }
+
+    /**
+     * 录入手工抄表（管理员）。
+     * <p>注意：当前计费引擎只从 device_telemetry 的 importKwh 聚合电量，
+     * 人工抄表记录仅作台账留存，不参与计费；接线与否待 Wave C 业务对账后决定。
+     *
+     * @param req 请求
+     * @return 记录
+     */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PostMapping("/manual-meter")
+    public Result<ManualMeter> createMeter(@RequestBody ManualMeterRequest req) {
+        return Result.success(manualMeterService.create(req));
+    }
+
+    /**
+     * 分页查询手工抄表。
+     *
+     * @param siteId 站点ID
+     * @param start  起始日期
+     * @param end    结束日期
+     * @param page   页码
+     * @param size   每页大小
+     * @return 分页
+     */
+    @GetMapping("/manual-meter")
+    public Result<Page<ManualMeter>> meterPage(@RequestParam(required = false) Long siteId,
+                                               @RequestParam(required = false) LocalDate start,
+                                               @RequestParam(required = false) LocalDate end,
+                                               @RequestParam(defaultValue = "1") long page,
+                                               @RequestParam(defaultValue = "20") long size) {
+        return Result.success(manualMeterService.page(siteId, start, end, page, size));
+    }
+
+    /**
+     * 导出月账单 Excel。
+     *
+     * @param siteId   站点ID
+     * @param year     年份
+     * @param response HttpServletResponse
+     */
+    @GetMapping("/export/monthly")
+    public void exportMonthly(@RequestParam(required = false) Long siteId,
+                              @RequestParam(required = false) Integer year,
+                              HttpServletResponse response) {
+        // 先取数再写响应头：站点越权（403）等业务异常必须在输出流打开前抛给全局异常处理器。
+        // 旧写法把取数放进 try 且 catch(Exception) 统一转 RuntimeException——越权时只能得到
+        // HTTP 500 空响应体（走查实测 /export/monthly?siteId=205），既丢了 403 语义，
+        // 也把「无权限」误报成服务故障。
+        List<BillMonthlyExcelRow> rows = billMonthlyService.excelRows(siteId, year);
+        try {
+            String fileName = URLEncoder.encode("月账单-" + (year == null ? "全部" : year) + ".xlsx",
+                    StandardCharsets.UTF_8);
+            response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            response.setCharacterEncoding("utf-8");
+            response.setHeader("Content-disposition", "attachment;filename*=utf-8''" + fileName);
+            EasyExcel.write(response.getOutputStream(), BillMonthlyExcelRow.class)
+                    .sheet("月账单")
+                    .doWrite(rows);
+        } catch (IOException e) {
+            // 只兜「写出失败」这一种；异常详情进日志，不回显给客户端（避免内部信息外泄）
+            log.warn("月账单导出写出失败: siteId={} year={}", siteId, year, e);
+            throw new BusinessException(500, "导出月账单失败，请稍后重试");
+        }
+    }
+}

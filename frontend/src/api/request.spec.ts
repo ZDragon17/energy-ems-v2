@@ -1,0 +1,119 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
+import { AxiosError } from 'axios'
+
+const { errorToast } = vi.hoisted(() => ({ errorToast: vi.fn() }))
+vi.mock('element-plus', () => ({ ElMessage: { error: errorToast } }))
+
+import service from './request'
+
+/** 用自定义 adapter 代替网络：直接返回给定响应，走真实拦截器链 */
+function respond(data: unknown, status = 200): AxiosAdapter {
+  return async (config: InternalAxiosRequestConfig) => {
+    const res: AxiosResponse = { data, status, statusText: '', headers: {}, config }
+    if (status >= 400) {
+      throw new AxiosError('fail', String(status), config, null, res)
+    }
+    return res
+  }
+}
+
+describe('request 拦截器', () => {
+  // 节流时间戳是模块级状态：每个用例把时钟推进 10s，越过 2s 窗口互不干扰
+  let clock = Date.now()
+  beforeEach(() => {
+    localStorage.clear()
+    errorToast.mockClear()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    clock += 10_000
+    vi.setSystemTime(clock)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('请求头带 Bearer token', async () => {
+    localStorage.setItem('ems_token', 'tk-1')
+    let auth: unknown
+    await service.get('/x', {
+      adapter: async (config) => {
+        auth = config.headers.Authorization
+        return { data: { code: 0, data: 1 }, status: 200, statusText: '', headers: {}, config }
+      }
+    })
+    expect(auth).toBe('Bearer tk-1')
+  })
+
+  it('code=0/200 拆信封返回 data', async () => {
+    await expect(service.get('/x', { adapter: respond({ code: 0, data: { a: 1 } }) })).resolves.toEqual({ a: 1 })
+    await expect(service.get('/x', { adapter: respond({ code: 200, data: [1] }) })).resolves.toEqual([1])
+  })
+
+  it('业务码 409 拒绝并提示后端原文', async () => {
+    const msg = '方案已参与计费，不可修改计费内容'
+    await expect(service.post('/x', {}, { adapter: respond({ code: 409, message: msg }) })).rejects.toThrow(msg)
+    expect(errorToast).toHaveBeenCalledWith(msg)
+  })
+
+  it('业务码 401 清 token 并提示重新登录', async () => {
+    localStorage.setItem('ems_token', 'tk-1')
+    await expect(service.get('/x', { adapter: respond({ code: 401, message: 'expired' }) })).rejects.toThrow()
+    expect(localStorage.getItem('ems_token')).toBeNull()
+    expect(errorToast).toHaveBeenCalledWith('登录已过期，请重新登录')
+  })
+
+  it('无信封的响应原样返回', async () => {
+    await expect(service.get('/x', { adapter: respond('plain') })).resolves.toBe('plain')
+  })
+
+  it('HTTP 500 提示状态码', async () => {
+    await expect(service.get('/x', { adapter: respond(null, 500) })).rejects.toBeInstanceOf(AxiosError)
+    // 5xx 提示附 trace=（X-Trace-Id 关联后端日志），前缀固定
+    expect(errorToast).toHaveBeenCalledWith(expect.stringMatching(/^请求失败\(500\)( trace=[0-9a-f]+)?$/))
+  })
+
+  it('2s 内连续失败只提示一次', async () => {
+    await expect(service.get('/x', { adapter: respond({ code: 500, message: 'a' }) })).rejects.toThrow()
+    await expect(service.get('/x', { adapter: respond({ code: 500, message: 'b' }) })).rejects.toThrow()
+    expect(errorToast).toHaveBeenCalledTimes(1)
+  })
+
+  // ---- 写操作防重复提交（吸收云捷EMS 拦截器思路）----
+  it('写请求完成后 1s 内的重复调用被静默拒绝，不弹错误提示', async () => {
+    await expect(service.post('/dedup', { a: 1 }, { adapter: respond({ code: 0, data: 1 }) })).resolves.toBe(1)
+    const second = service.post('/dedup', { a: 1 }, { adapter: respond({ code: 0, data: 2 }) })
+    await expect(second).rejects.toMatchObject({ __dedup: true })
+    expect(errorToast).not.toHaveBeenCalled()
+    // 窗口过后放行
+    clock += 2_000
+    vi.setSystemTime(clock)
+    await expect(service.post('/dedup', { a: 1 }, { adapter: respond({ code: 0, data: 3 }) })).resolves.toBe(3)
+  })
+
+  it('在途未完成的写请求拒绝并发重复，完成后释放', async () => {
+    let release!: (v: AxiosResponse) => void
+    let capturedConfig!: InternalAxiosRequestConfig
+    const first = service.post('/inflight', {}, {
+      adapter: (config) => new Promise((resolve) => {
+        capturedConfig = config
+        release = resolve
+      })
+    })
+    await expect(service.post('/inflight', {}, { adapter: respond({ code: 0 }) }))
+      .rejects.toMatchObject({ __dedup: true })
+    release({ data: { code: 0, data: 'ok' }, status: 200, statusText: '', headers: {}, config: capturedConfig })
+    await expect(first).resolves.toBe('ok')
+  })
+
+  it('GET 不去重（轮询/多组件并发是合法场景）', async () => {
+    const adapter = respond({ code: 0, data: 1 })
+    await expect(Promise.all([service.get('/poll', { adapter }), service.get('/poll', { adapter })]))
+      .resolves.toEqual([1, 1])
+  })
+
+  it('参数键序不同视为同一请求（稳定序列化）', async () => {
+    await expect(service.post('/order', { a: 1, b: 2 }, { adapter: respond({ code: 0 }) })).resolves.toBeUndefined()
+    await expect(service.post('/order', { b: 2, a: 1 }, { adapter: respond({ code: 0 }) }))
+      .rejects.toMatchObject({ __dedup: true })
+  })
+})
