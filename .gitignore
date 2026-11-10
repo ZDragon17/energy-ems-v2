@@ -38,3 +38,7 @@ ui-audit/
 .zcode/
 /*.png
 .creative-design/
+logs/
+frontend/logs/
+*.py
+!backend/**/*.py
