@@ -195,6 +195,10 @@ const preview = usePageData<ReportPreview>(() => {
   return previewReport(templateId.value!, siteId.value!, range.value![0], range.value![1])
 })
 watch(preview.data, (v) => (previewData.value = v ?? null))
+// R116：失败路径不得残留旧预览——错误态展示「重试」时，上次成功的数据留在表格里会误导
+watch(preview.error, (e) => {
+  if (e) previewData.value = null
+})
 
 const tableRows = computed(() =>
   (previewData.value?.rows ?? []).map((r) => ({ label: r.label, values: r.values }))
