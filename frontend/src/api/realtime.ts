@@ -33,6 +33,8 @@ let generation = 0
 let retryCount = 0
 let lastByteAt = 0
 let watchdogTimer: number | undefined
+/** 页面卸载标记：卸载引发的 SSE fetch 断开不告警（R100 去噪） */
+let unloading = false
 
 /** 帧缓冲解析（纯函数，导出供单测）：按空行切帧，注释行(:)丢弃，event/data 行累积 */
 export function parseSseChunk(buffer: string): { frames: RealtimeFrame[]; rest: string } {
@@ -109,6 +111,11 @@ function start() {
       controller?.abort()
     }
   }, 5_000)
+  // 页面卸载（刷新/整页跳转/关闭）时浏览器掐断在途 SSE fetch，与真实网络断开
+  // 同样表现为 TypeError: network error——R100 全站扫描证实这是每页唯一的 console 噪声源。
+  // 用 pagehide 标记去噪：卸载引发的断开不再告警（真实断连在存活页面上仍如实告警）
+  unloading = false
+  window.addEventListener('pagehide', () => { unloading = true }, { once: true })
 }
 
 function stop() {
@@ -160,6 +167,9 @@ async function loop(gen: number): Promise<void> {
     } catch (e) {
       if (gen !== generation) {
         return // 被 stop() 作废的旧 loop：静默退出
+      }
+      if (unloading) {
+        return // 页面卸载掐断的连接：不再重连也不再告警（R100 去噪）
       }
       console.warn('[realtime] 连接断开，准备重连', e)
     }
