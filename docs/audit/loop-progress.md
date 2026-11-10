@@ -57,3 +57,9 @@
 - R117 移动端 390px 站点/工单页扫描：**无缺陷**。两页 overflowX=false、scrollW=clientW=390（宽度链正常）；el-table 内部 header/body 1400/1190px 超宽 + fixed 操作列属表格内部横向滚动标准表现（R109 同结论）。站点页面包屑「平台概览/站点管理」根级是超管固定首页链接（BasicLayout.vue:59-60 isSuperAdmin ? '/platform' : scene.home），非父级模块语义；密码修改横幅「去修改」与 × 在 390px 下完整可点；头像「超级管理员」文字换行拥挤但无遮挡重叠。工单页 /workorders 27 控件正常渲染。截图 logs/r117-sites.png、r117-workorder.png。
 - R118 EVCS chargePower「AVG 假设」遗留复核（卡点收口）：**口径自洽，无需改动**。链路核对：`SimulatorCurveEngine.java:168-177` chargingPower 上报语义=瞬时功率 kW（会话期 sessionPowerKw±20% 抖动，非累计量）；`DashboardQueryService.hourlyAvg:300-310` = hourlyAgg(metric, sns, 'AVG') 逐桩逐小时均值后再跨桩累加（out[b]+=v）→ 24h 曲线语义=「平台总充电功率」（EvcsDashboard.vue:92 曲线图），与类头注释（:36「功率类：逐小时均值」）一致；chargeKwh 才是累计量、走 latestDayChargeKwh 最大读数求和（:207-211）独立口径。AVG 假设成立，无静默错配。唯一声明过的近似：dailySiteSeries AVG=小时均值简单平均未按样本数加权（:471 注释已声明+报告页脚披露），属已知取舍非缺陷。
 - R119 告警平台模板一键引用全链：**无缺陷**。UI 全链实证（logs/r119-1~3）：告警规则页「引用此模板」→ 确认对话框（模板名 + 目标站点下拉，留空=复制为全部站点兜底规则）→ toast「已引用为规则，可在上方画板/表格中调整」→ 画布泳道 15→17 节点（新增条件+动作）；重复引用被后端查重拦截（copyFromTemplate assertNoDuplicate，AlertRuleService.java:289）：「已存在相同条件的启用中告警规则（id=229，指标 temperature gt 60.0000），请勿重复创建/引用」。服务端核对 1 条 copied（siteId=null、enabled=1、sort=尾部+1），测试规则 #229 已清理。平台模板 #214（光伏板高温保护 temperature>60）为环境既有数据未动。
+
+## 批总结 R109–R119（2026-11-10，12 提交：80d97db→dee6f7e）
+- **修复 4 项**：R109 批量恢复条补样式（R47 半成品类名裸奔）；R111 死组件 admin/WhiteLabel.vue 删除 + 后端 WhiteLabelUpdateReq 三 URL 字段 @Pattern（遗留卡点①②收口，javascript: URL 实证 400）；R112 带设备站点删除拦截（防孤儿设备，双路径实证）；R116 报表预览失败路径清残留（R94 P2 收口）。
+- **无缺陷 7 项**：R110 路由 404 兜底（console 全程 0）；R113 全站 10 页 console 零噪声（后端重启后回访）；R114 EVCS 定价抽屉 R92 回归复验；R115 全局规则 sort 互换不成立（卡点④关闭）；R117 390px 站点/工单布局；R118 chargePower AVG 口径自洽；R119 模板一键引用全链（含查重拦截）。
+- **运行时验证**：后端重启一次（R111/R112 生效验证，~55s 恢复）。
+- **剩余遗留**：composition 无账单/全为零不可区分（卡点1 待人工确认计费口径）；R85 误吊销 dev 密钥 #85（不可恢复）；R60 大屏发布按钮无 loading 态（低优先级未修）。
