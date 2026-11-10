@@ -205,3 +205,21 @@ const offRealtime = subscribeRealtime((event) => {
 })
 onUnmounted(() => offRealtime())
 </script>
+
+<style scoped>
+/* 批量恢复条（R109）：此前类名无样式定义，390px 窄屏下裸文本混在筛选器行里无强调 */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-basis: 100%;
+  padding: 8px 12px;
+  background: var(--el-color-success-light-9);
+  border: 1px solid var(--el-color-success-light-7);
+  border-radius: var(--radius-card, 8px);
+}
+.batch-count {
+  color: var(--el-color-success-dark-2);
+  font-size: 13px;
+}
+</style>
