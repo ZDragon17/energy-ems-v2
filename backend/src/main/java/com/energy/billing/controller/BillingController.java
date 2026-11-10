@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -89,7 +90,7 @@ public class BillingController {
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/monthly/generate")
-    public Result<BillingJobRecord> generateMonthly(@RequestBody MonthlyBillRequest req) {
+    public Result<BillingJobRecord> generateMonthly(@Valid @RequestBody MonthlyBillRequest req) {
         int version = req.getBillVersion() == null ? 1 : req.getBillVersion();
         return Result.success(billingJobService.runMonthlyBill(req.getSiteId(), req.getYyyyMM(), version));
     }
