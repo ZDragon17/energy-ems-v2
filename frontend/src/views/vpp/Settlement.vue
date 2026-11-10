@@ -36,35 +36,40 @@
           />
         </template>
 
-        <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column label="站点名称" min-width="160" show-overflow-tooltip>
+        <el-table-column prop="id" label="ID" width="60" />
+        <el-table-column label="站点名称" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ signingLabel(row.signingId) }}</template>
         </el-table-column>
         <!-- 结算月份是定位一笔结算的主键信息，放在站点之后，窄屏横向滚动时也不会被单价列挤出视野 -->
-        <el-table-column prop="period" label="结算月份" width="100" />
+        <el-table-column prop="period" label="结算月份" width="90" />
         <el-table-column label="容量补偿(元)" width="120">
           <template #default="{ row }">{{ fmtMoney(row.capacityCompensation) }}</template>
         </el-table-column>
         <el-table-column label="电量补偿(元)" width="120">
           <template #default="{ row }">{{ fmtMoney(row.energyCompensation) }}</template>
         </el-table-column>
-        <el-table-column label="合计(元)" width="110">
+        <el-table-column label="合计(元)" width="100">
           <template #default="{ row }">{{ fmtMoney(row.total) }}</template>
         </el-table-column>
-        <el-table-column label="容量单价(元/kW·月)" width="150">
+        <el-table-column label="容量单价(元/kW·月)" width="140">
           <template #default="{ row }">{{ fmtNum(row.capacityPriceUsed) }}</template>
         </el-table-column>
-        <el-table-column label="电量单价(元/kWh)" width="140">
+        <el-table-column label="电量单价(元/kWh)" width="130">
           <template #default="{ row }">{{ fmtNum(row.energyPriceUsed, 4) }}</template>
         </el-table-column>
-        <el-table-column label="单价来源" width="110">
+        <!-- 单价来源：1440 宽下须完整可读（不被右侧固定操作列压住），并说明签约价/默认价的含义 -->
+        <el-table-column label="单价来源" width="90">
           <template #default="{ row }">
-            <el-tag v-if="row.priceSource === 'fallback'" type="warning">默认价</el-tag>
-            <el-tag v-else-if="row.priceSource === 'signing'" type="success">签约价</el-tag>
+            <el-tooltip v-if="row.priceSource === 'fallback'" placement="top" content="签约未填写单价，结算按系统默认价兜底">
+              <el-tag type="warning">默认价</el-tag>
+            </el-tooltip>
+            <el-tooltip v-else-if="row.priceSource === 'signing'" placement="top" content="单价取自签约档案">
+              <el-tag type="success">签约价</el-tag>
+            </el-tooltip>
             <span v-else>--</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column label="操作" width="100" fixed="right">
           <template #default="{ row }">
             <!-- 版本历史（V62 端点前端接入——R61/R62 实测）：同签约同月全部版本（冲正链） -->
             <el-button size="small" link type="primary" @click="showVersions(row)">版本</el-button>
