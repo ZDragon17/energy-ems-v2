@@ -37,3 +37,5 @@
 6. `views/admin/WhiteLabel.vue` 死组件清理决策未定。
 7. 告警全局规则 sort 顺序 soc/temperature 与原始互调（影响极小，未还原）。
 8. R85 误吊销 dev 测试密钥 #85（不可恢复）。
+
+- R102 电价方案列表「默认价」标识语义（收尾）：已完成并提交 7a32b31。diff 与已验证补丁逐字节一致（git apply -R --check 通过），vue-tsc 通过；tooltip 文案「签约未填写单价，结算按系统默认价兜底」。代理在浏览器实证周中死亡，本项由主控固化。语义结论：value fallback→「默认价」tag、无误读；tooltip 提供完整语义。1440 宽度列宽无重叠风险（列宽收窄 4 处 + tooltip 浮层）。
