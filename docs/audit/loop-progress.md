@@ -72,3 +72,9 @@
 - R125 导出文件名中文编码：**无缺陷**。月账单导出（BillingController.exportMonthly）与报表导出（ReportController）响应头均带 `filename*=utf-8''…`（RFC 5987）+ URLEncoder 编码；playwright 捕获下载 suggestedFilename=「月账单-2026-10.xlsx」中文完整无乱码；xlsx 内容 PK 魔数有效。API 直调与 UI 走 request blob 两条路径均验证。
 - R126 操作日志 OpLog 落库抽查：**无缺陷**。触发「设置充电定价」「更新客户」两操作后 /api/operation-logs 即时可见（module/action/username/createTime 齐）；UI（/admin/operation-logs）渲染完整：操作人/动作/模块/入参/IP/时间 6 列、模块筛选、操作人搜索、分页 1881 条；**入参密码脱敏**（"password":"******"）✓；登录事件也入审计（认证模块）。租户 #1 contact 已还原。
 - R127 菜单管理 CRUD 边界：**无缺陷，校验链齐**。四层防线 API 逐项实证：①C 菜单路由路径必填（前端 submit 前置校验）；②路径查重「菜单路径已存在: /reports」；③模块登记强制「菜单路径未登记到功能模块（ModuleCatalog.menuPaths/menuPrefixes）」（SysMenuServiceImpl.assertModuleRegistered:160-164，防菜单挂到未计费的野模块）；④有子删除拒绝「请先删除子菜单」（deleteMenu:134-147，删除同事务清 role_menu 关联）。M/F/C 三型齐测；UI 树操作、el-tree 父级选择、行内 新增子菜单/编辑/删除 全可用。测试节点全部清理。自动化要点：树节点行内按钮 playwright 常规 click 超时（x=1225 可见但被 el-tree 命中拦截），须 DOM evaluate 直接触发 click；菜单树 API 是 /api/system/menus（/api/menus 是 404）。
+
+## 批总结（R111-R127，17 轮 21 提交）
+- 修复 3：R111 白标死组件删除+后端 URL @Pattern 校验；R112 站点删除设备拦截（后端）；R116 报表预览失败路径残留清空（前端）。
+- 卡点收口 3：④全局规则 sort 互换不成立（R115）；R94 P2 失败路径（R116）；R34 租户停用入口已补齐实证（R122）。
+- 无缺陷实证 11：R113 console 全零 / R117 移动端两页 / R118 chargePower 口径自洽 / R119 模板引用链 / R120 SSE 断线重连（退避 1→30s 封顶实测）/ R121 并发改价 409 兜底 / R124 防重三层 / R125 导出 RFC5987 / R126 OpLog 脱敏落库 / R127 菜单四层校验。
+- 环境：后端 8081 重启后带 R111/R112 新校验运行；测试数据零残留（工单/模板/设备/用户已清，测试租户 #5 停放）。
