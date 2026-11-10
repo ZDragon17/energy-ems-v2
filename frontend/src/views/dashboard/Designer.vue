@@ -165,10 +165,11 @@ watch(
   { immediate: true }
 )
 
-const cptMissingCode = computed(() => {
-  const c = selected.value
-  return !!c && c.type === 'cptrend' && (!c.opts?.siteId || !c.opts?.code)
-})
+// 全量校验所有 cptrend 卡（R105：只查 selected 会让未选中的未绑定卡漏到后端 400，
+// 且后端报错不指明哪张卡，多卡场景用户无法定位）
+const cptMissingCards = computed(() =>
+  cards.value.filter((c) => c.type === 'cptrend' && (!c.opts?.siteId || !c.opts?.code))
+)
 
 // cptrend 支持多张（不同点位），内置 7 类一张即可（复审 P2-4 的根因之一：
 // 此前只遍历 SINGLETON_TYPES，cptrend 根本不在候选里，永远无法添加）
@@ -270,8 +271,8 @@ async function resetDraft() {
 }
 
 async function onSaveDraft() {
-  if (cptMissingCode.value) {
-    ElMessage.warning('虚拟点位卡片须先选择站点与点位')
+  if (cptMissingCards.value.length) {
+    ElMessage.warning(`虚拟点位卡片须先选择站点与点位：${cptMissingCards.value.map((c) => `「${c.title}」`).join('、')}`)
     return
   }
   if (!configId.value) {
@@ -288,8 +289,8 @@ async function onSaveDraft() {
 }
 
 async function onPublish() {
-  if (cptMissingCode.value) {
-    ElMessage.warning('虚拟点位卡片须先选择站点与点位')
+  if (cptMissingCards.value.length) {
+    ElMessage.warning(`虚拟点位卡片须先选择站点与点位：${cptMissingCards.value.map((c) => `「${c.title}」`).join('、')}`)
     return
   }
   if (!configId.value) {
