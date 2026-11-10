@@ -349,7 +349,13 @@ async function onSavePricing() {
 }
 
 async function onDelete(row: Site) {
-  await ElMessageBox.confirm(`确认删除站点「${row.name}」？`, '提示', { type: 'warning' })
+  // 走查02 P2-3：后端删除站点不检查关联数据（仅软删站点行），设备/定价/账单按 siteId 残留——
+  // 确认框必须明示残留后果，避免误删在用站点（实证 R98）
+  await ElMessageBox.confirm(
+    `确认删除站点「${row.name}」？站点下的设备、接入密钥、充电定价与历史账单不会被级联清理，删除后将按站点 ID 残留；请确认站点已停用且设备已迁移。`,
+    '删除站点',
+    { type: 'warning', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' }
+  )
   await deleteSite(row.id)
   ElMessage.success('已删除')
   tableRef.value?.reload()
