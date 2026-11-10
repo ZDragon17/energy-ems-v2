@@ -89,7 +89,12 @@ public class ReportService {
 
     @Transactional
     public void delete(Long id) {
-        mustGetOwned(id);
+        // 删除不校验站点可见性：模板归属租户已由 mustGetOwned 收口；站点软删后
+        // assertSiteVisible 查不到站点会把删除挡成 403（R147-1 孤儿模板无法清理）
+        ReportTemplate t = mapper.selectById(id);
+        if (t == null || !Objects.equals(t.getTenantId(), currentTenantId())) {
+            throw new BusinessException(404, "报表模板不存在");
+        }
         mapper.deleteById(id);
     }
 
