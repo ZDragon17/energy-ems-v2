@@ -3,6 +3,7 @@ package com.energy.alert.lf;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.alert.entity.AlertRecord;
 import com.energy.alert.mapper.AlertRecordMapper;
+import com.energy.alert.service.AlertSilenceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.annotation.Order;
@@ -21,7 +22,14 @@ import org.springframework.stereotype.Component;
 public class DedupNode implements AlertRuleNode {
 
     private final AlertRecordMapper alertRecordMapper;
-    private final com.energy.alert.service.AlertSilenceService alertSilenceService;
+    private final AlertSilenceService alertSilenceService;
+    /**
+     * 本节点中断的任何帧都说明「该设备确有 active 告警 / 处于静默」——两者都会令
+     * ThresholdNode 的「该设备近期无 active 告警」负缓存失真。被本节点拦断的帧永远
+     * 到不了 NotifyNode（那才是清缓存的位置），若不同步清除，负缓存滞留 TTL(60s)，
+     * 期间值回落也不再查库恢复，active 告警超期悬挂（R154 实证）。
+     */
+    private final ThresholdNode thresholdNode;
 
     /**
      * 规则处于静默期或同规则+同设备已有未恢复（active/ack）告警则中断。
@@ -39,6 +47,7 @@ public class DedupNode implements AlertRuleNode {
         }
         if (alertSilenceService.isSilenced(ctx.getRuleId())) {
             log.debug("alert silenced: ruleId={} deviceId={}", ctx.getRuleId(), ctx.getDeviceId());
+            clearNoActiveHint(ctx);
             return false;
         }
         Long cnt = alertRecordMapper.selectCount(new LambdaQueryWrapper<AlertRecord>()
@@ -48,6 +57,7 @@ public class DedupNode implements AlertRuleNode {
         if (cnt != null && cnt > 0) {
             log.debug("alert dedup: ruleId={} deviceId={} already active/ack, skip",
                     ctx.getRuleId(), ctx.getDeviceId());
+            clearNoActiveHint(ctx);
             return false;
         }
         return true;
@@ -61,5 +71,17 @@ public class DedupNode implements AlertRuleNode {
     @Override
     public void run(AlertContext ctx) {
         // no-op
+    }
+
+    /**
+     * 负缓存失真清除：本节点中断的帧已证明该设备存在 active/ack 告警（或处于静默），
+     * 与 ThresholdNode 记录的「近期无 active」矛盾，必须立即清除，否则值回落后的
+     * 恢复查询会被负缓存挡到 TTL(60s) 到期才执行（R154 实证）。
+     */
+    private void clearNoActiveHint(AlertContext ctx) {
+        Long deviceId = ctx.getDeviceId();
+        if (deviceId != null) {
+            thresholdNode.noActiveHint.remove(deviceId);
+        }
     }
 }
