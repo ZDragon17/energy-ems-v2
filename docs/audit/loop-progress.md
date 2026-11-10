@@ -78,3 +78,4 @@
 - 卡点收口 3：④全局规则 sort 互换不成立（R115）；R94 P2 失败路径（R116）；R34 租户停用入口已补齐实证（R122）。
 - 无缺陷实证 11：R113 console 全零 / R117 移动端两页 / R118 chargePower 口径自洽 / R119 模板引用链 / R120 SSE 断线重连（退避 1→30s 封顶实测）/ R121 并发改价 409 兜底 / R124 防重三层 / R125 导出 RFC5987 / R126 OpLog 脱敏落库 / R127 菜单四层校验。
 - 环境：后端 8081 重启后带 R111/R112 新校验运行；测试数据零残留（工单/模板/设备/用户已清，测试租户 #5 停放）。
+- R128 用户角色分配生效语义：**无缺陷，安全语义按设计**。「改角色→立即生效」实测语义：PUT /system/users/{id} 带 roleIds 变更 → afterCommit `sessionRevocation.revokeUserAfterCommit` **即时撤销目标用户全部会话**（旧 token 下一请求 401「未登录或登录已过期」，无旧权限残留窗口）；用户重新登录即拿新角色（含角色对应 permissions）。注释明示设计动机（SysUserServiceImpl:185-189）：撤权事务提交后执行避免 DB 回滚时误踢。403「无所需角色」→ 绑 admin → 401（会话撤销）→ 重登 200 全通。测试用户 r128user/r128874446(#226/#227) 已清理。API 口径：PUT 全量更新须带 username（UserSaveReq @NotBlank）；POST 建用户响应 data 为空，拿 id 须查列表。
