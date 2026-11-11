@@ -46,11 +46,12 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { User, Lock } from '@element-plus/icons-vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import { useTheme } from '@/composables/useTheme'
 import BrandLogo from '@/components/BrandLogo.vue'
+import { SESSION_EXPIRED_FLAG } from '@/api/request'
 
 const formRef = ref<FormInstance>()
 const form = reactive({ username: '', password: '' })
@@ -73,6 +74,11 @@ const bgStyle = computed(() => {
 })
 
 onMounted(() => {
+  // 会话过期硬跳而来：拦截器无法在跳转前弹提示（页面随即重载），标记转交此处展示
+  if (sessionStorage.getItem(SESSION_EXPIRED_FLAG)) {
+    sessionStorage.removeItem(SESSION_EXPIRED_FLAG)
+    ElMessage.warning('登录已过期，请重新登录')
+  }
   appStore.loadWhiteLabel()
 })
 

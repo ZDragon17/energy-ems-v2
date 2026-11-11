@@ -5,7 +5,7 @@ import { AxiosError } from 'axios'
 const { errorToast } = vi.hoisted(() => ({ errorToast: vi.fn() }))
 vi.mock('element-plus', () => ({ ElMessage: { error: errorToast } }))
 
-import service from './request'
+import service, { SESSION_EXPIRED_FLAG } from './request'
 
 /** 用自定义 adapter 代替网络：直接返回给定响应，走真实拦截器链 */
 function respond(data: unknown, status = 200): AxiosAdapter {
@@ -24,7 +24,7 @@ describe('request 拦截器', () => {
   beforeEach(() => {
     localStorage.clear()
     errorToast.mockClear()
-    vi.useFakeTimers({ toFake: ['Date'] })
+    sessionStorage.clear()
     clock += 10_000
     vi.setSystemTime(clock)
   })
@@ -55,11 +55,13 @@ describe('request 拦截器', () => {
     expect(errorToast).toHaveBeenCalledWith(msg)
   })
 
-  it('业务码 401 清 token 并提示重新登录', async () => {
+  it('业务码 401 清 token 并落会话过期标记（提示移交登录页）', async () => {
     localStorage.setItem('ems_token', 'tk-1')
     await expect(service.get('/x', { adapter: respond({ code: 401, message: 'expired' }) })).rejects.toThrow()
     expect(localStorage.getItem('ems_token')).toBeNull()
-    expect(errorToast).toHaveBeenCalledWith('登录已过期，请重新登录')
+    // 拦截器内的 toast 会被 location 跳转引发的页面重载吞掉，改为一次性标记由登录页展示
+    expect(sessionStorage.getItem(SESSION_EXPIRED_FLAG)).toBe('1')
+    expect(errorToast).not.toHaveBeenCalled()
   })
 
   it('无信封的响应原样返回', async () => {

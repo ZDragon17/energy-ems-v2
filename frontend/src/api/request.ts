@@ -8,6 +8,33 @@ import { buildDedupKey } from '@/utils/requestKey'
 
 const TOKEN_KEY = 'ems_token'
 
+/** 会话失效提示跨页面重载传递：硬跳 /login 会重载页面，提示须落在登录页读取 */
+export const SESSION_EXPIRED_FLAG = 'ems_session_expired'
+let sessionExpiring = false
+
+/**
+ * 会话失效统一处理：清 token → 落一次性标记 → 硬跳登录页。
+ * 提示不在本函数弹：location 跳转会重载页面，DOM 里的 toast 随即被销毁（实测 401 时用户看不到任何原因），
+ * 故改为标记 + 登录页消费。已在登录页时不重载，直接提示。
+ */
+function expireSession(): void {
+  localStorage.removeItem(TOKEN_KEY)
+  if (window.location.pathname === '/login') {
+    ElMessage.error('登录已过期，请重新登录')
+    return
+  }
+  if (sessionExpiring) {
+    return
+  }
+  sessionExpiring = true
+  try {
+    sessionStorage.setItem(SESSION_EXPIRED_FLAG, '1')
+  } catch {
+    // 存储不可用（隐私模式）时降级为无提示跳转
+  }
+  window.location.href = '/login'
+}
+
 /** 错误提示节流：列表页多请求同时失败时只弹一条（2s 窗口） */
 let lastErrToastAt = 0
 function toastError(message: string) {
@@ -51,6 +78,8 @@ const service: AxiosInstance = axios.create({
 service.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = localStorage.getItem(TOKEN_KEY)
   if (token) {
+    // 重新登录后拿到新 token 即视为新会话：解除上一次失效锁，避免再次过期时不跳转
+    sessionExpiring = false
     config.headers.Authorization = `Bearer ${token}`
   }
   // X-Trace-Id 透传：后端 TraceIdFilter 支持上游 traceId 并在响应头回写同值，
@@ -109,11 +138,7 @@ service.interceptors.response.use(
           }
           const message = parsed.message || '导出失败'
           if (parsed.code === 401) {
-            localStorage.removeItem(TOKEN_KEY)
-            ElMessage.error('登录已过期，请重新登录')
-            if (window.location.pathname !== '/login') {
-              window.location.href = '/login'
-            }
+            expireSession()
           } else {
             toastError(message)
             console.error('Blob API Error:', parsed.code, message)
@@ -131,11 +156,7 @@ service.interceptors.response.use(
       }
       // 业务码 401：登录态失效（后端全局异常处理器返回 HTTP 200 + 业务码），清 token 跳登录页
       if (data.code === 401) {
-        localStorage.removeItem(TOKEN_KEY)
-        ElMessage.error('登录已过期，请重新登录')
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login'
-        }
+        expireSession()
         return Promise.reject(new Error(data.message || 'Error'))
       }
       // 业务码 403：越权访问，统一提示
@@ -158,11 +179,7 @@ service.interceptors.response.use(
     releaseDedup(error?.config)
     const status = error.response?.status
     if (status === 401) {
-      localStorage.removeItem(TOKEN_KEY)
-      ElMessage.error('登录已过期，请重新登录')
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login'
-      }
+      expireSession()
       return Promise.reject(error)
     }
     // HTTP 403：越权访问，统一提示（防御分支，正常走上面的业务码路径）
