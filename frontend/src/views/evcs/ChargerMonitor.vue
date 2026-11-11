@@ -342,4 +342,15 @@ function reportAgeText(minAgo: number | null | undefined): string {
 .state-block {
   padding: 32px;
 }
+/* 窄屏：汇总条换行铺开，避免「实时总功率」等关键指标默认落在视口外且无横滑提示（R174） */
+@media (max-width: 640px) {
+  .summary-bar {
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    padding: 12px 16px;
+  }
+  .sum-divider {
+    display: none;
+  }
+}
 </style>
