@@ -86,3 +86,9 @@
 - 注入：`' OR '1'='1`、UNION、注释截断、DROP TABLE、1KB 超长全部按字面量处理
 - 遥测毒帧：SQL 串 metric、200 字符 metric、10^30 value、负值、字符串值、'NaN'、空 sn、注入 sn → 400/404 拒绝（validateFrame 闸门生效，无一批回灌）
 - 资产：.local-pg/fuzz_r12.py（可重复执行的回归扫描）
+
+## 战役 III R13：路由深链 + 刷新状态恢复矩阵（已收口）
+
+- 自动化脚本（docs/test-assets/r13-deeplink.mjs，playwright-core）：39 条业务路由逐条直接 navigate（等效刷新深链）
+- 结果：**39/39 OK**——全部正确落地原路由、无 404/空白/页面级 JS 异常；含参数路由 /devices/9601 深链
+- 结合 R185（并行会话）「全站 42 路由巡检 0 未捕获异常」双重复核，前端路由层结论稳定：**深链与刷新恢复全量健康**
