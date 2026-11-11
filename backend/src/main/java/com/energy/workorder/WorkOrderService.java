@@ -119,6 +119,9 @@ public class WorkOrderService {
     private WorkOrder doCreate(Long siteId, String title, String description, String priority,
                                Long assigneeId, LocalDateTime deadline, Long alertRecordId) {
         validateTitle(title);
+        if (siteId == null) {
+            throw new BusinessException(400, "站点不能为空");
+        }
         TenantContext.assertSiteVisible(siteId);
         WorkOrder order = new WorkOrder();
         order.setTenantId(currentTenantId());
