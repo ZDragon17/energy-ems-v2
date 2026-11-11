@@ -45,7 +45,7 @@
       <el-table-column label="创建时间" width="150">
         <template #default="{ row }">{{ fmtTime(row.createTime, true) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="200" fixed="right">
+      <el-table-column label="操作" width="280" fixed="right">
         <template #default="{ row }">
           <el-button v-if="row.status === 'open'" size="small" type="primary" plain @click="onTransition(row, 'start')">
             开始处理
@@ -58,6 +58,9 @@
             @click="onResolve(row)"
           >
             处理完毕
+          </el-button>
+          <el-button v-if="canAssign && row.status !== 'closed'" size="small" type="warning" plain @click="openAssign(row)">
+            派单
           </el-button>
           <el-button v-if="row.status !== 'closed'" size="small" type="danger" plain @click="onTransition(row, 'close')">
             关闭
@@ -122,11 +125,27 @@
         </el-timeline>
       </template>
     </el-dialog>
+
+    <!-- 派单：复用 /system/users 映射，后端限 SUPER_ADMIN|admin 故入口同口径隐藏 -->
+    <el-dialog v-model="assignVisible" title="派单" width="420px" append-to-body>
+      <el-form label-width="80px">
+        <el-form-item label="工单"><span>{{ assignRow?.title }}</span></el-form-item>
+        <el-form-item label="处理人">
+          <el-select v-model="assignTargetId" placeholder="选择处理人" filterable style="width: 100%">
+            <el-option v-for="u in assignOptions" :key="u.value" :label="u.label" :value="u.value" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="assignVisible = false">取消</el-button>
+        <el-button type="primary" :loading="assignSaving" @click="onAssign">确认派单</el-button>
+      </template>
+    </el-dialog>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
@@ -139,11 +158,13 @@ import {
   getWorkOrder,
   createWorkOrder,
   transitionWorkOrder,
+  assignWorkOrder,
   type WorkOrder,
   type WorkOrderEvent
 } from '@/api/workorder'
 import request from '@/api/request'
 import { subscribeRealtime } from '@/api/realtime'
+import { useUserStore } from '@/stores/user'
 import { onUnmounted } from 'vue'
 
 // 流转留痕 action 是后端英文动词（WorkOrderService：create/assign/start/resolve/close），
@@ -178,19 +199,36 @@ function assigneeLabel(row: WorkOrder) {
   const name = userNames.value[row.assigneeId]
   return name ? `${name} (#${row.assigneeId})` : `#${row.assigneeId}`
 }
-request
-  .get<unknown, { records?: Array<{ id: number; nickname?: string; username?: string }> }>('/system/users', {
-    params: { pageNum: 1, pageSize: 500 }
-  })
-  .then((res) => {
-    const rows = res?.records ?? []
-    const map: Record<number, string> = {}
-    for (const u of rows) if (u?.id != null) map[u.id] = u.nickname || u.username || ''
-    userNames.value = map
-  })
-  .catch(() => {
-    /* 无用户列表权限：保持 #id 降级 */
-  })
+/** 初始化回填处理人映射；派单弹窗打开时重取，保证新建用户可选、时序失败可恢复 */
+function loadUsers() {
+  return request
+    .get<unknown, { records?: Array<{ id: number; nickname?: string; username?: string }> }>('/system/users', {
+      params: { pageNum: 1, pageSize: 500 }
+    })
+    .then((res) => {
+      const rows = res?.records ?? []
+      const map: Record<number, string> = {}
+      for (const u of rows) if (u?.id != null) map[u.id] = u.nickname || u.username || ''
+      userNames.value = map
+    })
+    .catch(() => {
+      /* 无用户列表权限：保持 #id 降级 */
+    })
+}
+loadUsers()
+
+const userStore = useUserStore()
+/** 后端 /{id}/assign 限 SUPER_ADMIN|admin；前端同口径隐藏入口，避免普通用户点了才 403 */
+const canAssign = computed(() => userStore.isAdmin || userStore.isSuperAdmin)
+const assignOptions = computed(() =>
+  Object.entries(userNames.value)
+    .filter(([, name]) => !!name)
+    .map(([id, name]) => ({ value: Number(id), label: `${name} (#${id})` }))
+)
+const assignVisible = ref(false)
+const assignRow = ref<WorkOrder | null>(null)
+const assignTargetId = ref<number | undefined>()
+const assignSaving = ref(false)
 
 const form = ref<Partial<WorkOrder>>({ siteId: undefined, title: '', description: '', priority: 'normal' })
 
@@ -259,6 +297,30 @@ async function onResolve(row: WorkOrder) {
   await transitionWorkOrder(row.id!, 'resolve', value)
   ElMessage.success('已处理完毕')
   refresh()
+}
+
+async function openAssign(row: WorkOrder) {
+  assignRow.value = row
+  assignTargetId.value = row.assigneeId ?? undefined
+  assignVisible.value = true
+  loadUsers()
+}
+
+async function onAssign() {
+  if (assignTargetId.value == null) {
+    ElMessage.warning('请选择处理人')
+    return
+  }
+  if (!assignRow.value?.id) return
+  assignSaving.value = true
+  try {
+    await assignWorkOrder(assignRow.value.id, assignTargetId.value)
+    ElMessage.success('已派单')
+    assignVisible.value = false
+    refresh()
+  } finally {
+    assignSaving.value = false
+  }
 }
 
 async function openDetail(row: WorkOrder) {
