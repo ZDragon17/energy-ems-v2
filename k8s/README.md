@@ -78,3 +78,17 @@ kubectl delete -f k8s/ -n energy-ems
 - Service `energy-admin` port 8080 → targetPort 8082：容器内应用监听 8082（SERVER_PORT env），
   emqx-auth.hocon 回调与 nginx 代理约定均指向 `energy-admin:8080`，经 Service 统一。
 - Ingress 需要集群有 Ingress Controller（如 ingress-nginx），host 按实际域名修改。
+
+## IEC104 接入（prod）
+
+`MQTT_ENABLED=true` 时平台订阅 `energy/+/telemetry`；设备的 `protocol` 选 `iec104`
+（向导「IEC 60870-5-104」，后端 `DeviceInstanceRequest` 白名单）后，上行二进制 APDU 经
+`TelemetryInboundHandler` → `ProtocolRegistry` → `Iec104Codec.decode` → Kafka → 落库：
+
+- `MQTT_PASSWORD` 必须与 `MQTT_USERNAME` 一起注入（见 `energy-admin.yaml`）。EMQX 的
+  authn 回调把平台订阅连接当超级用户校验，缺密码则 MQTT 通道连不上，104 帧不通。
+- `Iec104Session` 的收发序号按 SN 维护在实例内存；`replicas > 1` 时 EMQX 订阅广播会让
+  同 SN 帧落到不同实例、序号状态分裂（重放误判）。多副本需共享订阅或按 SN 分片，
+  当前清单 `replicas: 1`。
+- 本地演示可开 `SIMULATOR_MQTT_PUBLISH=true` + `ENERGY_SIMULATOR_ENABLED=true`（仅 dev）；
+  prod 的 `energy.simulator.enabled` 硬编码 false，禁止伪造遥测毒化计费输入。

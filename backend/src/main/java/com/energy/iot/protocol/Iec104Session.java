@@ -9,8 +9,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 本项目 104 帧经 MQTT 承载（energy/{sn}/telemetry），无连接概念，故以 SN 为键
  * 维护逻辑会话，覆盖验收所需的序号语义：
  * <ul>
- *   <li>接收序号单调校验：重放（{@code seq <= 已收最大}）拒绝，乱序
- *       （跳号）告警但仍解码（MQTT 无重传机制，拒收等于丢数据）</li>
+ *   <li>接收序号模 32768 校验：重放（同序号或落后超半圈）拒绝，乱序
+ *       （跳号）告警但仍解码（MQTT 无重传机制，拒收等于丢数据）；
+ *       序号回绕 32767→0 视为正常前进</li>
  *   <li>发送序号 15 bit 循环递增（遥控下行编码用）</li>
  *   <li>STARTDT/STOPDT 激活标志（MQTT 无会话握手，仅记录状态，不阻断解码）</li>
  * </ul>
@@ -22,11 +23,11 @@ public class Iec104Session {
 
     /** 接收序号校验结果 */
     public enum RecvResult {
-        /** 序号 == 期望（上次最大 + 1），正常 */
+        /** 序号 == 上次最大 + 1（模 32768），正常 */
         OK,
-        /** 序号 <= 已收最大：重放帧，拒绝 */
+        /** 序号重复或落后超半圈（模 32768）：重放帧，拒绝 */
         REPLAY,
-        /** 序号 > 期望：跳号乱序（上游丢帧），告警并接受 */
+        /** 序号超前 > 1（模 32768）：跳号乱序（上游丢帧），告警并接受 */
         OUT_OF_ORDER
     }
 
@@ -57,22 +58,26 @@ public class Iec104Session {
     }
 
     /**
-     * 接收序号校验：更新已收最大序号并返回结果。
+     * 接收序号校验（15 bit 模 32768）：更新已收最大序号并返回结果。
+     *
+     * <p>按模距离判定而非简单大小比较，序号从 32767 回绕到 0 时仍视为正常
+     * 前进（否则设备连续上报约 11 天后会被永久判为重放而停报）。</p>
      *
      * @param seq 帧内序号（0-32767）
      * @return 校验结果
      */
     public RecvResult checkRecv(int seq) {
         int max = recvMax.get();
-        if (seq <= max) {
+        if (max < 0) {
+            recvMax.set(seq);
+            return RecvResult.OK;
+        }
+        int delta = (seq - max + 32768) & 0x7FFF;
+        if (delta == 0 || delta > 16384) {
+            // 同序号重放，或模意义下的"过去"（落后超过半圈）
             return RecvResult.REPLAY;
         }
-        if (seq > max + 1) {
-            // 乱序不更新 recvMax 之外的语义：仍记录新最大（帧已收到，后续重放以此为界）
-            recvMax.set(seq);
-            return RecvResult.OUT_OF_ORDER;
-        }
         recvMax.set(seq);
-        return RecvResult.OK;
+        return delta == 1 ? RecvResult.OK : RecvResult.OUT_OF_ORDER;
     }
 }

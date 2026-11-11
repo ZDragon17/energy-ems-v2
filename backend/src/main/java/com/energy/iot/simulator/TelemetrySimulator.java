@@ -29,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * dev 遥测模拟器（Wave D 演示数据源，生产禁用）。
@@ -200,29 +201,16 @@ public class TelemetrySimulator {
      *
      * <p>与 Iec104Codec.decode 对称：0x68 + len + 控制域 4B + ASDU
      * [类型13][VSQ=2][COT 周期 06 00][公共地址 01 00] + 2×信息对象
-     * [IOA 3B LSB][float 4B 大端][CP56Time2a 7B]；IOA 1=pvPower、2=temperature
-     * （逆变器品类曲线输出）。演示帧序号固定、时标全零——最小子集可运行即可。</p>
+     * [IOA 3B LSB][R32.IEEE_STD 4B 小端][CP56Time2a 7B]；IOA 1=pvPower、2=temperature
+     * （逆变器品类曲线输出）。控制域发送序号按 SN 递增（避免固定序号被判重放），时标全零。</p>
      */
     private void publishIec104(String sn, Map<String, BigDecimal> metrics) {
         try {
             BigDecimal power = metrics.getOrDefault("pvPower", BigDecimal.ZERO);
             BigDecimal temp = metrics.getOrDefault("temperature", BigDecimal.ZERO);
-            byte[] asdu = new byte[ASDU_HEAD_104 + 2 * OBJECT_LEN_104];
-            asdu[0] = 13;          // M_ME_NC 带时标短浮点遥测
-            asdu[1] = 0x02;        // VSQ: 2 个信息对象（SQ=0）
-            asdu[2] = 0x06; asdu[3] = 0x00;  // COT: 周期
-            asdu[4] = 0x01; asdu[5] = 0x00;  // 公共地址
-            int off = ASDU_HEAD_104;
-            writeIoa(asdu, off, 1);
-            writeFloatBe(asdu, off + 3, power.floatValue());
-            off += OBJECT_LEN_104;
-            writeIoa(asdu, off, 2);
-            writeFloatBe(asdu, off + 3, temp.floatValue());
-            byte[] frame = new byte[6 + asdu.length];
-            frame[0] = 0x68;
-            frame[1] = (byte) (4 + asdu.length);
-            frame[2] = 0x04; frame[3] = 0x00; frame[4] = 0x00; frame[5] = 0x00; // I 帧
-            System.arraycopy(asdu, 0, frame, 6, asdu.length);
+            int seq = iec104Seq.computeIfAbsent(sn, k -> new AtomicInteger(0))
+                    .getAndIncrement() & 0x7FFF;
+            byte[] frame = buildIec104Frame(seq, power.floatValue(), temp.floatValue());
             mqttOutboundChannel.send(MessageBuilder.withPayload(frame)
                     .setHeader(MqttHeaders.TOPIC, "energy/" + sn + "/telemetry")
                     .build());
@@ -231,10 +219,41 @@ public class TelemetrySimulator {
         }
     }
 
+    /**
+     * 构造 IEC104 遥测 I 帧（纯函数，便于单测覆盖「模拟器产物 → codec 解码」闭环）。
+     *
+     * <p>与 {@link com.energy.iot.protocol.Iec104Codec#decode} 对称：
+     * 0x68 + len + 控制域 4B（含 15bit 发送序号）+ ASDU
+     * [类型13][VSQ=2][COT 周期][公共地址] + 2×[IOA 3B LSB][R32.IEEE_STD 4B 小端][CP56 7B 全零]。</p>
+     */
+    static byte[] buildIec104Frame(int seq, float pvPower, float temperature) {
+        byte[] asdu = new byte[ASDU_HEAD_104 + 2 * OBJECT_LEN_104];
+        asdu[0] = 13;          // M_ME_NC 带时标短浮点遥测
+        asdu[1] = 0x02;        // VSQ: 2 个信息对象（SQ=0）
+        asdu[2] = 0x06; asdu[3] = 0x00;  // COT: 周期
+        asdu[4] = 0x01; asdu[5] = 0x00;  // 公共地址
+        int off = ASDU_HEAD_104;
+        writeIoa(asdu, off, 1);
+        writeFloatLe(asdu, off + 3, pvPower);
+        off += OBJECT_LEN_104;
+        writeIoa(asdu, off, 2);
+        writeFloatLe(asdu, off + 3, temperature);
+        byte[] frame = new byte[6 + asdu.length];
+        frame[0] = 0x68;
+        frame[1] = (byte) (4 + asdu.length);
+        frame[2] = (byte) ((seq & 0x7F) << 1);
+        frame[3] = (byte) ((seq >> 7) & 0xFF);
+        frame[4] = 0x00; frame[5] = 0x00;
+        System.arraycopy(asdu, 0, frame, 6, asdu.length);  // ASDU 必须随帧发出，否则接收端读到全零
+        return frame;
+    }
+
     /** IEC 104 ASDU 头长度（类型 + VSQ + COT 2B + 公共地址 2B） */
     private static final int ASDU_HEAD_104 = 6;
     /** IEC 104 信息对象长度（IOA 3B + float 4B + CP56Time2a 7B） */
     private static final int OBJECT_LEN_104 = 14;
+    /** 每个 SN 独立的 IEC104 发送序号（15 bit 循环，避免重放拒绝） */
+    private final Map<String, AtomicInteger> iec104Seq = new ConcurrentHashMap<>();
 
     /** IOA 3B LSB 在前（IEC 104 标准字节序） */
     private static void writeIoa(byte[] buf, int off, int ioa) {
@@ -243,13 +262,13 @@ public class TelemetrySimulator {
         buf[off + 2] = (byte) (ioa >> 16);
     }
 
-    /** float 4B 大端（最高有效字节在前，IEC 104 M_ME_NC 语义） */
-    private static void writeFloatBe(byte[] buf, int off, float v) {
+    /** float 4B 小端（LSB first，IEC 104 R32.IEEE_STD 标准字节序） */
+    private static void writeFloatLe(byte[] buf, int off, float v) {
         int bits = Float.floatToIntBits(v);
-        buf[off] = (byte) (bits >> 24);
-        buf[off + 1] = (byte) (bits >> 16);
-        buf[off + 2] = (byte) (bits >> 8);
-        buf[off + 3] = (byte) bits;
+        buf[off] = (byte) bits;
+        buf[off + 1] = (byte) (bits >> 8);
+        buf[off + 2] = (byte) (bits >> 16);
+        buf[off + 3] = (byte) (bits >> 24);
     }
 
     /** Modbus CRC-16（多项式 0xA001 初值 0xFFFF），与 ModbusRtuCodec 一致 */

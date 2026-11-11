@@ -17,13 +17,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * IEC 60870-5-104 编解码器（完整子集，M2.1 后升级）：APCI 层（U/S/I 帧 +
  * 发送/接收序号校验）+ ASDU 常用全集 + CP56Time2a 时标解析。
  *
- * <p><b>APCI 帧类型</b>（控制域首字节低 2 bit：00=I 帧、01=S 帧、11=U 帧）：
+ * <p><b>APCI 帧类型</b>（控制域字节1：bit0=0 → I 帧；低 2 bit = 01 → S 帧、11 → U 帧）：
  * <ul>
- *   <li>I 帧：信息传输帧，携带 ASDU；收发各 15 bit 序号（字节0低7位+字节1+字节2+字节3低2位？
- *       标准布局：发送序号占控制域 bit3-15，接收序号占 bit17-31——见 {@link #readSeq}/
- *       {@link #writeSeq} 实现</li>
+ *   <li>I 帧：信息传输帧，携带 ASDU；发送序号 N(S) 15 bit = 控制域字节2 高8位 +
+ *       字节1 的 bit1-7（低7位），见 {@link #readSendSeq}</li>
  *   <li>S 帧：确认帧（ACK 序号）</li>
- *   <li>U 帧：控制帧（TESTFR_ACTIVATE 0x40 / TESTFR_CONFIRM 0x80；
+ *   <li>U 帧：控制帧（TESTFR_ACTIVATE 0x43 / CONFIRM 0x83；
  *       STARTDT_ACTIVATE 0x07 / CONFIRM 0x0B；STOPDT_ACTIVATE 0x13 / CONFIRM 0x23）</li>
  * </ul>
  *
@@ -32,9 +31,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>类型 1 M_SP_NA_1 单点遥信（1B SCO）→ metric: 按 IOA 映射表</li>
  *   <li>类型 3 M_SP_NC_1 带变位原因遥信</li>
  *   <li>类型 5 M_DP_NA_1 双点遥信</li>
- *   <li>类型 11 M_ME_NA_1 归一化值遥测（2B 归一化 + 1B 品质）</li>
- *   <li>类型 13 M_ME_NC_1 带时标短浮点遥测（4B float + 7B CP56Time2a）——模拟器原约定</li>
- *   <li>类型 20 M_ME_BC_1 带时标缩放值遥测（2B 缩放 + 7B 时标）</li>
+ *   <li>类型 11 M_ME_NA_1 归一化值遥测（NVA = 16bit signed / 32768，值域 [-1,1)）</li>
+ *   <li>类型 13 M_ME_NC_1 带时标短浮点遥测（R32.IEEE_STD 4B 小端 + 7B CP56Time2a）</li>
+ *   <li>类型 20 M_ME_BC_1 带时标缩放值遥测（SVA 16bit signed 整数 + 7B 时标）</li>
  *   <li>类型 31 M_FC_NA_1 累计值（4B 无符号）</li>
  *   <li>类型 33 M_FC_NC_1 带时标累计值</li>
  *   <li>类型 37 M_ST_NA_1 短状态信息（2B 品质位）</li>
@@ -65,8 +64,8 @@ public class Iec104Codec implements ProtocolCodec {
     private static final int START = 0x68;
 
     // ---------- U 帧控制码 ----------
-    private static final int U_TESTFR_ACTIVATE = 0x40;
-    private static final int U_TESTFR_CONFIRM = 0x80;
+    private static final int U_TESTFR_ACTIVATE = 0x43;
+    private static final int U_TESTFR_CONFIRM = 0x83;
     private static final int U_STARTDT_ACTIVATE = 0x07;
     private static final int U_STARTDT_CONFIRM = 0x0B;
     private static final int U_STOPDT_ACTIVATE = 0x13;
@@ -138,37 +137,28 @@ public class Iec104Codec implements ProtocolCodec {
         return payload.length == len + 2;
     }
 
-    /** 控制域首字节：低 2 bit = 00=I 帧、01=S 帧、11=U 帧 */
+    /** 控制域首字节：bit0=0 → I 帧；低 2 bit = 01 → S 帧、11 → U 帧 */
     private static int frameKind(byte ctrl0) {
-        int k = ctrl0 & 0x03;
-        if (k == 0) {
+        if ((ctrl0 & 0x01) == 0) {
             return 'I';
         }
-        if (k == 1) {
+        if ((ctrl0 & 0x03) == 1) {
             return 'S';
         }
         return 'U';
     }
 
-    /**
-     * I 帧发送序号（bit3-15，控制域字节0 的 bit3-7 + 字节1-3）——
-     * IEC104 序号 15 bit 按 [bit3..bit15] 布局在 4 字节控制域中。
-     */
+    /** I 帧发送序号 N(S)：控制域字节2 高8位 + 字节1 低7位（15 bit，标准布局） */
     private static int readSendSeq(byte[] apdu) {
-        int b0 = apdu[2] & 0xFF;
-        int seq = ((b0 >> 3) & 0x1F) << 8
-                | (apdu[3] & 0xFF) << 1
-                | ((apdu[4] & 0xFF) >> 7);
-        return seq & 0x7FFF;
+        return (((apdu[3] & 0xFF) << 7) | ((apdu[2] & 0xFF) >> 1)) & 0x7FFF;
     }
 
-    /** 遥控编码写入发送序号（15 bit 同布局） */
+    /** 遥控编码写入发送序号（15 bit 同布局，控制域字节1 bit0 恒 0 保持 I 帧） */
     private static void writeSendSeq(byte[] apdu, int seq) {
         seq &= 0x7FFF;
-        apdu[2] = (byte) ((apdu[2] & 0xE0) | ((seq >> 8) & 0x1F));
-        apdu[3] = (byte) ((seq << 1) & 0xFF);
-        apdu[4] = (byte) ((apdu[4] & 0x01) | ((seq >> 7) & 0x7E));
-        // apdu[5] 是接收序号高位，遥控帧接收序号保持 0（本端不确认上行）
+        apdu[2] = (byte) ((seq & 0x7F) << 1);
+        apdu[3] = (byte) ((seq >> 7) & 0xFF);
+        // 接收序号（控制域字节3/4）下行遥控恒 0，encode 已初始化
     }
 
     @Override
@@ -302,27 +292,29 @@ public class Iec104Codec implements ProtocolCodec {
                 value = BigDecimal.valueOf((sco & 3) == 2 ? 0 : 1);
             }
             case T_M_ME_NA_1 -> {
-                // 归一化值：2B 有符号 + 1B 品质（品质位 bit4-7 有效位）
+                // 归一化值 NVA：16-bit signed / 32768，值域 [-1, 1)
                 int norm = (payload[off + 3] & 0xFF) | ((payload[off + 4] & 0xFF) << 8);
                 int signed = (norm & 0x8000) != 0 ? norm - 0x10000 : norm;
-                value = BigDecimal.valueOf(signed).movePointLeft(6);
+                value = BigDecimal.valueOf(signed)
+                        .divide(BigDecimal.valueOf(32768), 8, java.math.RoundingMode.HALF_UP)
+                        .stripTrailingZeros();
             }
             case T_M_ME_NC_1 -> {
-                // 带时标短浮点：4B float + 7B CP56
-                int bits = ((payload[off + 3] & 0xFF) << 24)
-                        | ((payload[off + 4] & 0xFF) << 16)
-                        | ((payload[off + 5] & 0xFF) << 8)
-                        | (payload[off + 6] & 0xFF);
+                // 带时标短浮点：R32.IEEE_STD 4B 小端（LSB first）+ 7B CP56
+                int bits = (payload[off + 3] & 0xFF)
+                        | ((payload[off + 4] & 0xFF) << 8)
+                        | ((payload[off + 5] & 0xFF) << 16)
+                        | ((payload[off + 6] & 0xFF) << 24);
                 value = BigDecimal.valueOf(Float.intBitsToFloat(bits));
                 LocalDateTime ts = readCp56(payload, off + 7);
                 frames.add(new TelemetryFrame(ctx.sn(), metric, value, ts));
                 return;
             }
             case T_M_ME_BC_1 -> {
-                // 带时标缩放值：2B 缩放 + 7B 时标（scale = 10^-1，常见约定）
+                // 缩放值 SVA：16-bit signed 整数（单位由系统约定，标准无内建缩放）
                 int scaled = (payload[off + 3] & 0xFF) | ((payload[off + 4] & 0xFF) << 8);
                 int signed = (scaled & 0x8000) != 0 ? scaled - 0x10000 : scaled;
-                value = BigDecimal.valueOf(signed).movePointLeft(1);
+                value = BigDecimal.valueOf(signed);
                 LocalDateTime ts = readCp56(payload, off + 5);
                 frames.add(new TelemetryFrame(ctx.sn(), metric, value, ts));
                 return;

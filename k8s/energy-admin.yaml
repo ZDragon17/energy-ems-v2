@@ -41,6 +41,11 @@ spec:
                 secretKeyRef:
                   name: energy-ems-secrets
                   key: MQTT_USERNAME
+            - name: MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: MQTT_PASSWORD
           livenessProbe:
             httpGet:
               path: /actuator/health

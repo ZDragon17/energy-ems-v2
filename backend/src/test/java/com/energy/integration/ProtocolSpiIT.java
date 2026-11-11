@@ -50,7 +50,7 @@ class ProtocolSpiIT extends AbstractIT {
     private static final String SN = "DEMO-PCS-001";
 
     /**
-     * 注册中心：mqtt/modbus 已注册，重复协议启动即失败（重复注册用直接构造验证）。
+     * 注册中心：mqtt/modbus/iec104 已注册，重复协议启动即失败（重复注册用直接构造验证）。
      */
     @Test
     void registryRoutesByProtocolCode() {
@@ -58,6 +58,8 @@ class ProtocolSpiIT extends AbstractIT {
         assertTrue(protocolRegistry.find("modbus").isPresent());
         assertEquals(mqttJsonCodec, protocolRegistry.mustGet("mqtt"));
         assertFalse(protocolRegistry.find("dl645").isPresent());
+        assertTrue(protocolRegistry.find("iec104").isPresent());
+        assertEquals("iec104", protocolRegistry.mustGet("iec104").protocolCode());
         assertThrows(BusinessException.class, () -> protocolRegistry.mustGet("dl645"));
     }
 
@@ -158,17 +160,28 @@ class ProtocolSpiIT extends AbstractIT {
      */
     @Test
     void commandEncodingPerProtocol() throws Exception {
-        Map<String, Object> params = new HashMap<>();
-        params.put("power", 2500);
-        CommandFrame cmd = new CommandFrame(SN, "setChargePower", params, "req-1", null);
+        // 下行编码：MqttJsonCodec 出 JSON；ModbusRtuCodec 需有效寄存器映射才编码
+        // （安全基线：无映射显式拒绝，见 ModbusRtuCodec.encode）
+        long productId = 990169L;
+        jdbcTemplate.update("DELETE FROM thing_register_map WHERE product_id = ?", productId);
+        jdbcTemplate.update(
+                "INSERT INTO thing_register_map (tenant_id, product_id, metric, register_addr, register_type, scale, create_time) "
+                        + "VALUES (1, ?, 'setChargePower', 40001, 'holding', 0, now())", productId);
+        try {
+            Map<String, Object> params = new HashMap<>();
+            params.put("power", 2500);
+            CommandFrame cmd = new CommandFrame(SN, "setChargePower", params, "req-1", productId);
 
-        byte[] mqttBytes = mqttJsonCodec.encode(cmd);
-        assertTrue(new String(mqttBytes, java.nio.charset.StandardCharsets.UTF_8).contains("setChargePower"));
+            byte[] mqttBytes = mqttJsonCodec.encode(cmd);
+            assertTrue(new String(mqttBytes, java.nio.charset.StandardCharsets.UTF_8).contains("setChargePower"));
 
-        byte[] modbusBytes = modbusRtuCodec.encode(cmd);
-        assertEquals(8, modbusBytes.length, "Modbus 写单寄存器帧 8 字节");
-        assertTrue(modbusRtuCodec.validate(modbusBytes) || modbusBytes[1] == 0x06,
-                "写命令帧结构合法");
+            byte[] modbusBytes = modbusRtuCodec.encode(cmd);
+            assertEquals(8, modbusBytes.length, "Modbus 写单寄存器帧 8 字节");
+            assertTrue(modbusRtuCodec.validate(modbusBytes) || modbusBytes[1] == 0x06,
+                    "写命令帧结构合法");
+        } finally {
+            jdbcTemplate.update("DELETE FROM thing_register_map WHERE product_id = ?", productId);
+        }
     }
 
     /** 给 body 追加 Modbus CRC（低字节在前） */

@@ -32,11 +32,10 @@ class Iec104CodecTest {
         byte[] apdu = new byte[6 + asdu.length];
         apdu[0] = 0x68;
         apdu[1] = (byte) (4 + asdu.length);
-        apdu[2] = 0x04; apdu[3] = 0x00; apdu[4] = 0x00; apdu[5] = 0x00;
-        // 发送序号布局：((b0>>3)&0x1F)<<8 | b1<<1 | (b2>>7)
-        apdu[2] = (byte) ((seq >> 8) & 0x1F);
-        apdu[3] = (byte) ((seq << 1) & 0xFF);
-        apdu[4] = (byte) ((seq >> 7) & 0x7E);
+        // 标准 I 帧控制域：N(S) = 字节2<<7 | 字节1>>1，字节1 bit0=0
+        apdu[2] = (byte) ((seq & 0x7F) << 1);
+        apdu[3] = (byte) ((seq >> 7) & 0xFF);
+        apdu[4] = 0x00; apdu[5] = 0x00;
         System.arraycopy(asdu, 0, apdu, 6, asdu.length);
         return apdu;
     }
@@ -107,13 +106,13 @@ class Iec104CodecTest {
 
     @Test
     void decodeType11Normalized() {
-        // 类型 11 归一化值：IOA=5 (voltage) + 2B + 1B 品质，0x0400 → 1.0
+        // 类型 11 归一化值 NVA：IOA=5 (voltage)，0x0400=1024 → 1024/32768 = 0.03125
         byte[] data = new byte[]{0x00, 0x04, 0x00};
         byte[] asdu = asdu(11, (byte) 0x01, new byte[]{0x01, 0x00}, obj(5, data));
         List<TelemetryFrame> frames = codec.decode(iFrame(3, asdu), ctx("sn3"));
         assertEquals(1, frames.size());
         assertEquals("voltage", frames.get(0).metric());
-        assertEquals(new BigDecimal("1"), frames.get(0).value());
+        assertEquals(new BigDecimal("0.03125"), frames.get(0).value());
     }
 
     @Test
@@ -178,27 +177,29 @@ class Iec104CodecTest {
         // 15bit 序号回绕：0x7FFF 后回到 0 应被接受（REPLAY 分支不触发）
         Iec104Session session = new Iec104Session("snWrap");
         session.nextSendSeq(); // 0
-        for (int i = 1; i < 32767; i++) {
+        for (int i = 1; i <= 32767; i++) {
             session.nextSendSeq();
         }
         // 已走到 32766；再取一次回到 0
         assertEquals(0, session.nextSendSeq() & 0x7FFF);
         // 接收侧同样回绕：0x7FFF 之后 0 是合法的 NEW
-        Iec104Session.RecvResult r = session.checkRecv(0);
-        assertEquals(Iec104Session.RecvResult.OK, r);
+        // 接收侧序号回绕：32767 之后 0 仍是合法 NEW（模 32768 前进 1）
+        assertEquals(Iec104Session.RecvResult.OK, session.checkRecv(32766));
+        assertEquals(Iec104Session.RecvResult.OK, session.checkRecv(32767));
+        assertEquals(Iec104Session.RecvResult.OK, session.checkRecv(0));
     }
 
     @Test
     void uFrameHandling() {
         // TESTFR 激活 U 帧（控制域 0x40 + 3B 填充）
-        byte[] u = new byte[]{0x68, 0x06, 0x40, 0x00, 0x00, 0x00};
+        byte[] u = new byte[]{0x68, 0x04, 0x43, 0x00, 0x00, 0x00};
         List<TelemetryFrame> frames = codec.decode(u, ctx("snU"));
         assertEquals(0, frames.size());
         // STARTDT 激活后 session 置 active
-        byte[] startdt = new byte[]{0x68, 0x06, 0x07, 0x00, 0x00, 0x00};
+        byte[] startdt = new byte[]{0x68, 0x04, 0x07, 0x00, 0x00, 0x00};
         codec.decode(startdt, ctx("snU2"));
         // STOPDT 确认
-        byte[] stopdt = new byte[]{0x68, 0x06, 0x23, 0x00, 0x00, 0x00};
+        byte[] stopdt = new byte[]{0x68, 0x04, 0x23, 0x00, 0x00, 0x00};
         codec.decode(stopdt, ctx("snU3"));
     }
 
@@ -237,4 +238,17 @@ class Iec104CodecTest {
         assertEquals("1.1", codec.version());
         assertEquals("iec104", codec.protocolCode());
     }
+
+    @Test
+    void decodeType20ScaledValue() {
+        // 类型 20 缩放值 SVA：16bit signed 整数（0x2710=10000）+ CP56 全零
+        byte[] data = new byte[9];
+        data[0] = 0x10; data[1] = 0x27;
+        byte[] asdu = asdu(20, (byte) 0x01, new byte[]{0x01, 0x00}, obj(5, data));
+        List<TelemetryFrame> frames = codec.decode(iFrame(10, asdu), ctx("sn20"));
+        assertEquals(1, frames.size());
+        assertEquals("voltage", frames.get(0).metric());
+        assertEquals(new BigDecimal("10000"), frames.get(0).value());
+    }
+
 }
