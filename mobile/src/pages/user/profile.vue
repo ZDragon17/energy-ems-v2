@@ -6,7 +6,7 @@
         <image class="avatar" src="/static/logo.png" mode="aspectFill" />
       </view>
       <view class="user-meta">
-        <text class="nickname">{{ userInfo.nickname || '未设置' }}</text>
+        <text class="nickname">{{ userInfo.nickname || userInfo.username || '未设置' }}</text>
         <text class="phone text-muted">{{ maskPhone(userInfo.phone) }}</text>
       </view>
     </view>
@@ -30,13 +30,15 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useUserStore } from '@/stores/user'
 import AppSwitch from '@/components/AppSwitch.vue'
 import { BRAND } from '@/utils/theme'
 
 const userStore = useUserStore()
-const userInfo = userStore.userInfo
-const maskPhone = userStore.maskPhone
+// storeToRefs 保响应性：直接解构 ref 会丢失响应性，fetchProfile() 更新后页面不重渲染
+// （实测「我的」页 nickname 恒为「未设置」）
+const { userInfo, maskPhone } = storeToRefs(userStore)
 
 /** 开关选中色跟随品牌（theme.ts 单一定义点） */
 const switchColor = BRAND
