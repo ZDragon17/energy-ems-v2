@@ -226,7 +226,7 @@ public class TelemetrySimulator {
      * 0x68 + len + 控制域 4B（含 15bit 发送序号）+ ASDU
      * [类型13][VSQ=2][COT 周期][公共地址] + 2×[IOA 3B LSB][R32.IEEE_STD 4B 小端][CP56 7B 全零]。</p>
      */
-    static byte[] buildIec104Frame(int seq, float pvPower, float temperature) {
+    public static byte[] buildIec104Frame(int seq, float pvPower, float temperature) {
         byte[] asdu = new byte[ASDU_HEAD_104 + 2 * OBJECT_LEN_104];
         asdu[0] = 13;          // M_ME_NC 带时标短浮点遥测
         asdu[1] = 0x02;        // VSQ: 2 个信息对象（SQ=0）
