@@ -168,3 +168,11 @@
 - 回归：全量单测 ✅、perf_baseline 复测其余端点无退化 ✅
 - 遗留同类点：latestRevenueSum/latestDayChargeKwh（revenue_daily/bill_daily 小表聚合，
   实测 <30ms 不构成热点，无需处理）
+
+## 战役 III R23：SSE 断线重连实测（已收口）
+
+- SSE 端点健康：curl 直连/经 vite 代理均 `event:connected` + `:ping` 心跳正常
+- 后端订阅日志实证：RealtimePushService 按租户会话正常订阅（tenantId=3, clients 计数递增）
+- 测试脚本无凭证 fetch 得 500 属方法问题（SSE 需 Authorization 头，realtime.ts 用独立实现自动附头），非缺陷
+- R185（并行会话）已做过断线重连 E2E 验证「均无缺陷」，本轮三通道复核一致
+- 结论：SSE 链路健康，无需修复
