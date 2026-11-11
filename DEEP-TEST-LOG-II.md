@@ -78,3 +78,11 @@
 - **[P2→已修复] 「我的」页 nickname 恒「未设置」**：`const userInfo = userStore.userInfo` 解构丢失 ref 响应性 → storeToRefs 保响应 + fallback username；复验显示 test_a_admin ✅
 - [P3] favicon.ico 404（console 噪音，登记不改）；密码框不在 form 内（浏览器提示，登记）
 - HMR/页面级缓存：keep-alive 页面 deactivated 后 SSE 轮询暂停正确（R8 修复持续生效）
+
+## 战役 III R12：API fuzzing（已收口）
+
+24 项自动化探测（分页边界×7 / SQL 注入×5 / 路径类型混淆×4 / 遥测毒帧×8）**全部通过**，0 个 500：
+- 分页：pageNum=0/-1/abc/超长、pageSize=0/99999/-5 全部参数化安全处理
+- 注入：`' OR '1'='1`、UNION、注释截断、DROP TABLE、1KB 超长全部按字面量处理
+- 遥测毒帧：SQL 串 metric、200 字符 metric、10^30 value、负值、字符串值、'NaN'、空 sn、注入 sn → 400/404 拒绝（validateFrame 闸门生效，无一批回灌）
+- 资产：.local-pg/fuzz_r12.py（可重复执行的回归扫描）
