@@ -139,3 +139,4 @@
 - 探针 actuator/health（prod profile 已 expose health 端点）
 - js-yaml 校验 12/12 通过
 - 凭据从 .env 注入（kubectl create secret --from-env-file）
+- R167 操作日志页走查：API 探针全绿（分页 10/2485、用户名筛选命中、密码脱敏 31/31 全脱敏、租户分布合理）；UI E2E 通过（T2 搜索后 10 行、模块下拉 5 选项、无 console 错误）；admin 模块名不匹配属数据特征非缺陷；**附带发现 IEC104 测试编译错误已修复**（DeviceContext.of、.ts()、byte 转换、CommandFrame 5 参、RecvResult.OK）
