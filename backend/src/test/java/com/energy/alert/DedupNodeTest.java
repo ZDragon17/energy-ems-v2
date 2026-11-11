@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.alert.entity.AlertRecord;
 import com.energy.alert.lf.AlertContext;
 import com.energy.alert.lf.DedupNode;
+import com.energy.alert.lf.ThresholdNode;
 import com.energy.alert.mapper.AlertRecordMapper;
 import com.energy.alert.service.AlertSilenceService;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
+import org.mockito.Spy;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -51,6 +53,13 @@ class DedupNodeTest {
 
     @Mock
     private AlertSilenceService alertSilenceService;
+
+    /**
+     * R154 起 DedupNode 依赖 ThresholdNode 清负缓存（读写 noActiveHint 这个 final map）。
+     * 必须是真实实例：Mockito mock 走 Objenesis 跳过构造器，final 字段初始化器不执行 → map 为 null。
+     */
+    @Spy
+    private ThresholdNode thresholdNode = new ThresholdNode(null, null);
 
     @InjectMocks
     private DedupNode dedupNode;

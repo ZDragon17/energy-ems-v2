@@ -5,10 +5,9 @@ import java.time.LocalDate;
 /**
  * 分时电费计算服务端口。
  *
- * <p>由 device 模块提供真实实现（基于 device_telemetry 时序数据聚合）；
- * billing 模块只依赖本接口，不 import device 实现类。</p>
- *
- * <p>当前 device 模块未就绪时，使用 billing 包内的默认 mock 实现。</p>
+ * <p>实现同包内提供：{@code TelemetryTariffComputeServiceImpl}（@Primary，基于 device_telemetry
+ * 时序数据聚合）与 {@code MockTariffComputeServiceImpl}（无数据环境兜底）。实现类放在 billing 包，
+ * 避免 device 模块反向依赖 billing 形成包级循环（R178）。</p>
  */
 public interface ITariffComputeService {
 

@@ -21,7 +21,7 @@ import java.util.List;
 /**
  * mock 计费实现（对账参照物）：硬编码分时方案 + 假设负荷曲线。
  *
- * <p>真实实现为 device 模块 {@code TelemetryTariffComputeServiceImpl}（@Primary）。
+ * <p>真实实现为同包 {@code TelemetryTariffComputeServiceImpl}（@Primary）。
  * 本类保留用于对账差异比对，不再注册为 Spring Bean。</p>
  */
 public class MockTariffComputeServiceImpl implements ITariffComputeService {

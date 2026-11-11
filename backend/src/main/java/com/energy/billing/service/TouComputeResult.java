@@ -3,7 +3,7 @@ package com.energy.billing.service;
 import java.math.BigDecimal;
 
 /**
- * 日粒度分时电费计算结果（由 device 模块实现 ITariffComputeService 时返回）。
+ * 日粒度分时电费计算结果（{@link ITariffComputeService#compute} 的返回值）。
  *
  * @param peakKwh     峰段电量 kWh
  * @param flatKwh      平段电量 kWh
