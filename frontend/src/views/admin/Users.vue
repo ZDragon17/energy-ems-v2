@@ -108,6 +108,10 @@
             <el-option v-for="r in roles" :key="r.id" :label="r.name" :value="r.id" />
           </el-select>
         </el-form-item>
+        <el-form-item label="状态" v-if="form.id">
+          <el-switch v-model="form.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="停用" />
+          <div class="status-hint">停用后该账号无法登录（后端 AuthServiceImpl 闸门）。</div>
+        </el-form-item>
       </el-form>
     </FormDrawer>
   </PageContainer>
@@ -368,5 +372,10 @@ async function onResetMenus() {
   padding: 8px;
   max-height: 420px;
   overflow: auto;
+}
+.status-hint {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  margin-top: 4px;
 }
 </style>
