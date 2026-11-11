@@ -1,0 +1,80 @@
+# K8s 部署（energy-ems）
+
+与 `docker-compose.yml` 等价的 Kubernetes 部署清单。
+
+## 文件结构
+
+| 文件 | 内容 |
+|---|---|
+| `namespace.yaml` | 命名空间 `energy-ems` |
+| `secret.yaml` | 凭据模板（DB/Redis/EMQX/MQTT 密码，真实值从 .env 注入） |
+| `configmap-admin-env.yaml` | energy-admin 非敏感环境变量 |
+| `configmap-emqx.yaml` | EMQX 配置（emqx.conf + emqx-auth.hocon，与 deploy/emqx/* 同源） |
+| `configmap-web-nginx.yaml` | nginx 配置（与 deploy/nginx.conf 同源） |
+| `postgres.yaml` | TimescaleDB StatefulSet + PVC 20Gi |
+| `redis.yaml` | Redis 7 StatefulSet + PVC 5Gi |
+| `kafka.yaml` | Kafka KRaft 单节点 StatefulSet + PVC 20Gi |
+| `emqx.yaml` | EMQX 5 StatefulSet + PVC 5Gi + ConfigMap 挂载 |
+| `energy-admin.yaml` | 后端 Deployment + Service（port 8080 → targetPort 8082） |
+| `energy-web.yaml` | 前端 nginx Deployment + NodePort Service |
+| `services.yaml` | 中间件 Services + Ingress |
+
+## 前置条件
+
+- Kubernetes 集群（Kind/Minikube/真机均可），默认 StorageClass 可用
+- 镜像：
+  - `energy-admin:latest` —— `cd backend && mvn verify && docker build -t energy-admin:latest .`
+  - 其余镜像均为公共镜像（timescaledb/redis/kafka/emqx/nginx）
+- 前端产物：`cd frontend && npm ci && npm run build`（dist 挂载见 energy-web.yaml hostPath）
+
+## 部署步骤
+
+```bash
+# 1. 注入凭据（二选一）
+# 从 .env 直接生成：
+kubectl create secret generic energy-ems-secrets -n energy-ems \
+  --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -
+# 或手工：
+kubectl create secret generic energy-ems-secrets -n energy-ems \
+  --from-literal=DB_PASSWORD=... \
+  --from-literal=REDIS_PASSWORD=... \
+  --from-literal=EMQX_DASHBOARD_PASSWORD=... \
+  --from-literal=MQTT_USERNAME=energy-admin \
+  --from-literal=MQTT_PASSWORD=...
+
+# 2. 应用全部清单
+kubectl apply -f k8s/
+
+# 3. 等待就绪
+kubectl wait --for=condition=ready pod -l app=energy-admin -n energy-ems --timeout=120s
+kubectl wait --for=condition=ready pod -l app=energy-web -n energy-ems --timeout=120s
+
+# 4. 访问
+# 前端：http://<node-ip>:<nodePort>/ （kubectl get svc energy-web -n energy-ems 查端口）
+# 后端直连：http://<node-ip>:30082/ （NodePort 由 K8s 分配，或经 Ingress）
+# EMQX Dashboard：http://<node-ip>:<dashboard-nodeport>/ （18083 的 NodePort）
+```
+
+## 与 compose 的差异
+
+| 项 | compose | K8s |
+|---|---|---|
+| 网络 | docker 内嵌 DNS | Service DNS（`postgres:5432` 等同名） |
+| 端口映射 | 宿主端口直连（5432/6379/9092/1883/8082/80） | NodePort（energy-web/energy-admin）；中间件仅集群内 |
+| 凭据 | .env 插值 | Secret + ConfigMap |
+| 配置挂载 | bind mount 文件 | ConfigMap |
+| 健康检查 | healthcheck | liveness/readinessProbe |
+| 前端产物 | bind mount ./frontend/dist | hostPath（本地调试）或镜像内嵌 |
+
+## 回滚
+
+```bash
+kubectl delete -f k8s/ -n energy-ems
+# PVC 数据保留：StatefulSet 删除不自动删 PVC，需要时手动 kubectl delete pvc -n energy-ems
+```
+
+## 说明
+
+- Service `energy-admin` port 8080 → targetPort 8082：容器内应用监听 8082（SERVER_PORT env），
+  emqx-auth.hocon 回调与 nginx 代理约定均指向 `energy-admin:8080`，经 Service 统一。
+- Ingress 需要集群有 Ingress Controller（如 ingress-nginx），host 按实际域名修改。

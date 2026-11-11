@@ -1,0 +1,67 @@
+# 前端 Nginx 配置（与 deploy/nginx.conf 同源）。
+# K8s 差异：proxy_pass 指向 energy-admin Service 的 8080 端口（Service port 8080 → targetPort 8082，
+# 容器内应用实际监听 8082）。compose 版直连容器 8082；K8s 统一走 Service 端口。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: energy-web-config
+  namespace: energy-ems
+data:
+  default.conf: |
+    server {
+        listen 80;
+        server_name _;
+        server_tokens off;
+
+        root /usr/share/nginx/html;
+        index index.html;
+
+        # 安全响应头：X-Frame-Options 防点击劫持；nosniff 防 MIME 嗅探；
+        # Referrer-Policy 限制外泄 URL 参数；HSTS 仅 HTTPS 部署时需手动打开
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        # CSP：token 存 localStorage，CSP 是 XSS→凭据外泄的主要纵深（script 限同源，
+        # 不允许 inline <script> 执行——Vite 产物全为外部 js + 模块脚本，需加 'unsafe-inline'
+        # 仅供 index.html 内联的极小启动脚本，若未来可移除则一并收紧）
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'SAMEORIGIN'" always;
+        # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+        # 前端路由 history 模式
+        location / {
+            try_files $uri $uri/ /index.html;
+        }
+
+        # 后端接口反向代理
+        # SSE 实时事件流（精确路径）：通用 /api/ 的默认 proxy_buffering 会攒 SSE 小帧，
+        # connected/告警事件要等缓冲满才到前端。此路径关缓冲 + 显式关 gzip；
+        # 后端 30s 心跳（:ping），75s 读超时留 2 个心跳余量。
+        location = /api/realtime/stream {
+            proxy_pass http://energy-admin:8080;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_buffering off;
+            proxy_cache off;
+            proxy_read_timeout 75s;
+            gzip off;
+        }
+
+        location /api/ {
+            proxy_pass http://energy-admin:8080;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            # 请求体上限：账单导出无上传场景，2MB 覆盖全部 JSON 接口
+            client_max_body_size 2m;
+        }
+
+        # Swagger/OpenAPI 文档默认不对外（生产需查文档时进入容器网络访问后端）
+        location ~ ^/(doc\.html|webjars/|v3/api-docs.*|swagger-resources.*)$ {
+            return 404;
+        }
+    }

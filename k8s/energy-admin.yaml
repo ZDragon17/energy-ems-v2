@@ -1,0 +1,78 @@
+# 后端主程序：Deployment + Service
+# Service port 8080 → targetPort 8082：容器内应用监听 8082（SERVER_PORT env），
+# 但 emqx-auth.hocon 回调与 nginx 代理约定指向 energy-admin:8080，经 Service 端口统一。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: energy-admin
+  namespace: energy-ems
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: energy-admin
+  template:
+    metadata:
+      labels:
+        app: energy-admin
+    spec:
+      containers:
+        - name: energy-admin
+          # 镜像由 CI 构建推送（docker build -t energy-admin:latest ./backend），
+          # 或本地：cd backend && mvn verify && docker build -t energy-admin:latest .
+          image: energy-admin:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: energy-admin-env
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: DB_PASSWORD
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: REDIS_PASSWORD
+            - name: MQTT_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: MQTT_USERNAME
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 500m
+              memory: 768Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: energy-admin
+  namespace: energy-ems
+spec:
+  selector:
+    app: energy-admin
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8082
+      protocol: TCP

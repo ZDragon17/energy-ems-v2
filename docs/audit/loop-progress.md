@@ -120,3 +120,22 @@
 - R164 用户管理页启停开关：**缺陷确认并修复（P3，UI 缺口）**。用户编辑抽屉原仅 账号/昵称/初始密码/角色 四项，无启停控件——管理员无法在 UI 上停用账号（后端 AuthServiceImpl:88-89 有停用登录闸门「账号已停用，请联系管理员」，但无 UI 入口；停用语义本身完好）。修复 `frontend/src/views/admin/Users.vue:111-114`：编辑态加 `<el-form-item label="状态" v-if="form.id">` + el-switch（active=1 启用/inactive=0 停用）+ .status-hint 说明文案。API 层探针（r164-probe.cjs，建临时用户 #254 全流程）：建 → 登录 ✓ → PUT status=0 → 登录被拒「账号已停用，请联系管理员」✓ → 启用+admin 角色 → 登录 ✓、/me/menus 28 项 ✓ → 删除 → 登录被拒 ✓（用户已删净）。UI E2E（r164-ui.cjs）：API 建用户 r164u → 列表行内「编辑」→ 抽屉状态开关出现 ✓（截图 logs/r164-status-switch.png）→ 切停用 → 保存 → 列表状态列「停用」✓（截图 logs/r164-disabled.png）→ API 删除清理。vue-tsc ✓、npm test 54/54 ✓、mvn compile ✓。注意点：list 响应 `{code,data:{records:[]}}` 结构；列表列序 0 ID 1 租户 2 账号 3 昵称 4 手机号 5 邮箱 6 角色 7 状态 8 创建时间 9 操作；openDialog 新建分支已显式重置 status（Object.assign 合并不会把停用态带进新用户）。
 - R165 租户管理页（/platform/tenants）开通/停用/白标全流程：**无缺陷**。API 探针（r165-api.cjs）：POST /api/tenants 建租户（含 evcs 付费模块+白标）→ 列表含 6 模块 → 新租户 admin 登录 ✓ → PUT status=0 → 登录被拒「租户不存在或已停用」✓ → 启用恢复 ✓ → 白标 PUT/GET 回显 ✓。UI E2E（r165-ui.cjs）：开通向导填表（客户/管理员/密码）+ 勾选付费模块 → 提交成功 toast「客户已开通（ID 15）」→ 列表含新租户 ✓ → 停用（confirm 确认）→ 行内按钮变「启用」✓ → 白标配置改系统名 → 列表白标列更新 ✓。UI 启用复验（r165-reenable.cjs，消除 toast 时序歧义）：清残留 toast → 点启用 → 按钮变「停用」✓ → API status=1 ✓。**设计事实**：TenantController 无 DELETE 端点（列表无删除按钮，停用为唯一退役手段；测试租户 id=14/15 已停用残留）。**注意**：租户列表 list 响应是裸数组（`getTenants` 返回 `TenantVO[]`，非 `{data:{records}}`），与用户列表结构不同；开通向导付费模块勾选区用 el-checkbox model-value + @change 手动管理 form.modules（非 v-model）。无产品改动。
 - R166 角色权限树菜单联动：**无缺陷**。API 探针（r166-api.cjs）：GET /api/system/menus 菜单树 6 顶层节点（首页 type=M 含 2 子节点）；POST /api/system/roles 建角色（**Result<Void> 无 id，列表反查 id=9719**）→ 初始菜单 0 → POST /api/system/roles/{id}/menus 分配 2 叶子（78,11）→ GET 回显一致 ✓ → DELETE 清理 ✓。UI E2E（r166-ui.cjs，全绿 15s）：/admin/roles 新建角色（code=r166ui+ts）→ 列表出现 → 「菜单」打开权限树抽屉（62 节点，el-tree show-checkbox default-expand-all）→ 勾首页下第一个子叶的 el-checkbox → 保存 → toast「菜单已更新；对已登录用户需重新登录后生效」✓ → 重开抽屉回显勾选数=1 ✓（截图 logs/r166-3-reopen.png）→ 删除角色行消失 ✓。注意点：用户/角色 create 端点均 Result<Void> 无 id（列表反查惯例，非缺陷）；菜单抽屉提交 checked+halfChecked 全量覆盖、回显只勾叶子防脏数据（collectLeafIds 递归）；el-drawer 多实例并存 DOM，按钮选择器须按抽屉标题限定（.el-drawer:has-text("新建角色")）。无产品改动。
+
+## IEC104 完整化（m06578 用户指令，2026-11-11）
+
+- APCI 层：U/S/I 帧识别（ctrl0 低2bit）、收发序号 15bit 校验（重放拒绝/乱序告警）、TESTFR/STARTDT/STOPDT 六控制码
+- ASDU 全集：类型 1/3/5 遥信、11 归一化、13 带时标浮点、20 缩放值、31/33 累计值、37 短状态；SQ=1 连续寻址；遥控 45/49
+- CP56Time2a 7B 时标解析（全零回落 now()）
+- IOA→指标映射：1=pvPower/2=temperature/3=activePower/4=soc/5=voltage/6=current/7=importKwh/8=exportKwh/9=chargeKwh
+- Iec104Session 会话状态（SN→序号/激活标志）；未知 IOA 跳过不产脏帧
+- 13 单元测试全绿（float 25.5 精确断言、CP56 2026-11-11 08:00:00.500、序号回绕、重放拒绝、U 帧、遥控编码）
+- 提交 ed60eee
+
+## K8s 化（m06578 用户指令，2026-11-11）
+
+- k8s/ 12 文件：namespace/secret/3×configmap/4×statefulset(postgres,redis,kafka,emqx)/2×deployment(energy-admin,energy-web)/services+ingress/README
+- Service port 8080→targetPort 8082 统一 emqx 回调与 nginx 代理约定
+- Redis command 用 sh -c 包裹（K8s command 不经 shell，$(VAR) 不展开）
+- 探针 actuator/health（prod profile 已 expose health 端点）
+- js-yaml 校验 12/12 通过
+- 凭据从 .env 注入（kubectl create secret --from-env-file）

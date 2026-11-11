@@ -1,0 +1,20 @@
+# energy-admin 非敏感环境变量（敏感值在 Secret energy-ems-secrets 中，引用见 Deployment）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: energy-admin-env
+  namespace: energy-ems
+data:
+  DB_URL: "jdbc:postgresql://postgres:5432/energy_ems"
+  DB_USER: "energy"
+  REDIS_HOST: "redis"
+  REDIS_PORT: "6379"
+  SPRING_PROFILES_ACTIVE: "prod"
+  MQTT_ENABLED: "true"
+  MQTT_BROKER: "tcp://emqx:1883"
+  ENERGY_BUS_ENABLED: "true"
+  ENERGY_BUS_BOOTSTRAP_SERVERS: "kafka:9092"
+  KAFKA_BOOTSTRAP: "kafka:9092"
+  ENERGY_BUS_TOPIC_TELEMETRY: "energy.telemetry.raw"
+  ENERGY_SIMULATOR_ENABLED: "false"
+  SERVER_PORT: "8082"
