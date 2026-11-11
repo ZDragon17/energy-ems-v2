@@ -15,7 +15,7 @@ import java.util.UUID;
  * VPP 结算实体（vpp_settlement）。
  */
 @Data
-@TableName("vpp_settlement")
+@TableName(value = "vpp_settlement", autoResultMap = true)
 public class VppSettlement {
 
     /** 主键 */
@@ -55,7 +55,8 @@ public class VppSettlement {
     /** 本版本修订/替代的原结算ID（V62） */
     private Long reversedOf;
 
-    /** 修订请求幂等键（客户端 UUID，非 NULL 唯一；V62） */
+    /** 修订请求幂等键（客户端 UUID，非 NULL 唯一；V62；uuid 列需显式类型处理器） */
+    @TableField(typeHandler = com.energy.common.mybatis.UuidTypeHandler.class)
     private UUID requestId;
 
     /** 输入快照：签约容量/有效区间/单价来源/参与调度ID与值/算法标识（jsonb；V62；NULL=迁移前历史单） */

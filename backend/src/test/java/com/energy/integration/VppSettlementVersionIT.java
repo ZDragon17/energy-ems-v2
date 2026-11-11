@@ -213,7 +213,7 @@ class VppSettlementVersionIT extends AbstractIT {
 
         VppSettlement v2 = settlementService.correct(v1.getId(),
                 submitReq(UUID.randomUUID().toString(), 1, preview.getInputFingerprint(), voidReq));
-        assertEquals(0, new BigDecimal("50.00").compareTo(v2.getEnergyCompensation()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(v2.getEnergyCompensation()), "冲销后新能源补偿应为 0（50 − 50）");
 
         // 原调度行保留，仅置 voided=true
         assertEquals(Boolean.TRUE, jdbcTemplate.queryForObject(

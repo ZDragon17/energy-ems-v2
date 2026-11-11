@@ -75,8 +75,9 @@ public class VppSigningService {
         if (req.getSiteId() != null) {
             TenantContext.assertSiteVisible(req.getSiteId());
         }
-        // 旧客户端 PUT status=terminated 没有生效日期：409 引导到专用解约入口，不猜今天/endDate
-        if ("terminated".equals(req.getStatus()) && !"terminated".equals(s.getStatus())) {
+        // 旧客户端 PUT status=terminated：409 引导到专用解约入口（无生效日期，不猜今天/endDate；
+        // 已解约签约同样拒绝——重复解约语义由 POST /terminate 的生效日幂等承接）
+        if ("terminated".equals(req.getStatus())) {
             throw new BusinessException(409,
                     "解约需通过 POST /api/vpp/signings/" + id + "/terminate 提供生效日期与原因");
         }

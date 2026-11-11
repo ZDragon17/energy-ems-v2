@@ -185,12 +185,12 @@ class BillingEngineIT extends AbstractIT {
     @Test
     void monthlyBillIsNotSilentlyReplaced() {
         Long site = 200L;
-        String month = "2077-03"; // 固定过去月：满足“整月已过”，且无其他用例写此窗口
+        String month = "2025-03"; // 固定已整月结束的过去月（31 天）：满足 F1「只出已结束月」，且无其他用例写此窗口
         cleanupMonthlyFixture(site, month);
         try {
             // 整月日账单（满足完整性检查），首轮生成 v1
             for (int day = 1; day <= 31; day++) {
-                seedDaily(site, String.format("2077-03-%02d", day), "10.00", 1);
+                seedDaily(site, String.format("2025-03-%02d", day), "10.00", 1);
             }
             BillingJobRecord first = jobService.runMonthlyBill(site, month, 1);
             assertEquals("success", first.getStatus());
@@ -207,7 +207,7 @@ class BillingEngineIT extends AbstractIT {
 
             // 日账单变化：禁止静默替换 → 409 失败，原单保留
             jdbcTemplate.update("UPDATE bill_daily SET total_fee = 99.00, energy_fee = 99.00 "
-                    + "WHERE site_id = ? AND bill_date = ?", site, java.sql.Date.valueOf("2077-03-15"));
+                    + "WHERE site_id = ? AND bill_date = ?", site, java.sql.Date.valueOf("2025-03-15"));
             BusinessException ex = assertThrows(BusinessException.class,
                     () -> jobService.runMonthlyBill(site, month, 1));
             assertTrue(ex.getMessage().contains("已有正式月账单"), "应提示已有月单需走更正流程: " + ex.getMessage());
@@ -253,6 +253,6 @@ class BillingEngineIT extends AbstractIT {
         jdbcTemplate.update("DELETE FROM billing_job WHERE job_type = 'monthly_bill' AND site_id = ? AND period = ?",
                 siteId, month);
         jdbcTemplate.update("DELETE FROM bill_daily WHERE site_id = ? AND bill_date >= ? AND bill_date <= ?",
-                siteId, java.sql.Date.valueOf("2077-03-01"), java.sql.Date.valueOf("2077-03-31"));
+                siteId, java.sql.Date.valueOf("2025-03-01"), java.sql.Date.valueOf("2025-03-31"));
     }
 }

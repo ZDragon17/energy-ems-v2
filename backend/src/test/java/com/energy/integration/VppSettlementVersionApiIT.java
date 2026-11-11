@@ -113,7 +113,8 @@ class VppSettlementVersionApiIT extends AbstractIT {
         HttpHeaders headers = jsonHeaders(token);
         ResponseEntity<Map> putResp = restTemplate.exchange("/api/vpp/signings/" + SIGNING_ID,
                 HttpMethod.PUT,
-                new HttpEntity<>(Map.of("siteId", SITE_A, "adjustableKw", 500, "status", "terminated"),
+                new HttpEntity<>(Map.of("siteId", SITE_A, "adjustableKw", 500, "startDate", "2026-01-01",
+                        "endDate", "2026-12-31", "status", "terminated"),
                         headers),
                 Map.class);
         assertEquals(409, code(putResp.getBody()));

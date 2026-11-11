@@ -44,8 +44,26 @@ class TariffSnapshotResolutionIT extends AbstractIT {
     private long schemeA;
     private long schemeB;
 
+    /** F4 计量契约：正式日账单要求站点有可用电表——固定电表夹具（设备+遥测随用例清理） */
+    private static final long METER_DEVICE_ID = 9302L;
+    private static final long METER_PRODUCT_ID = 3L; // V2 种子：智能电表
+    private static final String METER_SN = "TAR-IT-METER-001";
+
     @BeforeEach
     void setUp() {
+        // F4 计量契约：compute 要求站点有可用电表，先铺电表夹具（含全天 60min 内整点遥测）
+        jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", METER_SN);
+        jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", METER_DEVICE_ID);
+        jdbcTemplate.update(
+                "INSERT INTO device_instance (id, tenant_id, site_id, product_id, sn, name, protocol, status, deleted) "
+                        + "VALUES (?, 1, ?, ?, ?, '快照对账电表', 'mqtt', 'online', 0)",
+                METER_DEVICE_ID, SITE, METER_PRODUCT_ID, METER_SN);
+        for (int h = 0; h <= 24; h++) {
+            jdbcTemplate.update(
+                    "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'importKwh', ?)",
+                    java.sql.Timestamp.valueOf(java.time.LocalDate.of(2026, 6, 10).atStartOfDay().plusHours(h)),
+                    METER_SN, new BigDecimal(100L + 10L * h));
+        }
         schemeA = insertScheme("A", LocalDate.of(2026, 2, 1), "0.5000", "30.0000");
         schemeB = insertScheme("B", LocalDate.of(2026, 6, 1), "0.9000", "40.0000");
     }
@@ -58,6 +76,8 @@ class TariffSnapshotResolutionIT extends AbstractIT {
         jdbcTemplate.update("DELETE FROM tariff_version_snapshot WHERE site_id = ?", SITE);
         jdbcTemplate.update("DELETE FROM tariff_tou_period WHERE scheme_id IN (?, ?)", schemeA, schemeB);
         jdbcTemplate.update("DELETE FROM tariff_demand WHERE scheme_id IN (?, ?)", schemeA, schemeB);
+        jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", METER_SN);
+        jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", METER_DEVICE_ID);
         jdbcTemplate.update("DELETE FROM tariff_scheme WHERE id IN (?, ?)", schemeA, schemeB);
     }
 

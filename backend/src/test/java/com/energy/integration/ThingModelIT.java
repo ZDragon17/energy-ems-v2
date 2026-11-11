@@ -97,12 +97,12 @@ class ThingModelIT extends AbstractIT {
     void registerMapDrivesCodec() {
         Long productId = anyProductId();
         List<ThingRegisterMap> maps = new ArrayList<>();
-        maps.add(mapOf(productId, "activePower", 40101, 1));
+        maps.add(mapOf(productId, "activePower", 40101, 0)); // scale=0：下发写寄存器要求映射 scale=0（encode 契约）
         maps.add(mapOf(productId, "batteryTemp", 40103, 1));
         thingModelService.saveRegisterMap(productId, maps);
         registerMapCache.evict(productId);
 
-        // 构造 2 寄存器（4 字节）响应帧：4000（×10^-1=400.0）、255（×10^-1=25.5）
+        // 构造 2 寄存器（4 字节）响应帧：activePower scale=0 → 4000.0 原值、batteryTemp scale=1 → 25.5
         byte[] body = new byte[5];
         body[0] = 1;      // 从站地址
         body[1] = 0x03;   // 功能码
@@ -124,8 +124,8 @@ class ThingModelIT extends AbstractIT {
                 DeviceContext.of("SN-REG", "modbus", null, null, productId));
         assertEquals(2, frames.size());
         assertEquals("activePower", frames.get(0).metric(), "映射指标名应生效");
-        assertEquals(0, new java.math.BigDecimal("400.0").compareTo(frames.get(0).value()),
-                "缩放 10^-1 应生效");
+        assertEquals(0, new java.math.BigDecimal("4000.0").compareTo(frames.get(0).value()),
+                "scale=0 映射原值应生效");
         assertEquals("batteryTemp", frames.get(1).metric());
         assertEquals(0, new java.math.BigDecimal("25.5").compareTo(frames.get(1).value()));
 
