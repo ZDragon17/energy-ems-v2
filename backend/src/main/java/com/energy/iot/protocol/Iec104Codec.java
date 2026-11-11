@@ -409,37 +409,36 @@ public class Iec104Codec implements ProtocolCodec {
         int type = switch (function) {
             case "onOff" -> T_C_SC_NA_1;
             case "setValue" -> T_C_SE_NA_1;
-            default -> T_C_SC_NA_1;
+            default -> throw new com.energy.common.exception.BusinessException(
+                    400, "不支持的 iec104 遥控类型: " + function);
         };
-        boolean on = params != null && Boolean.TRUE.equals(params.get("on"));
 
         // ASDU：类型 + VSQ=1 + COT 激活 06 00 + 公共地址 01 00 + IOA 3B + 数据
-        byte[] asdu;
-        if (type == T_C_SE_NA_1) {
-            // 设定值归一化：4B（保留简化实现）
-            asdu = new byte[ASDU_HEAD + 4];
-            int value = params != null && params.get("value") instanceof Number n
-                    ? (n.intValue() & 0xFFFF) : 0;
-            asdu[ASDU_HEAD] = (byte) (value & 0xFF);
-            asdu[ASDU_HEAD + 1] = (byte) ((value >> 8) & 0xFF);
-            asdu[ASDU_HEAD + 2] = 0x00;
-            asdu[ASDU_HEAD + 3] = 0x00;
-        } else {
-            asdu = new byte[ASDU_HEAD + 4]; // IOA 3B + SCO 1B
-        }
+        // C_SC_NA 单点命令：IOA(3) + SCO(1) = 4B
+        // C_SE_NA 设定值命令（标准）：IOA(3) + NVA(2 小端) + QOS(1) = 6B
+        byte[] asdu = new byte[ASDU_HEAD + (type == T_C_SE_NA_1 ? 6 : 4)];
         asdu[0] = (byte) type;
         asdu[1] = 0x01; // VSQ: 1 对象
         asdu[2] = 0x06; asdu[3] = 0x00; // COT: 激活
         asdu[4] = 0x01; asdu[5] = 0x00; // 公共地址
         writeIoa(asdu, ASDU_HEAD, ioa);
-        if (type == T_C_SC_NA_1) {
-            asdu[ASDU_HEAD + 3] = (byte) (on ? 0x01 : 0x00); // SCO 单点
+        if (type == T_C_SE_NA_1) {
+            int value = params != null && params.get("value") instanceof Number n
+                    ? (n.intValue() & 0xFFFF) : 0;
+            asdu[ASDU_HEAD + 3] = (byte) (value & 0xFF);
+            asdu[ASDU_HEAD + 4] = (byte) ((value >> 8) & 0xFF);
+            // asdu[ASDU_HEAD + 5] = QOS，0 表示默认品质
+        } else {
+            asdu[ASDU_HEAD + 3] = (byte) (params != null && Boolean.TRUE.equals(params.get("on"))
+                    ? 0x01 : 0x00); // SCO 单点
         }
 
         byte[] apdu = new byte[6 + asdu.length];
         apdu[0] = (byte) START;
         apdu[1] = (byte) (4 + asdu.length);
-        apdu[2] = 0x04; apdu[3] = 0x00; apdu[4] = 0x00; apdu[5] = 0x00; // I 帧控制域（序号写入）
+        // I 帧控制域：N(S) 由 writeSendSeq 写入 apdu[2..3]；N(R) 恒 0
+        // （平台不累计确认从站 I 帧，下行命令不依赖 N(R)）
+        apdu[4] = 0x00; apdu[5] = 0x00;
         writeSendSeq(apdu, seq);
         System.arraycopy(asdu, 0, apdu, 6, asdu.length);
         return apdu;

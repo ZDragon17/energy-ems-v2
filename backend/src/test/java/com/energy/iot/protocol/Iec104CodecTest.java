@@ -205,16 +205,20 @@ class Iec104CodecTest {
 
     @Test
     void encodeOnOffCommand() {
-        // 遥控：onOff → C_SC_NA 类型 45
+        // 遥控：onOff → C_SC_NA 类型 45，信息对象 = IOA(3) + SCO(1)
         CommandFrame cmd = new CommandFrame(
                 "sn9", "onOff", Map.of("ioa", 1, "on", true), "", null);
         byte[] apdu = codec.encode(cmd);
         assertEquals(0x68, apdu[0] & 0xFF);
         assertEquals((byte) (4 + (6 + 4)), apdu[1]); // len = 4 + ASDU 长度
-        // 控制域低 2 bit = 00（I 帧）
-        assertEquals(0, apdu[2] & 0x03);
-        // ASDU 类型 = 45
+        assertEquals(16, apdu.length, "APDU = 启动/长度/控制域4 + ASDU 10");
+        assertEquals(0, apdu[2] & 0x03); // 控制域低 2 bit = 00（I 帧）
         assertEquals(45, apdu[6] & 0xFF);
+        assertEquals(1, apdu[12] & 0xFF, "IOA 低字节");
+        assertEquals(0, apdu[13] & 0xFF);
+        assertEquals(0, apdu[14] & 0xFF);
+        assertEquals(1, apdu[15] & 0xFF, "SCO 单点合位");
+        assertTrue(codec.validate(apdu), "自产遥控帧应能通过校验");
     }
 
     @Test
@@ -223,6 +227,33 @@ class Iec104CodecTest {
                 "sn10", "setValue", Map.of("ioa", 3, "value", 500), "", null);
         byte[] apdu = codec.encode(cmd);
         assertEquals(49, apdu[6] & 0xFF, "setValue → C_SE_NA 类型 49");
+        assertEquals(18, apdu.length, "APDU = 6 + ASDU(6 头 + IOA3 + NVA2 + QOS1)");
+        assertEquals((byte) (4 + 12), apdu[1]);
+        assertEquals(3, apdu[12] & 0xFF, "IOA=3 未被设定值覆盖");
+        assertEquals(0, apdu[13] & 0xFF);
+        assertEquals(0, apdu[14] & 0xFF);
+        assertEquals(0xF4, apdu[15] & 0xFF, "NVA 低字节 = 500 & 0xFF");
+        assertEquals(0x01, apdu[16] & 0xFF, "NVA 高字节 = 500 >> 8");
+        assertEquals(0, apdu[17] & 0xFF, "QOS 默认 0");
+        assertTrue(codec.validate(apdu), "自产设定值帧应能通过校验");
+    }
+
+    @Test
+    void encodeSendSequenceIncrementsPerSn() {
+        for (int i = 0; i < 3; i++) {
+            byte[] apdu = codec.encode(new CommandFrame(
+                    "snSeq", "onOff", Map.of("on", true), "", null));
+            int seq = (((apdu[3] & 0xFF) << 7) | ((apdu[2] & 0xFF) >> 1)) & 0x7FFF;
+            assertEquals(i, seq, "同一 SN 的下行序号应逐帧递增");
+        }
+    }
+
+    @Test
+    void unknownFunctionRejectedInsteadOfSilentSinglePoint() {
+        CommandFrame cmd = new CommandFrame(
+                "snBad", "bogus", Map.of("on", true), "", null);
+        assertThrows(com.energy.common.exception.BusinessException.class,
+                () -> codec.encode(cmd));
     }
 
     @Test
