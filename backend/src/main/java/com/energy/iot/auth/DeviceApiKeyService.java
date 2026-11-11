@@ -176,7 +176,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
         }
         Long current = TenantContext.getTenantId();
         if (current == null || !current.equals(ownerTenantId)) {
-            throw new BusinessException("无权操作非本租户的" + what);
+            throw new BusinessException(403, "无权操作非本租户的" + what);
         }
     }
 
