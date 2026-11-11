@@ -1,0 +1,3 @@
+npm notice run energy-ems-frontend@0.1.0 npx
+npm notice run vue-tsc --noEmit
+VUETSC_EXIT=0 

@@ -1,0 +1,41 @@
+npm notice run energy-ems-frontend@0.1.0 test
+npm notice run vitest run
+
+ RUN  v2.1.9 D:/orcaworkspaces/energy-ems-v2/frontend
+
+ ✓ src/components/alert/ruleOrder.spec.ts (6 tests) 4ms
+ ✓ src/api/realtime.spec.ts (7 tests) 5ms
+ ✓ src/utils/thingModel.spec.ts (16 tests) 8ms
+ ✓ src/stores/app.spec.ts (5 tests) 25ms
+ ✓ src/locales/index.spec.ts (4 tests) 4ms
+stderr | src/api/request.spec.ts > request 拦截器 > 业务码 409 拒绝并提示后端原文
+API Error: 方案已参与计费，不可修改计费内容
+
+stderr | src/api/request.spec.ts > request 拦截器 > 业务码 401 清 token 并提示重新登录
+Error: Not implemented: navigation (except hash changes)
+    at module.exports (D:\orcaworkspaces\energy-ems-v2\frontend\node_modules\jsdom\lib\jsdom\browser\not-implemented.js:9:17)
+    at navigateFetch (D:\orcaworkspaces\energy-ems-v2\frontend\node_modules\jsdom\lib\jsdom\living\window\navigation.js:77:3)
+    at exports.navigate (D:\orcaworkspaces\energy-ems-v2\frontend\node_modules\jsdom\lib\jsdom\living\window\navigation.js:55:3)
+    at LocationImpl._locationObjectNavigate (D:\orcaworkspaces\energy-ems-v2\frontend\node_modules\jsdom\lib\jsdom\living\window\Location-impl.js:31:5)
+    at LocationImpl._locationObjectSetterNavigate (D:\orcaworkspaces\energy-ems-v2\frontend\node_modules\jsdom\lib\jsdom\living\window\Location-impl.js:25:17)
+    at LocationImpl.set href [as href] (D:\orcaworkspaces\energy-ems-v2\frontend\node_modules\jsdom\lib\jsdom\living\window\Location-impl.js:47:10)
+    at Location.set href [as href] (D:\orcaworkspaces\energy-ems-v2\frontend\node_modules\jsdom\lib\jsdom\living\generated\Location.js:125:37)
+    at D:\orcaworkspaces\energy-ems-v2\frontend\src\api\request.ts:137:27
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Axios.request (file:///D:/orcaworkspaces/energy-ems-v2/frontend/node_modules/axios/lib/core/Axios.js:74:14) undefined
+
+stderr | src/api/request.spec.ts > request 拦截器 > HTTP 500 提示状态码
+Request Error: 500 fail
+
+stderr | src/api/request.spec.ts > request 拦截器 > 2s 内连续失败只提示一次
+API Error: a
+API Error: b
+
+ ✓ src/api/request.spec.ts (11 tests) 52ms
+ ✓ src/router/bigscreen.spec.ts (5 tests) 5ms
+
+ Test Files  7 passed (7)
+      Tests  54 passed (54)
+   Start at  13:03:34
+   Duration  5.59s (transform 1.58s, setup 0ms, collect 5.90s, tests 104ms, environment 9.07s, prepare 1.48s)
+
