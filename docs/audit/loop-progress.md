@@ -140,3 +140,4 @@
 - js-yaml 校验 12/12 通过
 - 凭据从 .env 注入（kubectl create secret --from-env-file）
 - R167 操作日志页走查：API 探针全绿（分页 10/2485、用户名筛选命中、密码脱敏 31/31 全脱敏、租户分布合理）；UI E2E 通过（T2 搜索后 10 行、模块下拉 5 选项、无 console 错误）；admin 模块名不匹配属数据特征非缺陷；**附带发现 IEC104 测试编译错误已修复**（DeviceContext.of、.ts()、byte 转换、CommandFrame 5 参、RecvResult.OK）
+- R168 IEC104 前端接入闭环 + 协议白名单校验（缺陷修复）：向导 `DeviceWizard.vue` 通信协议补 `<el-radio value="iec104">IEC 60870-5-104</el-radio>`（此前仅 modbus/mqtt，iec104 编解码器成死代码）；**后端 `DeviceInstanceRequest.protocol` 加 `@Pattern(regexp="^(modbus|mqtt|iec104)$")`**——发现非法协议（如 `no-such-protocol`）可被静默接受落库，导致 `ProtocolRegistry.mustGet` 抛「不支持的协议」、设备无法上报遥测。API+UI 双通道实证全绿：向导三选项齐全→提交→落库 `iec104`→详情页回显→非法协议 400「不支持的通信协议」→编辑不含 protocol 时协议保留（非缺陷）→缺省回落 mqtt。vue-tsc ✓、npm test 54/54 ✓、mvn compile ✓

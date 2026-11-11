@@ -66,6 +66,7 @@
             <el-radio-group v-model="form.protocol">
               <el-radio value="modbus">Modbus</el-radio>
               <el-radio value="mqtt">MQTT</el-radio>
+              <el-radio value="iec104">IEC 60870-5-104</el-radio>
             </el-radio-group>
           </el-form-item>
         </el-form>
@@ -140,8 +141,8 @@ const form = reactive({
   productId: undefined as number | undefined,
   sn: '',
   name: '',
-  // 协议字典来源：后端协议注册中心当前支持的接入协议（modbus/mqtt），后续扩展需同步后端
-  protocol: 'modbus' as 'modbus' | 'mqtt'
+  // 协议字典来源：后端 ProtocolRegistry 已注册的接入协议（modbus/mqtt/iec104），新增协议需同步此处
+  protocol: 'modbus' as 'modbus' | 'mqtt' | 'iec104'
 })
 
 onMounted(async () => {
