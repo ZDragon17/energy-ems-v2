@@ -89,7 +89,7 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
             menu.setParentId(0L);
         }
         if (menu.getParentId() != 0L && baseMapper.selectById(menu.getParentId()) == null) {
-            throw new BusinessException("父菜单不存在");
+            throw new BusinessException(404, "父菜单不存在");
         }
         if (menu.getType() == null || !(menu.getType().equals("M") || menu.getType().equals("C")
                 || menu.getType().equals("F"))) {
@@ -116,7 +116,7 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
     public MenuVO update(SysMenu menu) {
         SysMenu db = baseMapper.selectById(menu.getId());
         if (db == null) {
-            throw new BusinessException("菜单不存在");
+            throw new BusinessException(404, "菜单不存在");
         }
         if ("C".equals(db.getType()) && menu.getPath() != null
                 && !menu.getPath().equals(db.getPath())) {

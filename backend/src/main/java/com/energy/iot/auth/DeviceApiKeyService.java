@@ -70,7 +70,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
     public String issueForDevice(Long deviceId) {
         DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
         if (device == null) {
-            throw new BusinessException("设备不存在: " + deviceId);
+            throw new BusinessException(404, "设备不存在: " + deviceId);
         }
         return issue(deviceId, device.getTenantId());
     }
@@ -126,7 +126,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
     public void revoke(Long keyId) {
         DeviceApiKey key = apiKeyMapper.selectById(keyId);
         if (key == null) {
-            throw new BusinessException("Key 不存在: " + keyId);
+            throw new BusinessException(404, "Key 不存在: " + keyId);
         }
         assertTenantOwns(key.getTenantId(), "Key " + keyId);
         key.setStatus("revoked");
@@ -143,7 +143,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
     public String rotate(Long keyId) {
         DeviceApiKey old = apiKeyMapper.selectById(keyId);
         if (old == null || !"active".equals(old.getStatus())) {
-            throw new BusinessException("旧 Key 不存在或已吊销: " + keyId);
+            throw new BusinessException(404, "旧 Key 不存在或已吊销: " + keyId);
         }
         assertTenantOwns(old.getTenantId(), "Key " + keyId);
         String plain = issue(old.getDeviceId(), old.getTenantId());
@@ -159,7 +159,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
     public void assertDeviceOwned(Long deviceId) {
         DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
         if (device == null) {
-            throw new BusinessException("设备不存在: " + deviceId);
+            throw new BusinessException(404, "设备不存在: " + deviceId);
         }
         assertTenantOwns(device.getTenantId(), "设备 " + deviceId);
     }

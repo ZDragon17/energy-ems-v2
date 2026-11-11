@@ -61,7 +61,7 @@ public class AiForecastQueryService {
     public Site mustGetSite(Long siteId) {
         Site site = siteMapper.selectById(siteId);
         if (site == null) {
-            throw new BusinessException("站点不存在: " + siteId);
+            throw new BusinessException(404, "站点不存在: " + siteId);
         }
         return site;
     }

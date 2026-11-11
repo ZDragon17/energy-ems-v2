@@ -154,7 +154,7 @@ public class DeviceLifecycleService {
     private DeviceInstance mustGet(Long deviceId) {
         DeviceInstance device = deviceMapper.selectById(deviceId);
         if (device == null) {
-            throw new BusinessException("设备不存在: " + deviceId);
+            throw new BusinessException(404, "设备不存在: " + deviceId);
         }
         return device;
     }

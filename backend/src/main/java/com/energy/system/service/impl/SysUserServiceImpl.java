@@ -158,7 +158,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
         SysUser user = baseMapper.selectById(req.getId());
         if (user == null) {
-            throw new BusinessException("用户不存在");
+            throw new BusinessException(404, "用户不存在");
         }
         assertUserMutable(user);
         user.setNickname(req.getNickname());
@@ -279,7 +279,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     public void setUserMenus(Long userId, List<Long> menuIds) {
         SysUser user = baseMapper.selectById(userId);
         if (user == null) {
-            throw new BusinessException("用户不存在");
+            throw new BusinessException(404, "用户不存在");
         }
         assertUserMutable(user);
         // 空/NULL = 清空覆盖，恢复继承角色菜单。

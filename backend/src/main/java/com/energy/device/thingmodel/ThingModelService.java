@@ -130,7 +130,7 @@ public class ThingModelService {
         // 前端草稿读 product_template.thing_model_json，不回写会导致发布后草稿回退到旧模型。
         ProductTemplate product = productTemplateMapper.selectById(productId);
         if (product == null) {
-            throw new BusinessException("产品模板不存在: " + productId);
+            throw new BusinessException(404, "产品模板不存在: " + productId);
         }
         product.setThingModelJson(modelJson);
         product.setUpdateTime(LocalDateTime.now());

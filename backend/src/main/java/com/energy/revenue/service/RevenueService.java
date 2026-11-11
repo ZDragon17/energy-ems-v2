@@ -145,7 +145,7 @@ public class RevenueService {
         // 投资额取站点台账（site.initial_investment，V14）；未配置返回 null + 提示语，不编造假数
         com.energy.site.entity.Site site = siteMapper.selectById(siteId);
         if (site == null) {
-            throw new BusinessException("站点不存在: " + siteId);
+            throw new BusinessException(404, "站点不存在: " + siteId);
         }
         resp.setInitialInvestment(site.getInitialInvestment());
         if (site.getInitialInvestment() == null) {

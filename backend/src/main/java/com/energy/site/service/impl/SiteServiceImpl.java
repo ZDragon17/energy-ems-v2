@@ -150,7 +150,7 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
             // 防止越权改/删他人站点；超管（visibleSiteIds=null）不受限
             TenantContext.assertSiteVisible(req.getId());
             if (baseMapper.selectById(req.getId()) == null) {
-                throw new BusinessException("站点不存在");
+                throw new BusinessException(404, "站点不存在");
             }
             // status 为 null 时不复位：updateById 跳过 null，更新分支缺省置 1 会把
             // 已停用站点静默重新启用（与台账三字段「留空=保持原值」口径对齐）

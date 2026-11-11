@@ -107,7 +107,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
         } else {
             SysRole exist = baseMapper.selectById(req.getId());
             if (exist == null) {
-                throw new BusinessException("角色不存在");
+                throw new BusinessException(404, "角色不存在");
             }
             assertRoleMutable(exist);
             // 角色码是鉴权锚点（Sa-Token 按 code 判定角色权限）：更新分支不可改 code，
@@ -186,7 +186,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
      */
     private void assertRoleMutable(SysRole role) {
         if (role == null) {
-            throw new BusinessException("角色不存在");
+            throw new BusinessException(404, "角色不存在");
         }
         if (TenantContextHolder.isTenantScoped()) {
             // 平台全局角色或他租户角色对客户侧不可见不可动：404 防探测（不泄露存在性）

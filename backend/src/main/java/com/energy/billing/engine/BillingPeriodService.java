@@ -107,7 +107,7 @@ public class BillingPeriodService {
     private BillingPeriod mustGet(Long id) {
         BillingPeriod p = periodMapper.selectById(id);
         if (p == null) {
-            throw new BusinessException("账期不存在: " + id);
+            throw new BusinessException(404, "账期不存在: " + id);
         }
         return p;
     }

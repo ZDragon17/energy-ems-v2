@@ -364,7 +364,7 @@ public class StrategyService {
     private DispatchStrategy mustGet(Long id) {
         DispatchStrategy s = strategyMapper.selectById(id);
         if (s == null) {
-            throw new BusinessException("策略不存在: " + id);
+            throw new BusinessException(404, "策略不存在: " + id);
         }
         return s;
     }
