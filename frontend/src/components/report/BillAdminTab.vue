@@ -109,6 +109,43 @@
         </template>
       </el-table-column>
     </ProTable>
+    <!-- 已生成月账单（只读）：接通 listMonthlyBills，展示幂等计费引擎产物 -->
+    <div class="gen-card" style="padding-bottom: 14px">
+      <div class="gen-title">已生成月账单</div>
+      <div style="margin-bottom: 12px">
+        <span style="font-size:12px;color:var(--text-secondary);margin-right:6px">站点</span>
+        <el-select v-model="monthlyQuery.siteId" placeholder="全部站点" clearable size="small" style="width: 170px" @change="loadMonthly">
+          <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
+        </el-select>
+        <span style="font-size:12px;color:var(--text-secondary);margin:0 6px 0 12px">年份</span>
+        <el-select v-model="monthlyQuery.year" size="small" style="width: 120px" @change="loadMonthly">
+          <el-option v-for="y in yearOptions" :key="y" :label="`${y} 年`" :value="y" />
+        </el-select>
+        <el-button size="small" :loading="monthlyLoading" style="margin-left: 8px" @click="loadMonthly">刷新</el-button>
+      </div>
+      <el-table v-loading="monthlyLoading" :data="monthlyRows" size="small" border>
+        <el-table-column prop="billMonth" label="账期" width="110" />
+        <el-table-column label="站点" min-width="140">
+          <template #default="{ row }">{{ siteName(row.siteId) }}</template>
+        </el-table-column>
+        <el-table-column label="电量(kWh)" width="110" align="right">
+          <template #default="{ row }">{{ fmtNum(row.kwh) }}</template>
+        </el-table-column>
+        <el-table-column label="电费(元)" width="110" align="right">
+          <template #default="{ row }">{{ fmtMoney(row.energyFee) }}</template>
+        </el-table-column>
+        <el-table-column label="需量费(元)" width="110" align="right">
+          <template #default="{ row }">{{ fmtMoney(row.demandFee) }}</template>
+        </el-table-column>
+        <el-table-column label="合计(元)" width="110" align="right">
+          <template #default="{ row }">{{ fmtMoney(row.totalFee) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">{{ row.status || '--' }}</template>
+        </el-table-column>
+        <template #empty><el-empty :image-size="60" description="该筛选条件下暂无已生成月账单" /></template>
+      </el-table>
+    </div>
   </div>
 </template>
 
@@ -117,7 +154,7 @@ import { reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import ProTable from '@/components/ProTable.vue'
 import { fmtMoney, fmtNum } from '@/utils/format'
-import { pageDailyBills, generateDailyBill, generateMonthlyBill, type BillingJob, type BillDaily } from '@/api/billingAdmin'
+import { listMonthlyBills, pageDailyBills, generateDailyBill, generateMonthlyBill, type BillingJob, type BillDaily, type BillMonthly } from '@/api/billingAdmin'
 import { useSiteOptions } from './useSiteOptions'
 
 const { sites, siteName } = useSiteOptions()
@@ -175,7 +212,26 @@ async function onGenerate(kind: 'daily' | 'monthly') {
   }
   ElMessage.success('任务已受理，结果见下方状态条')
   refreshDaily()
+  void loadMonthly()
 }
+
+// ---- 已生成月账单（只读）：接通 listMonthlyBills 死接口，展示幂等计费引擎产物 ----
+const yearOptions = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - i)
+const monthlyQuery = reactive<{ siteId?: number; year: number }>({ year: new Date().getFullYear() })
+const monthlyRows = ref<BillMonthly[]>([])
+const monthlyLoading = ref(false)
+
+async function loadMonthly() {
+  monthlyLoading.value = true
+  try {
+    monthlyRows.value = (await listMonthlyBills({ siteId: monthlyQuery.siteId, year: monthlyQuery.year })) ?? []
+  } catch {
+    monthlyRows.value = []
+  } finally {
+    monthlyLoading.value = false
+  }
+}
+void loadMonthly()
 </script>
 
 <style scoped>
