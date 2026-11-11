@@ -37,8 +37,9 @@ import { BRAND } from '@/utils/theme'
 
 const userStore = useUserStore()
 // storeToRefs 保响应性：直接解构 ref 会丢失响应性，fetchProfile() 更新后页面不重渲染
-// （实测「我的」页 nickname 恒为「未设置」）
-const { userInfo, maskPhone } = storeToRefs(userStore)
+// （实测「我的」页 nickname 恒为「未设置」）；maskPhone 是普通函数不走 ref
+const { userInfo } = storeToRefs(userStore)
+const maskPhone = userStore.maskPhone
 
 /** 开关选中色跟随品牌（theme.ts 单一定义点） */
 const switchColor = BRAND
