@@ -127,3 +127,11 @@
 - Service port 8080→targetPort 8082 与容器内监听一致 ✅
 - 探针齐全（admin liveness+readiness、postgres/kafka readiness）✅
 - 无 kubectl 本地环境，js-yaml 12/12 校验由并行会话完成（提交记录），本轮以 grep 交叉核验无漂移
+
+## 战役 III R18：前端长会话稳定性实测（已收口）
+
+告警中心页 45 秒驻留实测（390×844 与 1440 双视口已覆盖，本轮 1440）：
+- JS 堆 20MB → 17MB（GC 后回落，无单调增长）✅
+- API 请求累积 14 次 = 轮询间隔正常，无请求风暴 ✅
+- SSE 连接 API 在位 ✅
+- 结论：长会话无泄漏信号（与 R8 走查「图表 dispose/监听清理」静态结论互证）
