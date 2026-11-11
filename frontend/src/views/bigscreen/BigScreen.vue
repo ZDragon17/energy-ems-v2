@@ -22,28 +22,28 @@
           :style="posStyle(card)"
         >
           <template v-if="card.type === 'power-curve'">
-            <h3>实时功率 <small>kW · 最近 24 小时</small></h3>
+            <h3>{{ card.title }} <small>kW · 最近 24 小时</small></h3>
             <div :ref="setChartEl('power')" class="chart" />
           </template>
           <template v-else-if="card.type === 'composition'">
-            <h3>峰平谷电量构成 <small>kWh</small></h3>
+            <h3>{{ card.title }} <small>kWh</small></h3>
             <div :ref="setChartEl('tou')" class="chart" />
           </template>
           <template v-else-if="card.type === 'soc'">
-            <h3>储能 SOC</h3>
+            <h3>{{ card.title }}</h3>
             <div :ref="setChartEl('soc')" class="chart" />
           </template>
           <template v-else-if="card.type === 'load'">
-            <h3>变压器负荷</h3>
+            <h3>{{ card.title }}</h3>
             <div :ref="setChartEl('load')" class="chart" />
           </template>
           <template v-else-if="card.type === 'kpi'">
-            <h3>今日收益</h3>
+            <h3>{{ card.title }}</h3>
             <div class="big-num">{{ todayRevenue === '--' ? '--' : '¥ ' + todayRevenue }}</div>
             <div class="kpi-sub">今日充电量 {{ todayChargeKwh }} kWh</div>
           </template>
           <template v-else-if="card.type === 'alerts'">
-            <h3>实时告警</h3>
+            <h3>{{ card.title }}</h3>
             <ul class="alert-list">
               <li v-for="a in alerts" :key="a.id" :class="'level-' + a.level">
                 <span class="alert-time">{{ a.time }}</span>{{ a.message }}
@@ -52,7 +52,7 @@
             </ul>
           </template>
           <template v-else-if="card.type === 'ranking'">
-            <h3>站点收益排行 <small>近 7 天</small></h3>
+            <h3>{{ card.title }} <small>近 7 天</small></h3>
             <div :ref="setChartEl('rank')" class="chart" />
           </template>
           <template v-else-if="card.type === 'cptrend'">
