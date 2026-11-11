@@ -117,3 +117,13 @@
 - 会话窗口逻辑复核：模 32768 半圈判据（delta==0 重放拒收 / delta>16384 过去拒收 / ==1 顺序 / 其余乱序容忍）数学正确
 - 无 TODO/FIXME 残留；Resource 泄漏面无（纯函数编解码 + ConcurrentHashMap 会话表以 SN 为界有上界）
 - 结论：新面质量良好，无需修复
+
+## 战役 III R17：K8s 清单深审（已收口）
+
+12 文件 6 服务清单交叉核对（vs compose/yml/走查修复）：
+- 环境变量完整性 ✅：双变量 KAFKA_BOOTSTRAP+ENERGY_BUS_BOOTSTRAP_SERVERS、SERVER_PORT=8082、MQTT_ENABLED 均与 compose/走查修复镜像
+- R177 405 收敛与走查 cross/14 SSE 收尾已体现在 nginx configmap ✅
+- Secret 结构 ✅（change-me 占位符 + README 说明 kubectl create secret 替换流程）
+- Service port 8080→targetPort 8082 与容器内监听一致 ✅
+- 探针齐全（admin liveness+readiness、postgres/kafka readiness）✅
+- 无 kubectl 本地环境，js-yaml 12/12 校验由并行会话完成（提交记录），本轮以 grep 交叉核验无漂移
