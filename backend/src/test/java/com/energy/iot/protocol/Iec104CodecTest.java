@@ -2,7 +2,7 @@ package com.energy.iot.protocol;
 
 import com.energy.device.decoder.TelemetryFrame;
 import com.energy.device.dto.CommandFrame;
-import com.energy.iot.service.DeviceContext;
+import com.energy.iot.protocol.DeviceContext;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -24,7 +24,7 @@ class Iec104CodecTest {
     private final Iec104Codec codec = new Iec104Codec();
 
     private DeviceContext ctx(String sn) {
-        return new DeviceContext(sn, "iec104");
+        return DeviceContext.of(sn, "iec104");
     }
 
     /** 构造 I 帧 APDU：控制域(发送序号 seq) + ASDU */
@@ -81,12 +81,12 @@ class Iec104CodecTest {
         // CP56: ms=0x01F4(500), min=0, hour=8, day=11, month=11, year=26
         data[4] = (byte) 0xF4; data[5] = 0x01;
         data[6] = 0x00; data[7] = 0x08; data[8] = 0x0B; data[9] = 0x0B; data[10] = 26;
-        byte[] asdu = asdu(13, 0x01, new byte[]{0x01, 0x00}, obj(1, data));
+        byte[] asdu = asdu(13, (byte) 0x01, new byte[]{0x01, 0x00}, obj(1, data));
         List<TelemetryFrame> frames = codec.decode(iFrame(1, asdu), ctx("sn1"));
         assertEquals(1, frames.size());
         assertEquals("pvPower", frames.get(0).metric());
         assertEquals(new BigDecimal("25.5"), frames.get(0).value());
-        LocalDateTime ts = frames.get(0).timestamp();
+        LocalDateTime ts = frames.get(0).ts();
         assertEquals(2026, ts.getYear());
         assertEquals(11, ts.getMonthValue());
         assertEquals(11, ts.getDayOfMonth());
@@ -98,7 +98,7 @@ class Iec104CodecTest {
     @Test
     void decodeType1Switch() {
         // 类型 1 单点遥信：IOA=4 (soc) + SCO=1
-        byte[] asdu = asdu(1, 0x01, new byte[]{0x01, 0x00}, obj(4, new byte[]{0x01}));
+        byte[] asdu = asdu(1, (byte) 0x01, new byte[]{0x01, 0x00}, obj(4, new byte[]{0x01}));
         List<TelemetryFrame> frames = codec.decode(iFrame(2, asdu), ctx("sn2"));
         assertEquals(1, frames.size());
         assertEquals("soc", frames.get(0).metric());
@@ -109,7 +109,7 @@ class Iec104CodecTest {
     void decodeType11Normalized() {
         // 类型 11 归一化值：IOA=5 (voltage) + 2B + 1B 品质，0x0400 → 1.0
         byte[] data = new byte[]{0x00, 0x04, 0x00};
-        byte[] asdu = asdu(11, 0x01, new byte[]{0x01, 0x00}, obj(5, data));
+        byte[] asdu = asdu(11, (byte) 0x01, new byte[]{0x01, 0x00}, obj(5, data));
         List<TelemetryFrame> frames = codec.decode(iFrame(3, asdu), ctx("sn3"));
         assertEquals(1, frames.size());
         assertEquals("voltage", frames.get(0).metric());
@@ -120,7 +120,7 @@ class Iec104CodecTest {
     void decodeType31Accumulator() {
         // 类型 31 累计值：IOA=7 (importKwh) + 4B = 12345
         byte[] data = new byte[]{0x39, 0x30, 0x00, 0x00};
-        byte[] asdu = asdu(31, 0x01, new byte[]{0x01, 0x00}, obj(7, data));
+        byte[] asdu = asdu(31, (byte) 0x01, new byte[]{0x01, 0x00}, obj(7, data));
         List<TelemetryFrame> frames = codec.decode(iFrame(4, asdu), ctx("sn4"));
         assertEquals(1, frames.size());
         assertEquals("importKwh", frames.get(0).metric());
@@ -136,13 +136,13 @@ class Iec104CodecTest {
         data[0] = (byte) bits; data[1] = (byte) (bits >> 8);
         data[2] = (byte) (bits >> 16); data[3] = (byte) (bits >> 24);
         // CP56 全 0
-        byte[] asdu = asdu(13, 0x01, new byte[]{0x01, 0x00}, obj(1, data));
+        byte[] asdu = asdu(13, (byte) 0x01, new byte[]{0x01, 0x00}, obj(1, data));
         LocalDateTime before = LocalDateTime.now().minusSeconds(1);
         List<TelemetryFrame> frames = codec.decode(iFrame(5, asdu), ctx("sn5"));
         LocalDateTime after = LocalDateTime.now().plusSeconds(1);
         assertEquals(1, frames.size());
-        assertTrue(!frames.get(0).timestamp().isBefore(before));
-        assertTrue(!frames.get(0).timestamp().isAfter(after));
+        assertTrue(!frames.get(0).ts().isBefore(before));
+        assertTrue(!frames.get(0).ts().isAfter(after));
     }
 
     @Test
@@ -151,7 +151,7 @@ class Iec104CodecTest {
         byte[] objs = new byte[4 * 2];
         System.arraycopy(obj(1, new byte[]{0x01}), 0, objs, 0, 4);
         System.arraycopy(obj(2, new byte[]{0x00}), 0, objs, 4, 4);
-        byte[] asdu = asdu(1, 0x82, new byte[]{0x01, 0x00}, objs); // 0x82 = SQ=1, count=2
+        byte[] asdu = asdu(1, (byte) 0x82, new byte[]{0x01, 0x00}, objs); // 0x82 = SQ=1, count=2
         List<TelemetryFrame> frames = codec.decode(iFrame(6, asdu), ctx("sn6"));
         assertEquals(2, frames.size());
         assertEquals("pvPower", frames.get(0).metric());
@@ -162,7 +162,7 @@ class Iec104CodecTest {
     @Test
     void replayRejected() {
         // 同一 SN 同一序号重放 → 拒绝（不产帧）
-        byte[] asdu = asdu(1, 0x01, new byte[]{0x01, 0x00}, obj(1, new byte[]{0x01}));
+        byte[] asdu = asdu(1, (byte) 0x01, new byte[]{0x01, 0x00}, obj(1, new byte[]{0x01}));
         byte[] frame = iFrame(7, asdu);
         List<TelemetryFrame> first = codec.decode(frame, ctx("sn7"));
         assertEquals(1, first.size());
@@ -185,7 +185,7 @@ class Iec104CodecTest {
         assertEquals(0, session.nextSendSeq() & 0x7FFF);
         // 接收侧同样回绕：0x7FFF 之后 0 是合法的 NEW
         Iec104Session.RecvResult r = session.checkRecv(0);
-        assertEquals(Iec104Session.RecvResult.NEW, r);
+        assertEquals(Iec104Session.RecvResult.OK, r);
     }
 
     @Test
@@ -206,7 +206,7 @@ class Iec104CodecTest {
     void encodeOnOffCommand() {
         // 遥控：onOff → C_SC_NA 类型 45
         CommandFrame cmd = new CommandFrame(
-                "sn9", "iec104", "setValue", Map.of("ioa", 1, "on", true), "");
+                "sn9", "onOff", Map.of("ioa", 1, "on", true), "", null);
         byte[] apdu = codec.encode(cmd);
         assertEquals(0x68, apdu[0] & 0xFF);
         assertEquals((byte) (4 + (6 + 4)), apdu[1]); // len = 4 + ASDU 长度
@@ -219,7 +219,7 @@ class Iec104CodecTest {
     @Test
     void encodeSetValueCommand() {
         CommandFrame cmd = new CommandFrame(
-                "sn10", "iec104", "setValue", Map.of("ioa", 3, "value", 500), "");
+                "sn10", "setValue", Map.of("ioa", 3, "value", 500), "", null);
         byte[] apdu = codec.encode(cmd);
         assertEquals(49, apdu[6] & 0xFF, "setValue → C_SE_NA 类型 49");
     }
@@ -227,7 +227,7 @@ class Iec104CodecTest {
     @Test
     void unknownIoaSkipped() {
         // 未知 IOA → 跳过不产帧
-        byte[] asdu = asdu(1, 0x01, new byte[]{0x01, 0x00}, obj(100, new byte[]{0x01}));
+        byte[] asdu = asdu(1, (byte) 0x01, new byte[]{0x01, 0x00}, obj(100, new byte[]{0x01}));
         List<TelemetryFrame> frames = codec.decode(iFrame(9, asdu), ctx("sn9"));
         assertEquals(0, frames.size());
     }
