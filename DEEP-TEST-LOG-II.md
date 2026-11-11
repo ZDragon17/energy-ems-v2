@@ -109,3 +109,11 @@
 - bill_monthly 205 最新账期：DB (2026-10, 0.00) = API(admin) = API(tenant) ✅
 - alert_record 租户 3 计数：DB 28 = API total 28 ✅
 - 历史遗留疑点澄清：bill_monthly 205 total=0.00 是**正确数据**（该站 V11 时代日账单为 0 的历史真实汇总），非计算缺陷——V62 版本链可走更正流程修正
+
+## 战役 III R16：IEC104 新面深审（已收口）
+
+- 协议栈 535 行（Iec104Codec 452 + Iec104Session 83）：APCI U/S/I 帧+序号校验、ASDU 常用全集、CP56Time2a 时标、IOA 映射
+- 并行会话测试资产：Iec104CodecTest 17 用例全绿（本轮实测）
+- 会话窗口逻辑复核：模 32768 半圈判据（delta==0 重放拒收 / delta>16384 过去拒收 / ==1 顺序 / 其余乱序容忍）数学正确
+- 无 TODO/FIXME 残留；Resource 泄漏面无（纯函数编解码 + ConcurrentHashMap 会话表以 SN 为界有上界）
+- 结论：新面质量良好，无需修复
