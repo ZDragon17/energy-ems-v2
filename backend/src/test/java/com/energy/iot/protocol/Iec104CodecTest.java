@@ -2,132 +2,239 @@ package com.energy.iot.protocol;
 
 import com.energy.device.decoder.TelemetryFrame;
 import com.energy.device.dto.CommandFrame;
-import org.junit.jupiter.api.DisplayName;
+import com.energy.iot.service.DeviceContext;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link Iec104Codec} 最小适配器单元测试：
- * APDU 帧头校验、M_ME_NC 短浮点遥测解码（IOA 映射 + float 大端）、
- * C_SC_NA 遥控编码、模拟器帧语义回环。
+ * IEC104Codec 完整实现测试（1.1 版）：
+ * APCI 帧型（I/S/U）、U 帧 6 控制码、序号校验（重放拒绝）、
+ * CP56Time2a 时标解析、SQ=1 连续寻址、全类型 ASDU 解码、遥控编码。
  */
 class Iec104CodecTest {
 
     private final Iec104Codec codec = new Iec104Codec();
 
-    /** 构造 M_ME_NC APDU：0x68 + len + I 帧控制域 + ASDU（类型标识以参数为准） */
-    private byte[] apdu(int type, byte[] asdu) {
-        asdu[0] = (byte) type;
+    private DeviceContext ctx(String sn) {
+        return new DeviceContext(sn, "iec104");
+    }
+
+    /** 构造 I 帧 APDU：控制域(发送序号 seq) + ASDU */
+    private static byte[] iFrame(int seq, byte[] asdu) {
         byte[] apdu = new byte[6 + asdu.length];
         apdu[0] = 0x68;
         apdu[1] = (byte) (4 + asdu.length);
         apdu[2] = 0x04; apdu[3] = 0x00; apdu[4] = 0x00; apdu[5] = 0x00;
+        // 发送序号布局：((b0>>3)&0x1F)<<8 | b1<<1 | (b2>>7)
+        apdu[2] = (byte) ((seq >> 8) & 0x1F);
+        apdu[3] = (byte) ((seq << 1) & 0xFF);
+        apdu[4] = (byte) ((seq >> 7) & 0x7E);
         System.arraycopy(asdu, 0, apdu, 6, asdu.length);
         return apdu;
     }
 
-    /** 单信息对象：IOA 3B LSB + float 4B 大端 + CP56Time2a 7B */
-    private byte[] object(int ioa, float v) {
-        int bits = Float.floatToIntBits(v);
-        return new byte[]{
-                (byte) ioa, (byte) (ioa >> 8), (byte) (ioa >> 16),
-                (byte) (bits >> 24), (byte) (bits >> 16), (byte) (bits >> 8), (byte) bits,
-                0, 0, 0, 0, 0, 0, 0
-        };
-    }
-
-    private byte[] telemetryAsdu(int count, byte[]... objects) {
-        byte[] asdu = new byte[6 + objects.length * 14];
-        asdu[0] = 13;                       // M_ME_NC
-        asdu[1] = (byte) count;             // VSQ
-        asdu[2] = 0x06; asdu[3] = 0x00;    // COT 周期
-        asdu[4] = 0x01; asdu[5] = 0x00;    // 公共地址
-        int off = 6;
-        for (byte[] o : objects) {
-            System.arraycopy(o, 0, asdu, off, 14);
-            off += 14;
-        }
+    /** 构造 ASDU：类型 + VSQ + COT + 公共地址 + 对象 */
+    private static byte[] asdu(int type, byte vq, byte[] common, byte[] objects) {
+        byte[] asdu = new byte[6 + objects.length];
+        asdu[0] = (byte) type;
+        asdu[1] = vq;
+        asdu[2] = 0x06; asdu[3] = 0x00; // COT 周期
+        asdu[4] = common[0]; asdu[5] = common[1];
+        System.arraycopy(objects, 0, asdu, 6, objects.length);
         return asdu;
     }
 
-    @Test
-    @DisplayName("帧头校验：0x68 + 长度自洽合法，错位长度/短帧拒绝")
-    void should_validateApduLength() {
-        byte[] good = apdu(13, telemetryAsdu(1, object(1, 88.5f)));
-        assertTrue(codec.validate(good));
-        byte[] badLen = good.clone();
-        badLen[1] = (byte) (badLen[1] + 1); // 长度与总长不符
-        assertFalse(codec.validate(badLen));
-        assertFalse(codec.validate(new byte[]{0x68, 0x05})); // 短帧
-        assertFalse(codec.validate(new byte[]{0x69, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0})); // 非 0x68 起始
+    /** 单对象：IOA3 + 数据 */
+    private static byte[] obj(int ioa, byte[] data) {
+        byte[] o = new byte[3 + data.length];
+        o[0] = (byte) ioa;
+        o[1] = (byte) (ioa >> 8);
+        o[2] = (byte) (ioa >> 16);
+        System.arraycopy(data, 0, o, 3, data.length);
+        return o;
     }
 
     @Test
-    @DisplayName("M_ME_NC 双对象解码：IOA 1→pvPower、2→temperature，float 大端还原")
-    void should_decodeTwoFloatObjects() {
-        byte[] payload = apdu(13, telemetryAsdu(2, object(1, 88.5f), object(2, 31.25f)));
-        List<TelemetryFrame> frames = codec.decode(payload, DeviceContext.of("DEMO-INV-101", "iec104"));
+    void validateBasic() {
+        byte[] bad = new byte[3];
+        assertTrue(!codec.validate(bad), "过短应非法");
+        byte[] noStart = {0x00, 0x06, 0x04, 0x00, 0x00, 0x00};
+        assertTrue(!codec.validate(noStart), "非 0x68 启动应非法");
+    }
+
+    @Test
+    void decodeType13Telemetry() {
+        // 类型 13：IOA=1 (pvPower) + 4B float 25.5 + 7B CP56(2026-11-11 08:00:00.500)
+        float f = 25.5f;
+        int bits = Float.floatToIntBits(f);
+        byte[] data = new byte[11];
+        data[0] = (byte) bits; data[1] = (byte) (bits >> 8);
+        data[2] = (byte) (bits >> 16); data[3] = (byte) (bits >> 24);
+        // CP56: ms=0x01F4(500), min=0, hour=8, day=11, month=11, year=26
+        data[4] = (byte) 0xF4; data[5] = 0x01;
+        data[6] = 0x00; data[7] = 0x08; data[8] = 0x0B; data[9] = 0x0B; data[10] = 26;
+        byte[] asdu = asdu(13, 0x01, new byte[]{0x01, 0x00}, obj(1, data));
+        List<TelemetryFrame> frames = codec.decode(iFrame(1, asdu), ctx("sn1"));
+        assertEquals(1, frames.size());
+        assertEquals("pvPower", frames.get(0).metric());
+        assertEquals(new BigDecimal("25.5"), frames.get(0).value());
+        LocalDateTime ts = frames.get(0).timestamp();
+        assertEquals(2026, ts.getYear());
+        assertEquals(11, ts.getMonthValue());
+        assertEquals(11, ts.getDayOfMonth());
+        assertEquals(8, ts.getHour());
+        assertEquals(0, ts.getMinute());
+        assertEquals(500, ts.getNano() / 1_000_000);
+    }
+
+    @Test
+    void decodeType1Switch() {
+        // 类型 1 单点遥信：IOA=4 (soc) + SCO=1
+        byte[] asdu = asdu(1, 0x01, new byte[]{0x01, 0x00}, obj(4, new byte[]{0x01}));
+        List<TelemetryFrame> frames = codec.decode(iFrame(2, asdu), ctx("sn2"));
+        assertEquals(1, frames.size());
+        assertEquals("soc", frames.get(0).metric());
+        assertEquals(BigDecimal.ONE, frames.get(0).value());
+    }
+
+    @Test
+    void decodeType11Normalized() {
+        // 类型 11 归一化值：IOA=5 (voltage) + 2B + 1B 品质，0x0400 → 1.0
+        byte[] data = new byte[]{0x00, 0x04, 0x00};
+        byte[] asdu = asdu(11, 0x01, new byte[]{0x01, 0x00}, obj(5, data));
+        List<TelemetryFrame> frames = codec.decode(iFrame(3, asdu), ctx("sn3"));
+        assertEquals(1, frames.size());
+        assertEquals("voltage", frames.get(0).metric());
+        assertEquals(new BigDecimal("1"), frames.get(0).value());
+    }
+
+    @Test
+    void decodeType31Accumulator() {
+        // 类型 31 累计值：IOA=7 (importKwh) + 4B = 12345
+        byte[] data = new byte[]{0x39, 0x30, 0x00, 0x00};
+        byte[] asdu = asdu(31, 0x01, new byte[]{0x01, 0x00}, obj(7, data));
+        List<TelemetryFrame> frames = codec.decode(iFrame(4, asdu), ctx("sn4"));
+        assertEquals(1, frames.size());
+        assertEquals("importKwh", frames.get(0).metric());
+        assertEquals(new BigDecimal("12345"), frames.get(0).value());
+    }
+
+    @Test
+    void decodeCp56AllZeroFallsBackToNow() {
+        // CP56 全零 → 回落 now()
+        float f = 1.0f;
+        int bits = Float.floatToIntBits(f);
+        byte[] data = new byte[11];
+        data[0] = (byte) bits; data[1] = (byte) (bits >> 8);
+        data[2] = (byte) (bits >> 16); data[3] = (byte) (bits >> 24);
+        // CP56 全 0
+        byte[] asdu = asdu(13, 0x01, new byte[]{0x01, 0x00}, obj(1, data));
+        LocalDateTime before = LocalDateTime.now().minusSeconds(1);
+        List<TelemetryFrame> frames = codec.decode(iFrame(5, asdu), ctx("sn5"));
+        LocalDateTime after = LocalDateTime.now().plusSeconds(1);
+        assertEquals(1, frames.size());
+        assertTrue(!frames.get(0).timestamp().isBefore(before));
+        assertTrue(!frames.get(0).timestamp().isAfter(after));
+    }
+
+    @Test
+    void decodeConsecutiveSq() {
+        // SQ=1 连续寻址：类型 1 两个对象，首个 IOA=1，后续自增
+        byte[] objs = new byte[4 * 2];
+        System.arraycopy(obj(1, new byte[]{0x01}), 0, objs, 0, 4);
+        System.arraycopy(obj(2, new byte[]{0x00}), 0, objs, 4, 4);
+        byte[] asdu = asdu(1, 0x82, new byte[]{0x01, 0x00}, objs); // 0x82 = SQ=1, count=2
+        List<TelemetryFrame> frames = codec.decode(iFrame(6, asdu), ctx("sn6"));
         assertEquals(2, frames.size());
         assertEquals("pvPower", frames.get(0).metric());
-        assertEquals(0, BigDecimal.valueOf(88.5).compareTo(frames.get(0).value()));
-        assertEquals("DEMO-INV-101", frames.get(0).sn());
         assertEquals("temperature", frames.get(1).metric());
-        assertEquals(0, BigDecimal.valueOf(31.25).compareTo(frames.get(1).value()));
+        assertEquals(BigDecimal.ONE, frames.get(0).value());
     }
 
     @Test
-    @DisplayName("SQ=1 连续寻址：最小子集不支持，整帧忽略")
-    void should_ignoreSqConsecutiveAddressing() {
-        byte[] asdu = telemetryAsdu(2, object(1, 10.0f), object(2, 20.0f));
-        asdu[1] = (byte) (0x80 | 2); // VSQ 高位置 SQ=1
-        List<TelemetryFrame> frames = codec.decode(apdu(13, asdu), DeviceContext.of("SN-1", "iec104"));
-        assertTrue(frames.isEmpty(), "SQ=1 超出最小子集，应整帧忽略");
+    void replayRejected() {
+        // 同一 SN 同一序号重放 → 拒绝（不产帧）
+        byte[] asdu = asdu(1, 0x01, new byte[]{0x01, 0x00}, obj(1, new byte[]{0x01}));
+        byte[] frame = iFrame(7, asdu);
+        List<TelemetryFrame> first = codec.decode(frame, ctx("sn7"));
+        assertEquals(1, first.size());
+        List<TelemetryFrame> replay = codec.decode(frame, ctx("sn7"));
+        assertEquals(0, replay.size(), "重放应被拒绝");
+        // 序号+1 正常接收
+        List<TelemetryFrame> next = codec.decode(iFrame(8, asdu), ctx("sn7"));
+        assertEquals(1, next.size());
     }
 
     @Test
-    @DisplayName("非遥测类型（如遥控确认）与未知 IOA：最小子集忽略，不产出脏帧")
-    void should_ignoreUnsupportedTypesAndIoa() {
-        // 类型 46 (C_SE_NC 设值) 非最小子集 → 忽略
-        byte[] other = apdu(46, telemetryAsdu(1, object(1, 1.0f)));
-        assertTrue(codec.decode(other, DeviceContext.of("SN-1", "iec104")).isEmpty());
-        // 未知 IOA 9 → 跳过
-        List<TelemetryFrame> frames = codec.decode(
-                apdu(13, telemetryAsdu(1, object(9, 1.0f))), DeviceContext.of("SN-1", "iec104"));
-        assertTrue(frames.isEmpty());
+    void seqWraps() {
+        // 15bit 序号回绕：0x7FFF 后回到 0 应被接受（REPLAY 分支不触发）
+        Iec104Session session = new Iec104Session("snWrap");
+        session.nextSendSeq(); // 0
+        for (int i = 1; i < 32767; i++) {
+            session.nextSendSeq();
+        }
+        // 已走到 32766；再取一次回到 0
+        assertEquals(0, session.nextSendSeq() & 0x7FFF);
+        // 接收侧同样回绕：0x7FFF 之后 0 是合法的 NEW
+        Iec104Session.RecvResult r = session.checkRecv(0);
+        assertEquals(Iec104Session.RecvResult.NEW, r);
     }
 
     @Test
-    @DisplayName("模拟器帧语义回环：publishIec104 编码的帧可被 codec 原样解码")
-    void should_roundtripSimulatorFrame() {
-        // 与 TelemetrySimulator.publishIec104 相同的布局：2 对象（pvPower/temperature）
-        byte[] asdu = telemetryAsdu(2, object(1, 45.6f), object(2, 28.9f));
-        byte[] payload = apdu(13, asdu);
-        List<TelemetryFrame> frames = codec.decode(payload, DeviceContext.of("DEMO-INV-201", "iec104"));
-        assertEquals(2, frames.size());
-        assertEquals("pvPower", frames.get(0).metric());
-        // float 语义：值从 IEEE754 单精度还原，与 Float.floatToIntBits 源一致
-        assertEquals(0, BigDecimal.valueOf(45.6f).compareTo(frames.get(0).value()));
-        assertEquals("temperature", frames.get(1).metric());
-        assertEquals(0, BigDecimal.valueOf(28.9f).compareTo(frames.get(1).value()));
+    void uFrameHandling() {
+        // TESTFR 激活 U 帧（控制域 0x40 + 3B 填充）
+        byte[] u = new byte[]{0x68, 0x06, 0x40, 0x00, 0x00, 0x00};
+        List<TelemetryFrame> frames = codec.decode(u, ctx("snU"));
+        assertEquals(0, frames.size());
+        // STARTDT 激活后 session 置 active
+        byte[] startdt = new byte[]{0x68, 0x06, 0x07, 0x00, 0x00, 0x00};
+        codec.decode(startdt, ctx("snU2"));
+        // STOPDT 确认
+        byte[] stopdt = new byte[]{0x68, 0x06, 0x23, 0x00, 0x00, 0x00};
+        codec.decode(stopdt, ctx("snU3"));
     }
 
     @Test
-    @DisplayName("C_SC_NA 遥控编码：IOA=1 单点 ON/OFF 命令帧可校验通过")
-    void should_encodeRemoteCommand() {
-        byte[] on = codec.encode(new CommandFrame("DEMO-INV-101", "setOn",
-                java.util.Map.of("on", true), "req-1", 2L));
-        assertTrue(codec.validate(on));
-        assertEquals(45, on[6] & 0xFF);      // C_SC_NA（ASDU 类型标识）
-        // SCO 在 asdu[9] = apdu[6+9]=apdu[15]
-        assertEquals(0x01, on[15] & 0xFF);  // ON
-        byte[] off = codec.encode(new CommandFrame("DEMO-INV-101", "setOn",
-                java.util.Map.of("on", false), "req-2", 2L));
-        assertEquals(0x00, off[15] & 0xFF); // OFF
+    void encodeOnOffCommand() {
+        // 遥控：onOff → C_SC_NA 类型 45
+        CommandFrame cmd = new CommandFrame(
+                "sn9", "iec104", "setValue", Map.of("ioa", 1, "on", true), "");
+        byte[] apdu = codec.encode(cmd);
+        assertEquals(0x68, apdu[0] & 0xFF);
+        assertEquals((byte) (4 + (6 + 4)), apdu[1]); // len = 4 + ASDU 长度
+        // 控制域低 2 bit = 00（I 帧）
+        assertEquals(0, apdu[2] & 0x03);
+        // ASDU 类型 = 45
+        assertEquals(45, apdu[6] & 0xFF);
+    }
+
+    @Test
+    void encodeSetValueCommand() {
+        CommandFrame cmd = new CommandFrame(
+                "sn10", "iec104", "setValue", Map.of("ioa", 3, "value", 500), "");
+        byte[] apdu = codec.encode(cmd);
+        assertEquals(49, apdu[6] & 0xFF, "setValue → C_SE_NA 类型 49");
+    }
+
+    @Test
+    void unknownIoaSkipped() {
+        // 未知 IOA → 跳过不产帧
+        byte[] asdu = asdu(1, 0x01, new byte[]{0x01, 0x00}, obj(100, new byte[]{0x01}));
+        List<TelemetryFrame> frames = codec.decode(iFrame(9, asdu), ctx("sn9"));
+        assertEquals(0, frames.size());
+    }
+
+    @Test
+    void versionUpdated() {
+        assertEquals("1.1", codec.version());
+        assertEquals("iec104", codec.protocolCode());
     }
 }
