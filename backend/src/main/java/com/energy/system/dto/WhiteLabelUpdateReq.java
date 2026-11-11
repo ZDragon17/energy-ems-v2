@@ -1,6 +1,7 @@
 package com.energy.system.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.io.Serial;
@@ -15,8 +16,9 @@ public class WhiteLabelUpdateReq implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** 系统名称 */
+    /** 系统名称（列宽 VARCHAR(128)，超长由 R162 @Size 在校验层拦截，不再下传撞 DB） */
     @NotBlank(message = "系统名称不能为空")
+    @Size(max = 128, message = "系统名称不能超过 128 字符")
     private String systemName;
 
     /**

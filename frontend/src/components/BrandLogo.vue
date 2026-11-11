@@ -78,6 +78,10 @@ watch(
   font-weight: 650;
   letter-spacing: -0.01em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+  min-width: 0;
   color: var(--text-primary);
 }
 </style>
