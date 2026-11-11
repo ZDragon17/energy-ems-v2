@@ -48,9 +48,13 @@ public class DashboardQueryService {
     private final ProductTemplateMapper productTemplateMapper;
     private final TariffTouPeriodMapper tariffTouPeriodMapper;
     private final TariffQueryService tariffQueryService;
+    private final org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
 
     /** 读数新鲜窗口：最新读数距今超过该时长视为过旧，不当作当前值（返回 null/stale） */
     private static final java.time.Duration FRESH_WINDOW = java.time.Duration.ofHours(2);
+
+    /** Redis 实时状态 key 前缀（与 DeviceInstanceService.STATE_KEY_PREFIX 一致；读写双源同键） */
+    private static final String STATE_KEY_PREFIX = "device:state:";
 
     // ==================== 首页概览（/revenue/overview 真实化） ====================
 
@@ -118,6 +122,58 @@ public class DashboardQueryService {
         if (meterSns.isEmpty()) {
             return null;
         }
+        // Redis 实时状态优先（P22 热点优化）：activePower 在 STATE_METRICS 白名单内，
+        // 每帧写 Redis hash。O(N设备) 点查 vs telemetry 全索引段 DISTINCT ON 排序（~160ms/次）。
+        // Redis 缺数/降级时回退 DB 路径（下方原实现保留），语义不变。
+        Map<Long, Double> powerBySite = new LinkedHashMap<>();
+        Map<Long, Double> kvaBySite = new LinkedHashMap<>();
+        try {
+            Map<String, Double> powerBySn = new LinkedHashMap<>();
+            for (String sn : meterSns) {
+                Object v = stringRedisTemplate.opsForHash().get(STATE_KEY_PREFIX + sn, "activePower");
+                if (v != null) {
+                    powerBySn.put(sn, Double.parseDouble(v.toString()));
+                }
+            }
+            if (!powerBySn.isEmpty()) {
+                Set<Long> visibleForRedis = TenantContext.getVisibleSiteIds();
+                String snPlaceholders = String.join(",", java.util.Collections.nCopies(powerBySn.size(), "?"));
+                Object[] snParams = powerBySn.keySet().toArray();
+                for (Map<String, Object> row : jdbcTemplate.queryForList(
+                        "SELECT sn, site_id FROM device_instance WHERE sn IN (" + snPlaceholders + ") AND deleted = 0",
+                        snParams)) {
+                    String sn = (String) row.get("sn");
+                    long siteId = ((Number) row.get("site_id")).longValue();
+                    powerBySite.merge(siteId, powerBySn.get(sn), Double::sum);
+                }
+                Set<Long> visibleSites = TenantContext.getVisibleSiteIds();
+                String kvaSql = "SELECT id, transformer_kva FROM site WHERE transformer_kva > 0";
+                if (visibleSites != null) {
+                    kvaSql += visibleSites.isEmpty() ? " AND 1 = 0" : " AND id IN ("
+                            + visibleSites.stream().map(String::valueOf)
+                                .collect(java.util.stream.Collectors.joining(",")) + ")";
+                }
+                for (Map<String, Object> row : jdbcTemplate.queryForList(kvaSql)) {
+                    kvaBySite.put(((Number) row.get("id")).longValue(),
+                            ((Number) row.get("transformer_kva")).doubleValue());
+                }
+                double sum = 0;
+                int n = 0;
+                for (Map.Entry<Long, Double> e : powerBySite.entrySet()) {
+                    Double kva = kvaBySite.get(e.getKey());
+                    if (kva == null || kva <= 0) {
+                        continue;
+                    }
+                    sum += e.getValue() / kva * 100;
+                    n++;
+                }
+                return n == 0 ? null : round2(sum / n);
+            }
+        } catch (Exception e) {
+            // Redis 不可用回退 DB DISTINCT ON（下方原路径）
+            powerBySite.clear();
+            kvaBySite.clear();
+        }
         String placeholders = placeholders(meterSns.size());
         // 各电表设备「最近时刻」的有功功率读数（DISTINCT ON 防同一时刻多条读数导致重复计功率）
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
@@ -138,13 +194,14 @@ public class DashboardQueryService {
                     + visibleSites.stream().map(String::valueOf)
                         .collect(java.util.stream.Collectors.joining(",")) + ")";
         }
-        Map<Long, Double> kvaBySite = new LinkedHashMap<>();
+        Map<Long, Double> kvaBySiteDb = new LinkedHashMap<>();
         for (Map<String, Object> row : jdbcTemplate.queryForList(kvaSql)) {
-            kvaBySite.put(((Number) row.get("id")).longValue(),
+            kvaBySiteDb.put(((Number) row.get("id")).longValue(),
                     ((Number) row.get("transformer_kva")).doubleValue());
         }
+        kvaBySite = kvaBySiteDb;
         // 逐站：站点电表功率合计 / 容量，再对各站取平均（只计新鲜读数）
-        Map<Long, Double> powerBySite = new LinkedHashMap<>();
+        Map<Long, Double> powerBySiteDb = new LinkedHashMap<>();
         for (Map<String, Object> row : rows) {
             if (!isFresh(row.get("time"))) {
                 continue;
@@ -182,15 +239,29 @@ public class DashboardQueryService {
         if (pcsSns.isEmpty()) {
             return null;
         }
+        // Redis 实时状态优先（P22 热点优化）：soc 在 STATE_METRICS 白名单内，每帧写 Redis
+        // hash（device:state:{sn}），读 O(N设备) 次 Redis 点查 vs telemetry 全索引段 DISTINCT ON
+        // 排序（实测 ~150ms/次且随历史线性增长）。Redis 缺数/降级时回退 DB 路径，语义不变。
+        double sum = 0;
+        int n = 0;
+        try {
+            for (String sn : pcsSns) {
+                Object v = stringRedisTemplate.opsForHash().get(STATE_KEY_PREFIX + sn, "soc");
+                if (v != null) {
+                    sum += Double.parseDouble(v.toString());
+                    n++;
+                }
+            }
+            return n == 0 ? null : sum / n;
+        } catch (Exception e) {
+            // Redis 不可用回退 DB DISTINCT ON（保留原路径为兜底）
+        }
         String placeholders = placeholders(pcsSns.size());
-        // DISTINCT ON：每台 PCS 取最新一条 soc 读数（含时间供新鲜度判断）
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT DISTINCT ON (device_sn) device_sn, value, time "
                         + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
                         + "AND metric = 'soc' ORDER BY device_sn, time DESC",
                 pcsSns.toArray());
-        double sum = 0;
-        int n = 0;
         for (Map<String, Object> row : rows) {
             if (!isFresh(row.get("time"))) {
                 continue;

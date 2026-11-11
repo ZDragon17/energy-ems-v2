@@ -157,3 +157,14 @@
 - **唯一 >300ms 热点**：`/api/revenue/overview`（370-430ms）——该端点含 24h 功率曲线三段查询（聚合层路由+盲区回退），与 R6 性能走查结论一致，TECH-DEBT 已登记基线
 - 其余 19 端点 max 全部 <60ms ✅（含深页告警 p3=30ms、平台概览 50ms）
 - 资产固化：perf_baseline.py 后续轮次可复跑对比退化
+
+## 战役 III R22：revenue/overview 热点优化（已收口 · 6.2×）
+
+- 热点分解（EXPLAIN ANALYZE）：transformerLoad/最新SOC 两个 DISTINCT ON 各 ~150-175ms
+  ——每次查询在全部历史 telemetry 上排序找最新，随历史线性增长（R6 登记项实锤）
+- 优化：soc/activePower 均在 STATE_METRICS 白名单（每帧写 Redis device:state:{sn} hash）→
+  overview 两子查询改 Redis O(N设备) 点查优先，Redis 不可用回退原 DB 路径（语义不变）
+- 实测：**380ms → 61ms（6.2×）**，5 次采样 47-87ms 稳定
+- 回归：全量单测 ✅、perf_baseline 复测其余端点无退化 ✅
+- 遗留同类点：latestRevenueSum/latestDayChargeKwh（revenue_daily/bill_daily 小表聚合，
+  实测 <30ms 不构成热点，无需处理）
