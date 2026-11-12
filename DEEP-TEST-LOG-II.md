@@ -503,3 +503,21 @@ information_schema 系统视图机器核对：
   - S1 回填：4 类型 + 5 厂商（Sungrow/Huawei/Chint/StarCharge/走查）自动建档；S2 租户读 200/写 403（双层门实测）；S3 超管建类型+厂商+产品外键联动（category 自动=r58test、manufacturer 自动=厂商名）；S4 被引用删除 409×2 → 删产品后删除成功；S5 全链清理。
   - 实机：设备类型页 4 行维度表 + 新建按钮 + 侧栏新菜单（r58-device-types.png）；厂商页 5 行（r58-manufacturers.png）；产品页类型列显示「储能变流器」字典名、新建抽屉下拉来自字典（r58-product-form.png）；向导选站点→类型步品类卡含「光伏逆变器/储能变流器/电表」（r58-wizard.png）——**新增品类此后平台页即可完成，零发版**。
   - vue-tsc 0 错误 + vitest 54/54 + Flyway v65/v66 双迁移实证 + 后端 health 200。
+
+---
+
+# R59：平台维护面一致性全量走查（菜单绑定轴）+ V67 修复 /org/user-sites 绑定缺失
+
+- **动机**：R66 踩过「路由↔sys_menu↔ModuleCatalog↔角色绑定」四处脱节，沿同一线做全量四表一致性走查，把同类情况一次清完。
+- **走查矩阵与结论**：
+  1. **路由 ↔ sys_menu**：43 条业务路由 vs 全部 C 节点——双向零脱节（唯一例外 /admin/dashboard-designer 是 V64 redirect 兼容层，预期）；零幽灵菜单、零孤儿节点、/system/* 旧路径零残留（V41 清理彻底）。
+  2. **ModuleCatalog ↔ sys_menu**：字典声明而菜单不含的仅 /evcs、/system、/vpp（M 目录节点）与 /oneline-view（有 C 节点 76）——均非幽灵。
+  3. **菜单绑定 ↔ 角色语义**：全量 34 个 C 节点绑定审计，发现 **6 个零绑定节点**：
+     - /admin/users、/admin/roles、/admin/menus（V51 建行漏绑）+ /admin/alert-templates、/admin/tariff-templates（V41 漏绑）：**无实际影响**——超管走 260 行旁路可见（实测含），租户被 isPlatformSide 先行拦截，绑定与否两端都不变。属卫生问题非缺陷。
+     - **/org/user-sites（V50 建行漏绑，V44 同组先例是绑超管）：真实缺陷**——「无角色绑定继承模块全量」的用户不受影响；但**显式分配过菜单的角色**（hasAssignment=true 按 assigned 交集裁剪）会丢失站点绑定入口，且管理员在分配树里看不到该节点（树源自可见集），**不可自助修复**。
+- **修复（V67）**：/org/user-sites 补绑——SUPER_ADMIN 全量锚点（对齐 V44）+ 订阅 asset 模块的全部租户 admin 角色（站点绑定属资产自助域，租户 admin 是操作者；新开通租户由 tenant_module EXISTS 子句自动覆盖，零再迁移）。回滚方案内嵌注释。
+- **验收**：
+  - DB：10 条绑定落位（role 1 + 9 个订阅 asset 的租户 admin）；
+  - **缺陷复现链闭环**：显式分配 [dashboard, user-sites] 的普通角色用户 → /org/user-sites 正确不可见（orgAdmin=false 语义正确）；同分配挂 tenant admin 角色（9702）→ **V67 前此处 False，修复后 True**；
+  - 走查产物（临时角色 ×3/用户 ×2/9702 分配行）全部清理还原。
+- **附带实证（非缺陷登记）**：/dashboard 下发不依赖角色绑定（dashboard 模块 menuPaths 继承）；绑定了 /dashboard 的 4 行是历史多租户遗留，语义无害。
