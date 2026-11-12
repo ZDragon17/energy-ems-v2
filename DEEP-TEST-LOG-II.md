@@ -378,3 +378,5 @@ information_schema 系统视图机器核对：
 - XssFilter 复核：仅转义 query/form 参数（3 个入口全覆盖+副本返回），JSON 体不动（输出侧 Vue 转义兜底）——文档化设计，参数实体化显示为已知外观取舍。
 
 ## R48：AI/LLM 集成面审计（进行中）
+- LlmClient 健壮：显式启用门（base-url 空→503 明确提示）、连接 5s/请求 60s 双超时、API key 不落日志、错误体 300 字符截断、非 2xx→503 带状态码、content path null 安全。
+- **全前端 v-html 0 命中**——AI 洞察卡片显式纯文本渲染（极简 Markdown 行解析，避免 v-html），prompt 注入→XSS 链在渲染层闭合；洞察数据外送面仅为本地网关（127.0.0.1:3425 dev / 可配置）。
