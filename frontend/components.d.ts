@@ -89,6 +89,7 @@ declare module 'vue' {
     RouterView: typeof import('vue-router')['RouterView']
     RuleFlow: typeof import('./src/components/alert/RuleFlow.vue')['default']
     SidebarMenuGroup: typeof import('./src/components/SidebarMenuGroup.vue')['default']
+    SiteReadinessDrawer: typeof import('./src/components/site/SiteReadinessDrawer.vue')['default']
     StatCard: typeof import('./src/components/StatCard.vue')['default']
     StatusTag: typeof import('./src/components/StatusTag.vue')['default']
     StrategyPanel: typeof import('./src/components/StrategyPanel.vue')['default']

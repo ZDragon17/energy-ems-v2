@@ -72,6 +72,8 @@ public final class ModuleAccessRules {
             any("/api/dashboard/evcs-*", "evcs"),
             any("/api/dashboard/chargers", "evcs"),
             any("/api/evcs/**", "evcs", "admin"),
+            // 站点就绪度清单（站点管理页的引导）：随资产积木（asset）与平台管理（admin）
+            any("/api/dashboard/site-readiness", "asset", "admin"),
             // 能耗 / 收益 / 大屏 专属看板
             any("/api/dashboard/energy-ranking", "energy"),
             any("/api/dashboard/revenue-monthly", "revenue"),

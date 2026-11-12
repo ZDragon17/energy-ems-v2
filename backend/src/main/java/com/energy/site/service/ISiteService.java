@@ -37,8 +37,9 @@ public interface ISiteService extends IService<Site> {
      * 新增或修改站点。
      *
      * @param req 站点信息
+     * @return 站点ID（新增为新生成的 ID，修改为原 ID）；同租户站点名重复抛 409
      */
-    void saveSite(SiteSaveReq req);
+    Long saveSite(SiteSaveReq req);
 
     /**
      * 逻辑删除站点。

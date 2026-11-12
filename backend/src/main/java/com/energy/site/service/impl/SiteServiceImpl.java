@@ -121,10 +121,10 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
      * {@inheritDoc}
      */
     @Override
-    public void saveSite(SiteSaveReq req) {
+    public Long saveSite(SiteSaveReq req) {
         Site site = new Site();
         site.setId(req.getId());
-        site.setName(req.getName());
+        site.setName(req.getName() == null ? null : req.getName().trim());
         site.setType(req.getType());
         site.setAddress(req.getAddress());
         site.setCapacityKw(req.getCapacityKw());
@@ -141,6 +141,7 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
             if (site.getStatus() == null) {
                 site.setStatus(1);
             }
+            assertNameUnique(site.getTenantId(), site.getName(), null);
             baseMapper.insert(site);
             // 会话快照刷新：登录时快照的可见站点集合不含刚建的站点，租户管理员随后
             // 改/删自己刚建的站点会被 assertSiteVisible 403，直到重新登录
@@ -149,12 +150,34 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
             // 客户自助维护（双角色分离后站点写放开给 asset 积木）：改前校验站点可见性，
             // 防止越权改/删他人站点；超管（visibleSiteIds=null）不受限
             TenantContext.assertSiteVisible(req.getId());
-            if (baseMapper.selectById(req.getId()) == null) {
+            Site existing = baseMapper.selectById(req.getId());
+            if (existing == null) {
                 throw new BusinessException(404, "站点不存在");
             }
+            assertNameUnique(existing.getTenantId(), site.getName(), req.getId());
             // status 为 null 时不复位：updateById 跳过 null，更新分支缺省置 1 会把
             // 已停用站点静默重新启用（与台账三字段「留空=保持原值」口径对齐）
             baseMapper.updateById(site);
+        }
+        return site.getId();
+    }
+
+    /**
+     * 同租户站点名唯一：站点名是运营人员区分站点的唯一直观标识，重名会让账单、告警、
+     * 排行里的站点无法分辨（0→1 走查实测：误重复提交产生两个同名站点）。
+     */
+    private void assertNameUnique(Long tenantId, String name, Long excludeId) {
+        if (name == null || name.isEmpty()) {
+            return;
+        }
+        LambdaQueryWrapper<Site> qw = new LambdaQueryWrapper<Site>()
+                .eq(Site::getTenantId, tenantId)
+                .eq(Site::getName, name);
+        if (excludeId != null) {
+            qw.ne(Site::getId, excludeId);
+        }
+        if (baseMapper.selectCount(qw) > 0) {
+            throw new BusinessException(409, "站点名称已存在：" + name);
         }
     }
 

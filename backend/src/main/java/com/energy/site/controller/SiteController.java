@@ -62,14 +62,13 @@ public class SiteController {
      * 新增站点。
      *
      * @param req 站点信息
-     * @return 无数据
+     * @return 新站点 ID（调用方据此直接跳转/引导，无需再查列表）
      */
     @OpLog(module = "站点管理", action = "新增站点")
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping
-    public Result<Void> create(@Valid @RequestBody SiteSaveReq req) {
-        siteService.saveSite(req);
-        return Result.success();
+    public Result<Long> create(@Valid @RequestBody SiteSaveReq req) {
+        return Result.success(siteService.saveSite(req));
     }
 
     /**

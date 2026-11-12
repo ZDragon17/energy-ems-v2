@@ -58,14 +58,17 @@
           <el-tag v-else type="warning" size="small">未配置(按 0 计)</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="210" fixed="right">
+      <el-table-column label="操作" width="260" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button size="small" link type="primary" @click="openReadiness(row)">就绪度</el-button>
           <el-button v-if="isAdmin" size="small" link type="primary" @click="openPricing(row)">充电定价</el-button>
           <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
+
+    <SiteReadinessDrawer ref="readinessDrawer" v-model="readinessVisible" />
 
     <FormDrawer
       v-model="dialogVisible"
@@ -144,6 +147,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import SiteReadinessDrawer from '@/components/site/SiteReadinessDrawer.vue'
 import { useUserStore } from '@/stores/user'
 import { fmtNum } from '@/utils/format'
 import { listSites, createSite, updateSite, deleteSite, type Site } from '@/api/site'
@@ -162,6 +166,14 @@ const TYPE_LABELS: Record<string, string> = {
 }
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
+const readinessDrawer = ref<InstanceType<typeof SiteReadinessDrawer>>()
+const readinessVisible = ref(false)
+
+/** 打开就绪度抽屉：先记站点再显示，抽屉打开时再拉清单 */
+function openReadiness(row: Site) {
+  readinessDrawer.value?.open(row)
+  readinessVisible.value = true
+}
 const keyword = ref('')
 const dialogVisible = ref(false)
 const form = reactive<Partial<SiteWithCapacity>>({ name: '', address: '', capacityKw: 0, transformerKva: 0, status: 1 })

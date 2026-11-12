@@ -124,7 +124,11 @@ public class BillingJobService {
             throw new BusinessException("任务已被其他执行者接管, 本轮结果丢弃: " + jobId);
         }
         if ("failed".equals(claimed.getStatus())) {
-            throw new BusinessException("计费任务失败: " + jobId + " - " + claimed.getErrorMsg());
+            // 422（可预期的业务拒绝）：无生效费率方案、计量不完整等是数据/配置状态问题，
+            // 不是系统故障——500 会让前端按「系统内部错误」提示，掩盖真正原因。
+            // 文案把原始拒绝原因放在前面（运营人员看的是缺什么，不是 jobId）。
+            String reason = claimed.getErrorMsg() == null ? "" : claimed.getErrorMsg();
+            throw new BusinessException(422, "计费未完成：" + reason + "（任务 " + jobId + "）");
         }
         return claimed;
     }

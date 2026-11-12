@@ -23,6 +23,19 @@ import java.util.Map;
 public class DashboardController {
 
     private final DashboardQueryService dashboardQueryService;
+    private final com.energy.dashboard.service.SiteReadinessService siteReadinessService;
+
+    /**
+     * 站点就绪度清单：电表/电价方案/分时时段/PCS/逆变器/充电定价/遥测/告警规则/通知渠道
+     * 逐项状态与缺口说明——新建站点后不必等到日账单报错才知道缺什么。
+     *
+     * @param siteId 站点ID
+     * @return 就绪度清单
+     */
+    @GetMapping("/site-readiness")
+    public Result<Map<String, Object>> siteReadiness(@RequestParam Long siteId) {
+        return Result.success(siteReadinessService.check(siteId));
+    }
 
     /**
      * 近 N 天站点收益排行（大屏）。
