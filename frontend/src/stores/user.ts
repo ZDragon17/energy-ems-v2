@@ -107,7 +107,7 @@ export const useUserStore = defineStore('user', () => {
   /**
    * 当前用户可进入的场景。超管只有一个「平台运营」域；租户按已开通模块判定，
    * 且菜单树已加载时要求该场景分组下确有可用菜单（未分配菜单的账号不会被引导进空场景）。
-   * 未开通的业务场景不进可选列表（选择页仍会以灰卡展示，引导联系平台开通）。
+   * 未开通的业务场景不进可选列表（所见即所得：场景选择页只展示已开通场景，无灰卡）。
    */
   const availableScenes = computed<SceneDef[]>(() => {
     // 超管持全模块（scopedModules 不裁剪业务码，见后端 AuthServiceImpl）——

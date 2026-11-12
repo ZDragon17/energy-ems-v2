@@ -27,9 +27,8 @@
           v-for="card in cards"
           :key="card.def.key"
           class="scene-card"
-          :class="{ 'is-locked': !card.open, 'is-current': card.current }"
+          :class="{ 'is-current': card.current }"
           :style="{ '--accent': card.def.accent }"
-          :disabled="!card.open"
           @click="enter(card)"
         >
           <div class="card-top">
@@ -37,21 +36,16 @@
               <el-icon :size="24"><component :is="card.def.icon" /></el-icon>
             </span>
             <span v-if="card.current" class="card-badge">上次进入</span>
-            <span v-else-if="!card.open" class="card-badge is-lock">
-              <el-icon><Lock /></el-icon>未开通
-            </span>
           </div>
           <div class="card-title">{{ card.def.name }}</div>
           <div class="card-tagline">{{ card.def.tagline }}</div>
 
-          <ul v-if="card.open && card.features.length" class="card-features">
+          <ul v-if="card.features.length" class="card-features">
             <li v-for="f in card.features" :key="f">{{ f }}</li>
           </ul>
-          <p v-else-if="!card.open" class="card-hint">该场景尚未开通，请联系平台开通后使用。</p>
 
           <div class="card-foot">
-            <span v-if="card.open" class="card-enter">进入场景 →</span>
-            <span v-else class="card-enter is-muted">暂不可用</span>
+            <span class="card-enter">进入场景 →</span>
           </div>
         </button>
       </div>
@@ -64,37 +58,34 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import BrandLogo from '@/components/BrandLogo.vue'
-import { TENANT_SCENES, type SceneDef } from '@/constants/scenes'
+import type { SceneDef } from '@/constants/scenes'
 
 const router = useRouter()
 const userStore = useUserStore()
 
 interface SceneCard {
   def: SceneDef
-  open: boolean
   current: boolean
-  /** 该场景实际可见的功能（取自后端菜单树，未开通则为空） */
+  /** 该场景实际可见的功能（取自后端菜单树，未分配菜单则为空） */
   features: string[]
 }
 
 /**
- * 卡片数据：三个业务场景全列（未开通的灰卡引导开通），
- * 已开通场景的功能清单从菜单树里对应分组取真实菜单名，不写死文案。
+ * 卡片数据：只列已开通场景（所见即所得——没订阅的场景不出现，
+ * 不再以灰卡「未开通」形式展示）。功能清单从菜单树里对应分组取真实菜单名，不写死文案。
  */
 const cards = computed<SceneCard[]>(() => {
   const tree = userStore.menuTree
-  const opened = new Set(userStore.availableScenes.map((s) => s.key))
   // 只标注「真正记忆过」的场景：首次登录时 currentScene 会兜底取第一个已开通场景，
   // 那不是用户的选择，不能显示成「上次进入」
   const remembered = userStore.activeScene
-  return TENANT_SCENES.map((def) => {
+  return userStore.availableScenes.map((def) => {
     const group = tree.find((n) => n.type === 'M' && def.groups.includes(n.path || ''))
     const features = (group?.children || [])
       .filter((c) => c.type === 'C' && c.name)
       .map((c) => c.name as string)
     return {
       def,
-      open: opened.has(def.key),
       current: !!remembered && remembered === def.key,
       features
     }
@@ -102,7 +93,6 @@ const cards = computed<SceneCard[]>(() => {
 })
 
 function enter(card: SceneCard) {
-  if (!card.open) return
   userStore.setScene(card.def.key)
   router.push(card.def.home)
 }
@@ -198,14 +188,10 @@ async function onLogout() {
   font: inherit;
   color: inherit;
 }
-.scene-card:hover:not(:disabled) {
+.scene-card:hover {
   transform: translateY(-3px);
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border-base));
   box-shadow: 0 12px 34px rgb(0 0 0 / 10%);
-}
-.scene-card:disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
 }
 .scene-card.is-current {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border-base));
@@ -233,13 +219,6 @@ async function onLogout() {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.card-badge.is-lock {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--text-muted);
-  background: color-mix(in srgb, var(--text-muted) 10%, transparent);
-}
 .card-title {
   font-size: 19px;
   font-weight: 650;
@@ -266,11 +245,6 @@ async function onLogout() {
   background: var(--bg-page);
   border: 1px solid var(--border-base);
 }
-.card-hint {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
 .card-foot {
   margin-top: auto;
   padding-top: 12px;
@@ -280,9 +254,5 @@ async function onLogout() {
   font-size: 13px;
   font-weight: 600;
   color: var(--accent);
-}
-.card-enter.is-muted {
-  color: var(--text-muted);
-  font-weight: 500;
 }
 </style>

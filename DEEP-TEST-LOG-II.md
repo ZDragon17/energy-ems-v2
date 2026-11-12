@@ -398,3 +398,20 @@ information_schema 系统视图机器核对：
 - frontend `npm run build`（vite 生产构建）：EXIT 0 / 24.29s。chunk >500kB 提示为 echarts 体积建议（既知非缺陷）。
 - mobile `npm run build:h5`（uni 生产构建）：EXIT 0 / Build complete。
 - 今日 realtime.ts bfcache 修复经类型检查/54 单测/双端生产构建四重门确认无回归。
+
+---
+
+# R52-R53：用户报告修复——未订阅场景「所见即所得」（P2，前端修复）
+
+- **用户报告**：未订阅充电站平台的用户登录后看到「充电站平台未订阅」提示——所见即所得要求：没订阅的东西不该出现。
+- **根因定位**：`ScenePicker.vue` 设计为三业务场景**全列**（含未开通），未订阅场景以灰卡 + Lock 徽标「未开通」+「该场景尚未开通，请联系平台开通后使用」展示（原意：引导联系平台开通）。用户登录落地场景选择页即见充电站灰卡——违反所见即所得。
+- **修复（frontend）**：
+  - `ScenePicker.vue`：卡片数据源从 `TENANT_SCENES`（全列）改为 `userStore.availableScenes`（仅已订阅）；删除灰卡/Lock 徽标/「未开通」文案/card-hint/disabled 禁用态的全部模板与逻辑；清理 is-lock/is-locked/card-hint/is-muted 死 CSS；`enter()` 去掉 open 分支（已订阅才可能渲染）。
+  - `user.ts` 注释同步（「选择页仍会以灰卡展示」→「所见即所得：只展示已开通场景，无灰卡」）。
+- **验收（Playwright 实机，双向）**：
+  - 复现租户 A（id=16，storage+vpp、**无 evcs**）登录 → 落地 `/scene`：**仅「工商储/虚拟电厂」两卡**；零「充」字样、零「未开通」、零 lock 徽标/hint 元素、console 零错误（logs/r53-after-fix.png）；点入 → `/dashboard` 正常；主框架侧栏/顶栏同样零充电站痕迹。
+  - 反向回归租户 B（id=17，storage+evcs+vpp）→ **三卡齐**（工商储/光储充/虚拟电厂）、零「未开通」（logs/r53-all-scenes-control.png）——已订阅场景不受影响。
+  - vue-tsc 0 错误 + vitest 54/54 绿。
+- **一致性核查**：顶栏场景切换器本就只迭代 availableScenes（合规）；路由守卫仅对显式 URL 直访提示（用户主动行为不属所见即所得范畴）；单场景租户本就不进选择页（needsScenePicker ≥2 门槛，既有设计）；移动端 H5 无场景面（5 页全属工商储域），不受影响。
+- **清理**：两探针租户已停用（平台按设计无租户删除端点，客户实体只停用）；停用后登录 403「租户不存在或已停用」复验通过，不残留可登录账号。
+- **复现资产**：`logs/r53-scene-wysiwyg.cjs`（双向探针，改账号/密码/断言即可复用）。
