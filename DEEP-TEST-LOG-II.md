@@ -435,3 +435,19 @@ information_schema 系统视图机器核对：
   - vue-tsc 绿 + vitest 54/54 + mvn compile/package 绿；后端已重启新 jar（health 200）。
 - **安全面复查**：`replaceRoles` 租户分支本有归属校验（不得绑他租户角色）；平台（超管）分支无校验属可信角色操作面，维持现状。
 - **资产**：`logs/r54-roles-verify.py`（API 断言）、`logs/r54-roles-page.cjs`（实机断言）。
+
+---
+
+# R55：用户报告修复——租户自建角色不应在平台角色管理页可见（P2，前后端修复）
+
+- **用户报告**：租户管理员（test_a_admin/调通测试A）自建角色 ceshi111 后，平台超管的角色管理页也看到该角色（还带分配菜单/编辑/删除操作）——违反所见即所得。
+- **根因**：`/api/system/roles` 超管全视角对角色**不加 scope 过滤**（原设计「平台运维可见全部」）；R54 只隐藏了租户内置 admin 锚点，租户**自建**角色仍在平台页平铺。
+- **修复**：平台分支默认口径从「隐藏 admin 锚点」升级为「**只展示平台全局角色**（scope=PLATFORM）」——租户的角色（内置锚点 + 客户自建）一律归各租户门户组织管理；参数更名 `includeTenantAdmin` → `includeTenantRoles`（用户管理角色选择器显式传 true 拿全量，前端按所编辑用户租户过滤展示）；OrgRoleController 租户分支不变；Roles.vue 描述同步。
+- **验收（三层）**：
+  - API S1：平台页默认仅剩「超级管理员」（1 行），租户行 0（ceshi111/cut-test 自建/R166角色全部不可见）；
+  - API S2：`includeTenantRoles=true` 20 行（含 ceshi111 + 15 锚点）——用户管理选择器口径完好；
+  - API S3（租户隔离实测）：临时建 tenant3 用户（挂 9704 admin 锚点）→ `/api/org/roles` 只见本租户 2 行（ceshi111 + 租户管理员，均 调通测试A），测毕删除临时用户；
+  - 实机 `/admin/roles`（Playwright）：role rows=[超级管理员]、0 租户行、说明文案在位、console 零错误（logs/r54-roles-page.png 已更新）；`/admin/users` 编辑抽屉角色选择器正常。
+  - vue-tsc 0 错误 + mvn compile/package 绿；后端已重启（health 200）。
+- **能力边界说明**：平台侧不再能从角色管理页操作租户自建角色（分配菜单/编辑/删除）——这些动作本就是租户管理员在其门户的职责（截图1 证实租户侧操作齐备）；平台代管场景走用户管理挂角色即可。
+- **资产**：`logs/r55-roles-verify2.py`（三段断言）。

@@ -51,18 +51,19 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
      * {@inheritDoc}
      */
     @Override
-    public Page<RoleVO> pageRoles(int pageNum, int pageSize, String name, boolean includeTenantAdmin) {
+    public Page<RoleVO> pageRoles(int pageNum, int pageSize, String name, boolean includeTenantRoles) {
         LambdaQueryWrapper<SysRole> qw = new LambdaQueryWrapper<>();
         // 用户/角色各自管理：非超管只见本租户私有角色（PLATFORM 全局角色由平台侧维护）
         if (TenantContextHolder.isTenantScoped()) {
             qw.eq(SysRole::getScope, "TENANT");
             qw.eq(SysRole::getTenantId, TenantContext.getTenantId());
-        } else if (!includeTenantAdmin) {
-            // 平台视角默认隐藏各租户内置 admin 锚点（客户开通自动创建，一租户一条，
-            // 在客户角色管理页只读展示为「内置保留角色」）——平台角色管理页平铺它们只会
-            // 产生 N 个同名「租户管理员」噪音行；需要全部清单的场景（平台用户管理
-            // 给租户用户挂 admin 角色）显式传 includeTenantAdmin=true。
-            qw.and(w -> w.ne(SysRole::getCode, "admin").or().isNull(SysRole::getTenantId));
+        } else if (!includeTenantRoles) {
+            // 平台角色管理页只展示平台全局角色（所见即所得）：租户的角色——开通自带的
+            // admin 锚点与客户自建角色——都在各自客户门户的组织管理中维护，
+            // 平铺到平台页只会产生同名噪音与越界观感。
+            // 需要租户角色清单的场景（平台用户管理给租户用户挂角色）显式传
+            // includeTenantRoles=true，由前端按所编辑用户租户过滤展示。
+            qw.eq(SysRole::getScope, "PLATFORM");
         }
         qw.like(StringUtils.hasText(name), SysRole::getName, name);
         qw.orderByDesc(SysRole::getId);

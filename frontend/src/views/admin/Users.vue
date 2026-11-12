@@ -172,10 +172,10 @@ const form = reactive<Partial<UserRow>>({ username: '', nickname: '', roleIds: [
 
 onMounted(() => {
   // 角色是提权面、量级极小（个位数）；pageSize 拉大避免超 50 角色时下拉缺项。
-  // includeTenantAdmin=true：平台用户管理要能给租户用户挂 admin 角色，选择器需含内置锚点
-  //（角色管理页默认隐藏它们，两处口径不同是各自语义使然）
+  // includeTenantRoles=true：平台用户管理要能给租户用户挂角色（含租户自建），
+  // 选择器拿全量、按所编辑用户租户过滤展示（角色管理页默认只看平台全局角色）
   request
-    .get<unknown, { records?: RoleOption[] }>((isOrg.value ? '/org' : '/system') + '/roles', { params: { pageNum: 1, pageSize: 500, includeTenantAdmin: true } })
+    .get<unknown, { records?: RoleOption[] }>((isOrg.value ? '/org' : '/system') + '/roles', { params: { pageNum: 1, pageSize: 500, includeTenantRoles: true } })
     .then((res) => {
       roles.value = res.records ?? []
     })
