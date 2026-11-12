@@ -102,13 +102,22 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
         role.setName(req.getName());
         role.setRemark(req.getRemark());
         if (req.getId() == null) {
-            // 租户管理员建角色：强制 TENANT 作用域，且不得占用全局角色码 SUPER_ADMIN
+            // 保留角色码全视角禁占（SUPER_ADMIN=平台鉴权锚点，admin=租户开通自带锚点）：
+            // 平台侧建 admin code 的私有角色会让 assertRoleMutable 的内置保护误伤它，
+            // 且与开通流程自动创建的锚点重码造成绑定歧义（R103 走查补）
+            if ("SUPER_ADMIN".equalsIgnoreCase(req.getCode()) || "admin".equalsIgnoreCase(req.getCode())) {
+                throw new BusinessException(403, "保留角色码不可使用");
+            }
             if (scoped) {
-                if ("SUPER_ADMIN".equalsIgnoreCase(req.getCode())) {
-                    throw new BusinessException(403, "保留角色码不可使用");
-                }
+                // 租户管理员建角色：强制 TENANT 作用域（归属会话租户）
                 role.setTenantId(TenantContext.getTenantId());
                 role.setScope("TENANT");
+            } else {
+                // 平台超管建角色：落 PLATFORM 作用域（平台私有）——此前未设 scope/tenantId，
+                // 落库成 TENANT/1，导致「平台角色管理页只展示 PLATFORM」的口径查不到它
+                //（R103 走查实证：IT 反查失败），pageRoles 平台页建的角色平台页自己看不到
+                role.setTenantId(1L);
+                role.setScope("PLATFORM");
             }
             baseMapper.insert(role);
         } else {
@@ -194,6 +203,12 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     private void assertRoleMutable(SysRole role) {
         if (role == null) {
             throw new BusinessException(404, "角色不存在");
+        }
+        // 内置保护角色（SUPER_ADMIN / 各租户开通自带 admin 锚点）任何视角均不可改删：
+        // 实测缺陷（R103）：超管在平台角色页删掉了 id=1 的 SUPER_ADMIN——角色码是 Sa-Token
+        // 鉴权锚点，锚点被软删后登录角色判定直接失效。更新/删除/分配菜单三处共用本守卫。
+        if ("SUPER_ADMIN".equals(role.getCode()) || "admin".equals(role.getCode())) {
+            throw new BusinessException(403, "内置保留角色不可修改或删除");
         }
         if (TenantContextHolder.isTenantScoped()) {
             // 平台全局角色或他租户角色对客户侧不可见不可动：404 防探测（不泄露存在性）
