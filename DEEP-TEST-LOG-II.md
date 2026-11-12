@@ -371,3 +371,10 @@ information_schema 系统视图机器核对：
 - 后端共 2 个导出端点（billing 月账单 xlsx、report 自定义报表 xlsx），无 CSV 导出。
 - EasyExcel 写 String 值为**类型化文本单元格**——Excel 打开时不会按公式解释（与 CSV 注入机制本质不同，XLSX 天然免疫）；月账单行模型全部类型化字段（Long/BigDecimal/枚举态），无用户自由文本落格。
 - 文件名 URLEncoder + RFC 5987（%20 空格）——无 CRLF header 注入；导出归属校验 mustGetOwnedForExport 在位（复审 P3 修复持续生效）。
+
+## R47：文件上传面 + XssFilter 复核——无缺陷 ✅
+
+- 全后端 MultipartFile **0 命中**、前端 el-upload **0 命中**——平台无任何文件上传功能，上传攻击面不存在（XssFilter 的 multipart 跳过分支为防御性预留）。
+- XssFilter 复核：仅转义 query/form 参数（3 个入口全覆盖+副本返回），JSON 体不动（输出侧 Vue 转义兜底）——文档化设计，参数实体化显示为已知外观取舍。
+
+## R48：AI/LLM 集成面审计（进行中）
