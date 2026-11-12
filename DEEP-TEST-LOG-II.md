@@ -212,3 +212,11 @@
 - 业务代码入口仅 38KB + 路由级懒加载（页面 chunk 17-30KB/个）✅
 - 无重复依赖信号（echarts 全量引包问题 R8 已修，本轮 dist 无未注册图型回退）
 - 结论：构建产物健康；element-plus 桶属已知登记项（供应商库，升级时收敛）
+
+## 战役 III R29：Redis 停服故障注入实战（已收口）
+
+- **实测**：redis-cli shutdown nosave → 全站带会话请求 500「系统内部错误」（2s 超时快速失败生效，无线程占死——R22 修复的 timeout 2s 在真机验证）
+- **[P2→已修复] 故障语义误导**：真实异常为 QueryTimeoutException（Lettuce 2s 超时经 Spring DAO 转换）→ GlobalExceptionHandler 补 Redis 故障特判（类型/消息/根因链识别 + QueryTimeoutException）→ **503「缓存服务暂不可用，请稍后重试」**
+- 恢复验证：Redis 重启后全站复绿 ✅、全量单测回归 ✅
+- 架构级事实确认：Sa-Token 会话存 Redis → 停 Redis = 全站不可用（K8s 清单已配探针+依赖编排，编排层承接重启窗口）；本轮收敛的是错误语义可观测性
+- 故障注入方法论沉淀：服务级注入（redis-cli shutdown）比代码 mock 更接近真实，捕获了 mock 测不出的异常转换链

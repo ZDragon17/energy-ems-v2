@@ -193,8 +193,29 @@ public class GlobalExceptionHandler {
             log.warn("client aborted connection, skip error response: {}", rootMessage(e));
             return null;
         }
+        // Redis 故障特判（R29 实测）：Sa-Token 会话存 Redis，Redis 停服时所有带会话校验的
+        // 请求抛 QueryTimeoutException（Lettuce 2s 超时，Spring DAO 转换）——
+        // 返回 503 + 明确语义（依赖暂不可用），而非误导性的 500「系统内部错误」；
+        // K8s 清单已配 Redis 探针与启动依赖，停服窗口由编排层重启承接
+        if (isRedisFailure(e)) {
+            log.error("redis dependency unavailable: {}", rootMessage(e));
+            return Result.fail(503, "缓存服务暂不可用，请稍后重试");
+        }
         log.error("unhandled error", e);
         return Result.fail(500, "系统内部错误");
+    }
+
+    /** Redis 故障识别：异常类型/消息/根因链任一命中 Redis/QueryTimeout 特征 */
+    private static boolean isRedisFailure(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String cls = t.getClass().getName().toLowerCase();
+            String msg = String.valueOf(t.getMessage()).toLowerCase();
+            if (cls.contains("redis") || msg.contains("redis")
+                    || t instanceof org.springframework.dao.QueryTimeoutException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 客户端断连识别：AsyncRequestNotUsable 或根因为连接被中止/重置类 IOException */
