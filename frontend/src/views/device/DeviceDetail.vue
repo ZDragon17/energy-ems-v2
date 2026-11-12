@@ -56,7 +56,8 @@
       </el-col>
     </el-row>
 
-    <el-row :gutter="16" style="margin-top: 16px">
+    <!-- 设备加载成功才挂工作台卡片：404 深链不产生子卡片 API 噪音（R98） -->
+    <el-row v-if="device" :gutter="16" style="margin-top: 16px">
       <el-col :span="14">
         <DeviceLifecycleCard :device-id="deviceId" :device-name="device?.name" @scrapped="reload" />
       </el-col>
@@ -185,12 +186,14 @@ const productLabel = computed(() => {
 async function reload() {
   loading.value = true
   loadError.value = ''
+  device.value = null
   try {
     device.value = await getDevice(deviceId.value)
   } catch (e) {
-    // 403/404：拦截器已 toast；页面就地给明确错误态替代 "--" 空壳
-    loadError.value = e instanceof Error ? e.message : '设备加载失败'
-    device.value = null
+    // 403/404：拦截器已 toast；页面就地给明确错误态替代 "--" 空壳。
+    // 设备不存在时不再继续打实时状态查询（对 404 设备的每 30s 轮询只会刷屏 console）
+    loading.value = false
+    return
   } finally {
     loading.value = false
   }
@@ -198,6 +201,12 @@ async function reload() {
 }
 
 async function loadState() {
+  // 设备加载失败（404/403，见 loadError）时不再查询实时状态——对不存在设备的
+  // 每次轮询只会产生 console 噪音（R98 深链走查）
+  if (loadError.value || !device.value) {
+    stateRows.value = []
+    return
+  }
   stateLoading.value = true
   try {
     // 后端返回 Redis 键值 Map：统一转字符串展示

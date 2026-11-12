@@ -92,6 +92,9 @@ async function reload() {
   loading.value = true
   try {
     keys.value = (await listDeviceKeys(props.deviceId)) ?? []
+  } catch {
+    // 设备不存在（404）：就地空态，不产生 unhandled rejection 噪音（R98）
+    keys.value = []
   } finally {
     loading.value = false
   }
