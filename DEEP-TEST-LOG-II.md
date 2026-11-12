@@ -183,3 +183,9 @@
 - 重载后 handleUnauthorized 生效：清 access_token/roles + reLaunch 登录页 ✅
 - 边界确认：mobile H5 storage 与 Web 端独立（互不串扰）；深链 /pages/revenue/report 无 token 亦能渲染骨架（数据请求 401 触发跳转）
 - 结论：移动端认证边界完整
+
+## 战役 III R25：并发编辑冲突实测（已收口）
+
+- **[P2→已修复] 设备并发同 SN 创建**：check-then-insert 竞态，败者 500（sn 唯一索引兜住了数据但语义裸奔）→ DuplicateKeyException 捕获转 **409**（与 VPP/工单 CAS 同口径）；python 线程竞速实测 A=0/B=500 → 修复后 A=0/B=409 ✅
+- 测试数据清理（9619/9621 两个竞速设备已删）
+- 全量单测回归 ✅

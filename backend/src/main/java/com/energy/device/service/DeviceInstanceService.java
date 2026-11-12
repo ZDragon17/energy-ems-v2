@@ -140,7 +140,13 @@ public class DeviceInstanceService {
         entity.setTenantId(site.tenantId());
         entity.setStatus("offline");
         entity.setLastHeartbeat(LocalDateTime.now());
-        deviceInstanceMapper.insert(entity);
+        try {
+            deviceInstanceMapper.insert(entity);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // check-then-insert 竞态兜底（R25 并发实测）：预检查通过后并发方抢先插入，
+            // sn 唯一索引拒绝——转业务 409 而非裸 500（与 VPP 结算/工单 CAS 同口径）
+            throw new BusinessException(409, "SN 已存在（并发注册冲突）: " + req.getSn());
+        }
         // 生命周期留痕（M2.5）：注册即审计；留痕失败不阻断注册主流程
         try {
             com.energy.device.lifecycle.DeviceLifecycleEvent event =
