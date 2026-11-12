@@ -316,3 +316,24 @@ information_schema 系统视图机器核对：
 **与并行会话（R59-R185）的关系**：互补而非重复——并行会话主攻功能走查+部署+IEC104+场景选择页等新功能面，本战役主攻运行时实测+自动化资产+故障注入+性能优化+跨角色安全矩阵。两线合计修复 150+ 项。
 
 **收敛证据**：R32/R33/R34/R35/R36/R37/R38 连续 7 轮零 P1/P2 新发现；基线全部门（clean verify/build/vitest/type-check/深链/性能/安全/数据面/架构）全绿；后端 ：8081 运行健康。
+
+---
+
+# 战役 III 续篇（R39+ 持续走查模式）
+
+> 用户指令："什么时候我让你停才停，不说的话你就持续走查扫描，深度测试"。从 R39 起新开续篇台账。
+
+## R39：SQL 注入面全扫 + 租户断言覆盖核对（静态）——无缺陷 ✅
+
+- **SQL 注入面**：全后端 55 处 `query/queryForList/queryForObject`（JdbcTemplate）全部 `?` 参数化；全工程 `String.format + SELECT/INSERT/UPDATE/DELETE` **0 命中**；XML mapper 文件 **0 个**（工程不用 XML SQL）；`@Select/@Update/@Delete` 注解 SQL `${}` **0 命中**。结论：无字符串拼接 SQL 面。
+- **租户断言覆盖**：`assertSiteVisible/assertDeviceVisible` 分布 31 个文件（controller 6 + service 25）；逐一核对 12 个接收 siteId 的 Controller（ai/alert×2/billing/carbon/compute/dashboard/demand/device/evcs/oneline/report/revenue/tariff/vpp），全部在 controller 直查或 service 层有断言覆盖，无漏网端点。
+
+## R40：运行时横向越权矩阵实测（新租户用户 vs 全站点资源）——无泄漏 ✅ + P3 残留登记
+
+- **探针设计**：admin 现场创建无站点授权用户 r40viewer（uid 266，tenant 1），登录后对租户 3 站点 205 及全部站点作用域端点逐一探测（sites/devices/billing/evcs/computed-points/oneline/vpp 等 17 组合），测毕删除用户（已清理）。
+- **结果：0 泄漏**。站点作用域端点一律 `code=403 无权访问站点: 205`（assertSiteVisible 生效）；无授权用户 sites 列表为空；不可见站点的设备/命令面同样拿不到（devices@205 空）。此前探针误报（sites list "LEAK"）为探针自身分页包装判断缺陷，实为空 records，已修正判定逻辑。
+- **端点语义附验**：GET 打 PUT-only 路径 → 405；未知路径 → 404「接口不存在」（R39 期修复持续生效）；缺必填参数 → 400 带参数名。
+- **P3 登记（dev 库测试残留，两项，均不擅动）**：
+  1. `sys_tenant` 测试租户积压：id 4(走查测试租户)/5(R122停用)/11·12·13(R155×3)/14·15(r165×2) + `sys_role` 9716/9717/9718 + cut-test 租户 1 角色等先前轮次残留，累积出现在租户管理/角色管理列表。清理需跨表 FK 评估（tenant_id 引用面广），建议一次性清理脚本，待用户确认后执行。
+  2. **租户 1 名为 'cut-test'**：DB 证据 created==updated=2026-11-05 15:01（从未被改名）→ V48 种子 `MIN(COALESCE(NULLIF(nickname,''),username))` 把当时 tenant-1 内 ASCII 排序靠前的测试昵称 'cut-test' 选为主租户名（中文昵称排其后）。属迁移工件而非运行时缺陷；迁移已应用不可回改，改名属业务数据修正（建议「平台演示客户」或与白标一致的「源枢能源」），待用户确认。
+- 复现资产：`logs/r40-tenant-probe.py`（探针）、`logs/R40TenantQ.java`（DB 只读查证）。
