@@ -451,3 +451,22 @@ information_schema 系统视图机器核对：
   - vue-tsc 0 错误 + mvn compile/package 绿；后端已重启（health 200）。
 - **能力边界说明**：平台侧不再能从角色管理页操作租户自建角色（分配菜单/编辑/删除）——这些动作本就是租户管理员在其门户的职责（截图1 证实租户侧操作齐备）；平台代管场景走用户管理挂角色即可。
 - **资产**：`logs/r55-roles-verify2.py`（三段断言）。
+
+---
+
+# R56：平台侧/租户侧边界全量走查 + 产品物模型越界修复（P2）
+
+- **口径确立**：平台侧（/admin|platform 页 + 超管上下文）= 平台自有对象 + 跨租户运维面（客户/授权/菜单目录/审计/共享目录），须带归属标注；租户侧（场景页 + /org/* + 租户上下文）= 本租户业务数据与组织自服务。边界规则：租户私有对象不平铺进平台页；共享目录类（产品/告警模板/电价模板）= 平台行（tenant_id=1）+ 读共享 + 写仅超管。
+- **全量盘点（15 个 admin/platform 页 × 后端列表逐一核）**：
+  - ✅ 合规：角色（R55 修）、客户管理（平台职责）、菜单目录（全局）、模块授权（跨租户运维）、平台概览（聚合）、操作日志（租户分支过滤 46-47 + 平台审计面）、组织管理三页（org users/roles/user-sites 租户分支实测过滤）、用户管理（租户分支 + 平台归属列）、站点/设备分页（租户 eq 84/106、66）、告警规则（tenant eq + isTemplate 拆分）、电价方案/模板（tenant 盖章 + 平台行 1L + 写超管）、告警模板（1L 盖章 + 写超管）、看板配置（tenant eq + mustGetOwned）、报表模板（tenant eq + 归属校验）。
+  - ❌ **产品物模型（唯一违规面，4 处）**：create 不盖 tenantId（NULL 脏行风险）；list/get 无归属语义文档；写端点角色门 SUPER_ADMIN|admin 与告警/电价模板先例不一致（模块门 write"admin" 已在拦截器层挡租户——实测 403「平台管理功能仅平台方可用」，但角色门应同口径收紧）；Products.vue 写按钮无身份显隐（租户深链见不可用按钮）。
+- **修复**：
+  - ProductTemplateService.create：显式 `setTenantId(1L)`（平台共享目录行，防 NULL 脏行）+ 语义注释；
+  - ProductTemplateController create/update/delete、ThingModelController validate/publish/saveRegisterMap：角色门收紧 `@SaCheckRole("SUPER_ADMIN")`（6 处，对齐告警/电价模板先例，与模块门双层纵深）；读保持共享（租户设备接入向导选型依赖）；
+  - Products.vue：页头补「平台共享产品目录…维护仅超级管理员」；新建/编辑/删除按钮按 `canManage=isSuperAdmin` 显隐。
+- **验收（运行时）**：
+  - 超管建产品 → DB 实证 `tenant_id=1`（R56StampQ）；
+  - 租户账号（临时建 tenant3 用户）：读目录 200（共享目录 6 行）、写产品 403「无所需角色」、删平台产品 403 —— 双层门实测在位；
+  - 测毕清理临时产品/临时用户（均 200）；
+  - vue-tsc 0 错误 + vitest 54/54 + mvn compile/package 绿；后端已重启（health 200）。
+- **边界口径落档**：与 R54（角色锚点）/R55（租户自建角色）构成完整三分法——租户私有（平台页不可见）/平台私有（租户页不可见）/共享目录（平台行、读共享、写超管）。

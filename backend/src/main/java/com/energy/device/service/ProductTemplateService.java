@@ -63,12 +63,17 @@ public class ProductTemplateService {
     /**
      * 新建产品模板。
      *
+     * <p>产品模板是平台共享目录（协议/物模型编解码资产，同一设备型号跨客户复用）：
+     * 一律落平台行（tenant_id=1，与告警/电价模板同口径）——不盖章会插 NULL 脏行；
+     * 写入口已由模块门（write "admin"）+ 角色门双层限平台方。</p>
+     *
      * @param req 请求
      * @return 新实体
      */
     public ProductTemplate create(ProductTemplateRequest req) {
         ProductTemplate entity = new ProductTemplate();
         BeanUtils.copyProperties(req, entity);
+        entity.setTenantId(1L);
         if (entity.getStatus() == null) {
             entity.setStatus(1);
         }

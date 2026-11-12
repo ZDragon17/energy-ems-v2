@@ -1,7 +1,6 @@
 package com.energy.device.controller;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
-import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.result.Result;
 import com.energy.device.thingmodel.ThingModelService;
@@ -40,7 +39,7 @@ public class ThingModelController {
     /**
      * 校验物模型结构（发布前预检）。
      */
-    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @SaCheckRole("SUPER_ADMIN")
     @PostMapping("/validate")
     public Result<Boolean> validate(@RequestBody PublishRequest req) {
         thingModelService.validate(req.getModelJson());
@@ -50,7 +49,7 @@ public class ThingModelController {
     /**
      * 发布新版本（校验+兼容检查+快照）。
      */
-    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @SaCheckRole("SUPER_ADMIN")
     @PostMapping("/publish")
     public Result<ThingModelVersion> publish(@PathVariable Long productId,
                                         @RequestBody PublishRequest req) {
@@ -76,7 +75,7 @@ public class ThingModelController {
     /**
      * 保存寄存器映射（全量替换）。
      */
-    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @SaCheckRole("SUPER_ADMIN")
     @PostMapping("/register-map")
     public Result<List<ThingRegisterMap>> saveRegisterMap(@PathVariable Long productId,
                                                      @RequestBody List<ThingRegisterMap> mappings) {

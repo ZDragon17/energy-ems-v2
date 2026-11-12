@@ -1,9 +1,11 @@
 <template>
   <PageContainer>
     <template #title>产品物模型</template>
-    <template #description>产品模板、物模型版本化发布与 Modbus 寄存器映射</template>
+    <template #description>
+      平台共享产品目录（协议/物模型编解码资产，各租户设备接入向导选用）· 维护仅超级管理员
+    </template>
     <template #actions>
-      <el-button type="primary" @click="openProductDialog()">新建产品</el-button>
+      <el-button v-if="canManage" type="primary" @click="openProductDialog()">新建产品</el-button>
     </template>
 
     <ProTable ref="tableRef" :loader="loadProducts" :default-page-size="20">
@@ -21,8 +23,10 @@
         <template #default="{ row }">
           <el-button link type="primary" @click="openThingModel(row)">物模型</el-button>
           <el-button link type="primary" @click="openRegisterMap(row)">寄存器映射</el-button>
-          <el-button link type="primary" @click="openProductDialog(row)">编辑</el-button>
-          <el-button link type="danger" @click="onDeleteProduct(row)">删除</el-button>
+          <template v-if="canManage">
+            <el-button link type="primary" @click="openProductDialog(row)">编辑</el-button>
+            <el-button link type="danger" @click="onDeleteProduct(row)">删除</el-button>
+          </template>
         </template>
       </el-table-column>
     </ProTable>
@@ -185,6 +189,7 @@ import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import ThingModelEditor from '@/components/ThingModelEditor.vue'
 import { fmtTime } from '@/utils/format'
+import { useUserStore } from '@/stores/user'
 import {
   diffModels,
   isDiffEmpty,
@@ -212,6 +217,10 @@ import {
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const current = ref<ProductTemplate | null>(null)
+// 产品目录是平台协议资产：维护（新建/编辑/删除/发布/寄存器写入）仅超管（后端角色门+模块门双层）
+// ——写按钮按身份显隐，租户账号深链进本页只见只读面（所见即所得）
+const userStore = useUserStore()
+const canManage = computed(() => userStore.isSuperAdmin)
 
 const modelVisible = ref(false)
 const draftJson = ref('')
