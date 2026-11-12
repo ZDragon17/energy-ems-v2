@@ -25,6 +25,8 @@
           <el-option label="已确认" value="ack" />
           <el-option label="已恢复" value="recovered" />
         </el-select>
+        <!-- 导出与列表同筛选口径（级别/状态），单次上限 5000 行 -->
+        <el-button :loading="exporting" @click="onExport">导出</el-button>
       </template>
 
       <el-table-column type="selection" width="42" :selectable="selectableRow" />
@@ -77,7 +79,7 @@ import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtTime } from '@/utils/format'
-import { listAlerts, ackAlert, recoverAlert, batchRecoverAlerts } from '@/api/alert'
+import { listAlerts, ackAlert, recoverAlert, batchRecoverAlerts, exportAlertRecords } from '@/api/alert'
 import { createFromAlert } from '@/api/workorder'
 import { useRouter } from 'vue-router'
 import { listDevices } from '@/api/device'
@@ -96,6 +98,26 @@ const tableRef = ref<InstanceType<typeof ProTable>>()
 const selected = ref<Array<{ id: number; status: string }>>([])
 const level = ref('')
 const status = ref('')
+
+const exporting = ref(false)
+/** 导出告警记录：与列表同筛选（级别/状态），blob 下载按当前日期命名 */
+async function onExport() {
+  exporting.value = true
+  try {
+    const blob = (await exportAlertRecords({
+      level: level.value || undefined,
+      status: status.value || undefined
+    })) as unknown as Blob
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `告警记录-${new Date().toISOString().slice(0, 10)}.xlsx`
+    a.click()
+    URL.revokeObjectURL(url)
+  } finally {
+    exporting.value = false
+  }
+}
 
 /** 超管租户下钻（后端 /api/alert/records 支持 tenantId 参数；列表默认按会话租户过滤） */
 const isSuperAdmin = userStore.isSuperAdmin

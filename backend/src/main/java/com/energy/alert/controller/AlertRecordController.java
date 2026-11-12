@@ -8,6 +8,7 @@ import com.energy.alert.entity.AlertRecord;
 import com.energy.alert.service.AlertRecordService;
 import com.energy.common.result.Result;
 import com.energy.common.support.SiteScopeSupport;
+import com.energy.common.excel.ExcelExport;
 import com.energy.system.aop.OpLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +18,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import jakarta.servlet.http.HttpServletResponse;
+
+import java.util.List;
+import java.util.Map;
 
 import java.util.List;
 import java.util.Map;
@@ -99,5 +105,36 @@ public class AlertRecordController {
     public Result<Integer> batchRecover(@RequestBody Map<String, List<Long>> body) {
         List<Long> ids = body == null ? List.of() : body.getOrDefault("ids", List.of());
         return Result.success(alertRecordService.recoverBatch(ids));
+    }
+
+    /**
+     * 导出告警记录（xlsx）：与列表同筛选口径（站点/级别/状态），租户隔离由服务层保证。
+     * 单次上限 5000 行（页查询口径），超量请缩小筛选窗口。
+     */
+    @GetMapping("/export")
+    public void export(@RequestParam(required = false) Long siteId,
+                       @RequestParam(required = false) String level,
+                       @RequestParam(required = false) String status,
+                       @RequestParam(required = false) Long tenantId,
+                       HttpServletResponse response) {
+        Page<AlertRecordVO> page = siteScopeSupport.withTenantSiteScope(
+                tenantId, () -> alertRecordService.page(siteId, level, status, 1, 5000));
+        List<List<String>> head = List.of(
+                List.of("级别"), List.of("指标"), List.of("读数"), List.of("消息"),
+                List.of("状态"), List.of("发生时间"), List.of("确认时间"), List.of("恢复时间"));
+        java.util.List<List<Object>> body = new java.util.ArrayList<>();
+        for (AlertRecordVO v : page.getRecords()) {
+            body.add(java.util.List.of(
+                    v.getLevelLabel(),
+                    String.valueOf(v.getMetric()),
+                    v.getValue() == null ? "" : v.getValue().toPlainString(),
+                    v.getMessage() == null ? "" : v.getMessage(),
+                    String.valueOf(v.getStatus()),
+                    v.getOccurTime() == null ? "" : v.getOccurTime().toString(),
+                    v.getAckTime() == null ? "" : v.getAckTime().toString(),
+                    v.getRecoverTime() == null ? "" : v.getRecoverTime().toString()));
+        }
+        ExcelExport.write(response, "告警记录-" + (siteId == null ? "全部站点" : "站点" + siteId) + ".xlsx",
+                "告警记录", head, body);
     }
 }

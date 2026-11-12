@@ -37,6 +37,7 @@ public class DeviceInstanceController {
     private final DeviceInstanceService deviceInstanceService;
     private final TelemetryService telemetryService;
     private final DeviceCommandService deviceCommandService;
+    private final com.energy.device.mapper.ProductTemplateMapper productTemplateMapper;
 
     /** 列表（按站点/产品/状态过滤） */
     @GetMapping
@@ -44,6 +45,39 @@ public class DeviceInstanceController {
                                             @RequestParam(required = false) Long productId,
                                             @RequestParam(required = false) String status) {
         return Result.success(deviceInstanceService.list(siteId, productId, status));
+    }
+
+    /**
+     * 导出设备台账（xlsx）：与列表同筛选口径（站点/产品/状态）。
+     * 产品维度（名称/厂商/型号）由 product_template 反查补齐。
+     */
+    @GetMapping("/export")
+    public void export(@RequestParam(required = false) Long siteId,
+                       @RequestParam(required = false) Long productId,
+                       @RequestParam(required = false) String status,
+                       jakarta.servlet.http.HttpServletResponse response) {
+        List<DeviceInstance> devices = deviceInstanceService.list(siteId, productId, status);
+        Map<Long, com.energy.device.entity.ProductTemplate> products =
+                productTemplateMapper.selectList(null).stream()
+                        .collect(java.util.stream.Collectors.toMap(
+                                com.energy.device.entity.ProductTemplate::getId, p -> p));
+        List<List<String>> head = List.of(
+                List.of("SN"), List.of("名称"), List.of("产品"), List.of("厂商"), List.of("型号"),
+                List.of("状态"), List.of("协议"), List.of("最后心跳"));
+        List<List<Object>> body = new java.util.ArrayList<>();
+        for (DeviceInstance d : devices) {
+            var p = products.get(d.getProductId());
+            body.add(java.util.List.of(
+                    d.getSn(),
+                    d.getName() == null ? "" : d.getName(),
+                    p == null || p.getName() == null ? "" : p.getName(),
+                    p == null || p.getManufacturer() == null ? "" : p.getManufacturer(),
+                    p == null || p.getModel() == null ? "" : p.getModel(),
+                    d.getStatus() == null ? "" : d.getStatus(),
+                    d.getProtocol() == null ? "" : d.getProtocol(),
+                    d.getLastHeartbeat() == null ? "" : d.getLastHeartbeat().toString()));
+        }
+        com.energy.common.excel.ExcelExport.write(response, "设备台账", "设备台账", head, body);
     }
 
     /** 详情 */

@@ -4,6 +4,7 @@
     <template #description>全部接入设备的运行状态总览</template>
     <template #actions>
       <!-- 写操作按后端 @SaCheckRole(admin) 对齐：普通用户隐藏写按钮 -->
+      <el-button :loading="exporting" @click="onExport">导出台账</el-button>
       <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建设备</el-button>
     </template>
 
@@ -87,11 +88,29 @@ import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useUserStore } from '@/stores/user'
 import { listDevices, createDevice, updateDevice, deleteDevice, type Device } from '@/api/device'
+import { exportDeviceLedger } from '@/api/device'
 import { listSites, type Site } from '@/api/site'
 import { listProducts, type ProductTemplate } from '@/api/product'
 
 const userStore = useUserStore()
 const isAdmin = computed(() => userStore.isAdmin)
+
+const exporting = ref(false)
+/** 导出设备台账：与列表同站点筛选，blob 下载（产品维度由后端补齐） */
+async function onExport() {
+  exporting.value = true
+  try {
+    const blob = (await exportDeviceLedger({ siteId: siteId.value })) as unknown as Blob
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `设备台账-${new Date().toISOString().slice(0, 10)}.xlsx`
+    a.click()
+    URL.revokeObjectURL(url)
+  } finally {
+    exporting.value = false
+  }
+}
 const CATEGORY_LABELS: Record<string, string> = {
   pcs: 'PCS',
   inverter: '逆变器',

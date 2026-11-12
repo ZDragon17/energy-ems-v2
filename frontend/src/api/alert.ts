@@ -54,3 +54,8 @@ export function recoverAlert(id: number) {
 export function batchRecoverAlerts(ids: number[]) {
   return request.post<unknown, number>('/alert/records/batch-recover', { ids })
 }
+
+/** 导出告警记录（xlsx blob）：与列表同筛选口径（级别/状态），单次上限 5000 行 */
+export function exportAlertRecords(params: { level?: string; status?: string }) {
+  return request.get('/alert/records/export', { responseType: 'blob', params })
+}
