@@ -380,3 +380,8 @@ information_schema 系统视图机器核对：
 ## R48：AI/LLM 集成面审计（进行中）
 - LlmClient 健壮：显式启用门（base-url 空→503 明确提示）、连接 5s/请求 60s 双超时、API key 不落日志、错误体 300 字符截断、非 2xx→503 带状态码、content path null 安全。
 - **全前端 v-html 0 命中**——AI 洞察卡片显式纯文本渲染（极简 Markdown 行解析，避免 v-html），prompt 注入→XSS 链在渲染层闭合；洞察数据外送面仅为本地网关（127.0.0.1:3425 dev / 可配置）。
+
+## R49：Redis 键生命周期审计——无缺陷 ✅
+
+- 5 个 Redis 使用方逐一核对 TTL/补偿：TelemetryService（put+expire 失败删补偿，R30 期修复在位）、LoginRateLimiter（increment+expire 同口径补偿）、AlertSilenceService（静默值键带 TTL；索引 Set 无 TTL 但按 Set 语义有界 ≤规则数且 listActive 清扫过期成员）、DashboardQueryService（只读）、Sa-Token（框架自管）。
+- Dashboard 两处 IN 拼接 SQL 复核：`Collections.nCopies(size,"?")` 占位符 + 参数数组——全参数化，非注入。
