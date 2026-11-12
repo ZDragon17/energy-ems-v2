@@ -408,15 +408,13 @@ onMounted(() => {
     })
     .catch(() => { /* 站点列表失败时仍可用全局默认 */ })
   void loadTemplates()
-  // 无任何站点且停在「全局默认(site=0)」时，后端 currentScheme(0) 会因站点不可见/无方案报 404；
-  // 空数据态下不必查当前方案，保持空态文案即可（数据清空场景走查 R63）
-  if (siteId.value !== 0 || sites.value.length > 0) {
-    void loadCurrent()
-  }
+  void loadCurrent() // 内部对 site=0 半配置态自兜底
 })
 
 async function loadCurrent() {
-  if (siteId.value === 0 && sites.value.length === 0) {
+  // 全局默认（site=0）没有站点级生效方案的概念：后端 currentScheme(0) 会 404，
+  // 初始加载与用户手动切换都跳过，保持空态（0→1 走查 R64）
+  if (siteId.value === 0) {
     currentSchemeId.value = undefined
     return
   }
@@ -430,9 +428,9 @@ function onSiteChange() {
   refresh()
 }
 
-/** 后端按站点返回裸数组：客户端切片；无站点且选全局默认时不发请求（空数据态） */
+/** 后端按站点返回裸数组：客户端切片；全局默认(site=0) 无站点方案概念，直接空态 */
 async function loadSchemes(params: { page: number; size: number }) {
-  if (siteId.value === 0 && sites.value.length === 0) {
+  if (siteId.value === 0) {
     return { records: [], total: 0 }
   }
   const all = (await listSchemesBySite(siteId.value)) || []

@@ -48,13 +48,23 @@ public class AiForecastService {
 
     /**
      * 次日充放电建议；能拿到负荷预测时按净负荷（负荷 − 光伏）封顶放电，拿不到时退回无约束版。
+     *
+     * <p>站点尚未绑定费率方案 / 方案缺分时时段（0→1 建站后的常见半配置态）属
+     * 可预期的「暂无建议」：返回空建议交由前端卡片走空态，不抛业务错误
+     * （计费引擎的拒绝语义不受影响——纯函数 resolveWindow 仍要求完整时段）。</p>
      */
     @Observed(name = "energy.ai.forecast.recommend")
     public DispatchOptimizer.Recommendation recommend(Long siteId, LocalDate target) {
         Site site = query.mustGetSite(siteId);
         BigDecimal batteryKw = query.storagePowerKw(site);
         int[] pcts = query.chargeDischargePct(siteId);
-        DispatchOptimizer.TouWindow window = query.touWindow(siteId);
+        DispatchOptimizer.TouWindow window;
+        try {
+            window = query.touWindow(siteId);
+        } catch (com.energy.common.exception.BusinessException e) {
+            // 半配置态：返回空建议，前端卡片走空态（不写错误日志，避免控制台噪音）
+            return new DispatchOptimizer.Recommendation(List.of(), List.of(), BigDecimal.ZERO);
+        }
         return dispatchOptimizer.recommend(batteryKw, pcts[0], pcts[1], window, netLoadOrNull(site, target));
     }
 
