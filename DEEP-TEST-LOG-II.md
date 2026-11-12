@@ -229,3 +229,9 @@ R30 发现并行会话新增的 9 个写端点全部缺 @OpLog 审计（金额�
 - VppDispatchController：create（调度录入）
 - AlertSilenceController：silence/clear（静默开启/解除——横向压制告警的入口）
 - 回归：全量单测 ✅；@OpLog 全仓 56→65 处
+
+## 战役 III R31：OpLog 批收口验证（已收口）
+
+- R30 @OpLog 批（9 端点）后的全量 verify：113 IT + 全量单测 **0 失败**（首次失败为 repackage jar 锁，停后端重跑即绿）
+- 最终后端已用验证过的 jar 重启（health UP）
+- 流程警示（方法论）：verify 前必须停 8081 实例——Windows 文件锁会让 repackage 失败，假红掩盖真实测试结果
