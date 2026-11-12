@@ -392,3 +392,9 @@ information_schema 系统视图机器核对：
 - TenantModuleProviderImpl 行级拆分正确：过期行（expiresAt ≤ now）归 expired 集、不进 enabled 集——过期模块自动降级为未开通；NULL=永久；进程内 60s TTL 缓存 + invalidate 钩子（停用模块 60s 内生效，多实例最多滞后一个 TTL，注释文档化）。
 - DB 实证 40 行 tenant_module：tenant1 全模块（reports 2027-12 到期）、tenant3 有期授权（2026-12 到期）与 vpp enabled=0、tenant4 部分模块——数据与代码语义一致，无过期行混入 enabled。
 - SSE 回归实测：`event:connected data:"ok"` 首帧正常（今日 bfcache 修复未破坏既有路径）。
+
+## R51：双端生产构建回归门——全绿 ✅
+
+- frontend `npm run build`（vite 生产构建）：EXIT 0 / 24.29s。chunk >500kB 提示为 echarts 体积建议（既知非缺陷）。
+- mobile `npm run build:h5`（uni 生产构建）：EXIT 0 / Build complete。
+- 今日 realtime.ts bfcache 修复经类型检查/54 单测/双端生产构建四重门确认无回归。
