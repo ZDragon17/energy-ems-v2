@@ -16,12 +16,15 @@ public interface ISysRoleService extends IService<SysRole> {
     /**
      * 分页查询角色。
      *
-     * @param pageNum  页码
-     * @param pageSize 每页条数
-     * @param name     角色名称模糊匹配，可空
+     * @param pageNum            页码
+     * @param pageSize           每页条数
+     * @param name               角色名称模糊匹配，可空
+     * @param includeTenantAdmin 平台视角是否包含各租户内置 admin 锚点角色（仅平台分支生效；
+     *                           租户分支恒见本租户全部角色）。角色管理页传 false 隐藏
+     *                           「客户开通自动创建」的 N 条同名锚点，用户管理角色选择器传 true
      * @return 分页结果
      */
-    Page<RoleVO> pageRoles(int pageNum, int pageSize, String name);
+    Page<RoleVO> pageRoles(int pageNum, int pageSize, String name, boolean includeTenantAdmin);
 
     /**
      * 新增或修改角色。

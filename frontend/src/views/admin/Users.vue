@@ -105,7 +105,7 @@
         <el-form-item label="角色">
           <!-- 后端 UserSaveReq/UserVO 均走 roleIds（Long 列表），无 role 字符串字段 -->
           <el-select v-model="form.roleIds" multiple placeholder="选择角色" style="width: 100%">
-            <el-option v-for="r in roles" :key="r.id" :label="r.name" :value="r.id" />
+            <el-option v-for="r in roleOptions" :key="r.id" :label="roleLabel(r)" :value="r.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="状态" v-if="form.id">
@@ -152,6 +152,9 @@ interface RoleOption {
   id: number
   code: string
   name: string
+  /** 平台全视角区分归属：TENANT 角色带租户（PLATFORM 全局为空） */
+  tenantId?: number
+  tenantName?: string
 }
 
 // 用户管理双域复用：/org/users = 租户自服务（服务层按会话租户分流）；/admin|system = 平台全视角
@@ -168,9 +171,11 @@ const roles = ref<RoleOption[]>([])
 const form = reactive<Partial<UserRow>>({ username: '', nickname: '', roleIds: [], password: '' })
 
 onMounted(() => {
-  // 角色是提权面、量级极小（个位数）；pageSize 拉大避免超 50 角色时下拉缺项
+  // 角色是提权面、量级极小（个位数）；pageSize 拉大避免超 50 角色时下拉缺项。
+  // includeTenantAdmin=true：平台用户管理要能给租户用户挂 admin 角色，选择器需含内置锚点
+  //（角色管理页默认隐藏它们，两处口径不同是各自语义使然）
   request
-    .get<unknown, { records?: RoleOption[] }>((isOrg.value ? '/org' : '/system') + '/roles', { params: { pageNum: 1, pageSize: 500 } })
+    .get<unknown, { records?: RoleOption[] }>((isOrg.value ? '/org' : '/system') + '/roles', { params: { pageNum: 1, pageSize: 500, includeTenantAdmin: true } })
     .then((res) => {
       roles.value = res.records ?? []
     })
@@ -179,6 +184,25 @@ onMounted(() => {
 
 function isAdminCode(code?: string): boolean {
   return code === 'SUPER_ADMIN' || code === 'admin'
+}
+
+/**
+ * 角色下拉选项（平台全视角）：编辑既有用户时只给 平台全局角色 + 该用户所属租户的角色——
+ * 各租户开通自带的「租户管理员」同名锚点逐条平铺既不可辨认，也没必要看别的租户的。
+ * 新建（租户未定）与租户自服务视角展示全部（租户分支由后端按会话租户过滤）。
+ */
+const roleOptions = computed<RoleOption[]>(() => {
+  if (isOrg.value || !form.tenantId) {
+    return roles.value
+  }
+  return roles.value.filter((r) => r.tenantId == null || r.tenantId === form.tenantId)
+})
+
+/** 平台视角下 TENANT 角色追加租户名标注，同名「租户管理员」可辨认 */
+function roleLabel(r: RoleOption): string {
+  return !isOrg.value && r.tenantId != null
+    ? `${r.name}（${r.tenantName || '租户 ' + r.tenantId}）`
+    : r.name
 }
 
 function isAdminRow(row: UserRow): boolean {

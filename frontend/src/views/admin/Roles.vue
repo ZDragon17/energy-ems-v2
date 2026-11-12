@@ -1,7 +1,12 @@
 <template>
   <PageContainer>
     <template #title>角色管理</template>
-    <template #description>角色维护与菜单权限分配 · 写操作仅超级管理员</template>
+    <template #description>
+      角色维护与菜单权限分配 · 写操作仅超级管理员
+      <template v-if="!isOrg">
+        · 各租户的「租户管理员」为开通自动创建的内置角色，在各自客户门户的组织管理中维护，此处不重复展示
+      </template>
+    </template>
     <template #actions>
       <el-button v-if="canWrite" type="primary" @click="openDialog()">新建角色</el-button>
     </template>

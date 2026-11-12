@@ -415,3 +415,23 @@ information_schema 系统视图机器核对：
 - **一致性核查**：顶栏场景切换器本就只迭代 availableScenes（合规）；路由守卫仅对显式 URL 直访提示（用户主动行为不属所见即所得范畴）；单场景租户本就不进选择页（needsScenePicker ≥2 门槛，既有设计）；移动端 H5 无场景面（5 页全属工商储域），不受影响。
 - **清理**：两探针租户已停用（平台按设计无租户删除端点，客户实体只停用）；停用后登录 403「租户不存在或已停用」复验通过，不残留可登录账号。
 - **复现资产**：`logs/r53-scene-wysiwyg.cjs`（双向探针，改账号/密码/断言即可复用）。
+
+---
+
+# R54：用户报告修复——平台角色管理页「租户管理员」重复刷屏（P2，前后端修复）
+
+- **用户报告**：后台管理员登录，角色管理中「租户管理员」重复一大片，且操作列全部显示「内置保留角色（由平台管理，不可在此操作）」。
+- **根因（两部分叠加）**：
+  1. **设计行为**：客户开通流程每租户自动创建一条内置 `admin` 锚点角色（code=admin、TENANT 作用域，TenantService:127，租户隔离所需）——N 租户 → N 条同名行，不是 bug；
+  2. **展示缺陷**：平台角色管理页（`/admin/roles` → `/api/system/roles` 超管全视角）对全部租户的角色行**不加过滤平铺**，把这些本平台不可操作、只在各租户组织管理中有意义的锚点全部刷出来；「内置保留角色」提示是第三轮走查 D2 的防提权保护（正确），只是不该在这个页面见到这些行。截图里大量行还叠加了 R122/R155/R165/R166 轮遗留的测试租户（已登记 P3 卫生清理）。
+- **修复**：
+  - **后端**：`pageRoles` 增加 `includeTenantAdmin` 参数——平台分支默认排除「租户内置 admin 锚点」（`code='admin' AND tenant_id IS NOT NULL`）；`SystemRoleController` 暴露同名 query 参数（默认 false）；`OrgRoleController` 租户分支传 true（租户视角仍见本租户锚点，只读保护展示不变）。
+  - **前端 Roles.vue**：平台页描述补说明「各租户的『租户管理员』为开通自动创建的内置角色，在各自客户门户的组织管理中维护，此处不重复展示」。
+  - **前端 Users.vue**：平台用户管理角色选择器显式 `includeTenantAdmin=true`（须能给租户用户挂 admin 角色）；选项按所编辑用户的 `tenantId` 过滤为「平台全局 + 该租户」，TENANT 角色加租户名标注（「租户管理员（XXX）」）——同名锚点可辨认、不再跨租户噪音。
+- **验收**：
+  - API 三段：默认口径 4 行 0 锚点（R166角色/ops-view-role/cut-test-role/超级管理员）；`includeTenantAdmin=true` 19 行含 15 条锚点（用户管理口径正常）。
+  - 实机 `/admin/roles`（Playwright）：0 条「租户管理员」、说明文案在位、「内置保留」提示仅剩 SUPER_ADMIN 行 1 条、console 零错误（logs/r54-roles-page.png）。
+  - 实机 `/admin/users` 编辑抽屉：角色下拉仅「平台全局 + 该用户租户」选项，标注「租户管理员（R53全场景对照）」。
+  - vue-tsc 绿 + vitest 54/54 + mvn compile/package 绿；后端已重启新 jar（health 200）。
+- **安全面复查**：`replaceRoles` 租户分支本有归属校验（不得绑他租户角色）；平台（超管）分支无校验属可信角色操作面，维持现状。
+- **资产**：`logs/r54-roles-verify.py`（API 断言）、`logs/r54-roles-page.cjs`（实机断言）。

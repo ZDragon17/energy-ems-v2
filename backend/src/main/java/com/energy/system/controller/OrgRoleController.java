@@ -37,12 +37,12 @@ public class OrgRoleController {
         this.roleService = roleService;
     }
 
-    /** 分页查询本租户角色。 */
+    /** 分页查询本租户角色（租户视角恒含本租户内置 admin 锚点，只读保护展示）。 */
     @GetMapping
     public Result<Page<RoleVO>> page(@RequestParam(defaultValue = "1") int pageNum,
                                      @RequestParam(defaultValue = "10") int pageSize,
                                      @RequestParam(required = false) String name) {
-        return Result.success(roleService.pageRoles(pageNum, pageSize, name));
+        return Result.success(roleService.pageRoles(pageNum, pageSize, name, true));
     }
 
     /** 新建本租户角色（租户归属由服务层强制）。 */
