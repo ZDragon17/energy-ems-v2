@@ -285,3 +285,9 @@ information_schema 系统视图机器核对：
 - clean verify 全量（单测 + 113 IT 跨模块集成）从零跑绿 ✅
 - 覆盖跨模块链路：遥测→告警（AlertFlowIT）、遥测→计费（TariffReconciliationIT）、遥测→收益（RevenueReconciliationIT）、结算→快照（VppSettlementPriceTraceIT）、设备→生命周期（DeviceLifecycleIT）、命令→ACK（DeviceCommandFlowIT）
 - 最终拉起 + 全端点冒烟 ✅
+
+## 战役 III R38：响应式断点矩阵实测（已收口）
+
+- Playwright 实测：768/1024/1440 三视口 × 5 核心页面（dashboard/alert-center/revenue/sites/evcs-dashboard）
+- 结果：**15 组合零横向溢出** ✅（R8 响应式折叠修复 + R174 EVCS 汇总条窄屏换行修复持续生效）
+- 结论：全站响应式健康
