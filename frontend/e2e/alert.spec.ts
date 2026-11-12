@@ -73,15 +73,23 @@ test.describe('告警中心', () => {
 
     // 预清理：ACK 掉该规则的历史活动告警——告警去重（同规则+设备 30min 内有 active 则抑制）
     // 会在历史 active 未处理时压住本次新告警（实测粘性失败根因）
-    const actives = await page.request.get('/api/alert/records', {
+    // 预清理：recover 该规则下全部 active/ack 记录（dedup 口径二者均拦新告警）。
+    // 只清 active 会留下 ack 记录永久抑制后续同规则+设备的告警，spec 不可重复运行（R103 实证）
+    const stale = await page.request.get('/api/alert/records', {
       headers: auth,
-      params: { status: 'active', page: 1, size: 100 }
+      params: { page: 1, size: 100 }
     })
-    const activeRows = ((await actives.json()) as { data: { records?: Array<{ id: number; ruleId?: number }> } }).data?.records ?? []
-    // 链是「首中即断」：实际落库的规则可能是任一候选（全局规则常先命中），全量预清理
     const candidateIds = new Set(candidates.map((r) => Number(r.id)))
-    for (const a of activeRows.filter((a) => candidateIds.has(Number(a.ruleId)))) {
-      await page.request.post(`/api/alert/records/${a.id}/ack`, { headers: auth }).catch(() => {})
+    const staleIds = (((await stale.json()) as {
+      data: { records?: Array<{ id: number; ruleId?: number; status?: string }> }
+    }).data?.records ?? [])
+      .filter((a) => candidateIds.has(Number(a.ruleId)) && (a.status === 'active' || a.status === 'ack'))
+      .map((a) => a.id)
+    if (staleIds.length) {
+      await page.request.post('/api/alert/records/batch-recover', {
+        headers: auth,
+        data: { ids: staleIds }
+      }).catch(() => {})
     }
 
     const keyRes = await page.request.post(`/api/device-auth/devices/${device!.id}/keys`, {
@@ -124,7 +132,10 @@ test.describe('告警中心', () => {
       const rowsJson = ((await rec.json()) as {
         data: { records?: Array<{ ruleId?: number; value?: unknown }> }
       }).data
-      landed = (rowsJson?.records ?? []).some((r) => String(r.value) === String(marker))
+      // 数值近似比较：DB NUMERIC(18,4) 回读 "31.0900"，String(marker)="31.09" 精确匹配恒 false
+      landed = (rowsJson?.records ?? []).some(
+        (r) => Math.abs(Number(r.value) - marker) < 0.01
+      )
     }
     expect(landed, '10s 内应看到 marker 告警落库').toBeTruthy()
 
@@ -132,15 +143,28 @@ test.describe('告警中心', () => {
     await login(page)
     await page.goto('/alert/center')
 
+    // 从 API 拿最新一条 temperature 告警的 id（消息模板可能不含数值，不能按 hasText(marker) 定位），
+    // 然后按 ID 列在 UI 中定位同一行（ID 是主键，全库唯一）
+    const latest = await page.request.get('/api/alert/records', {
+      headers: auth,
+      params: { page: 1, size: 10 }
+    })
+    const latestRows = ((await latest.json()) as {
+      data: { records?: Array<{ id: number; ruleId?: number }> }
+    }).data?.records ?? []
+    const targetAlertId = latestRows.find((r) => candidateIds.has(Number(r.ruleId)))?.id
+    expect(targetAlertId, 'API 应能查到候选规则的新告警').toBeTruthy()
+
     // 用独异读数定位新告警行（消息模板含本次 value，抖动值全库唯一）
     const targetRow = page
-      .locator('.el-table__body tr', { hasText: String(marker) })
+      .locator('.el-table__body tr', { hasText: String(targetAlertId) })
       .first()
     await expect(targetRow).toBeVisible({ timeout: 10_000 })
     await expect(targetRow).toContainText('活动')
 
-    // 钉住行身份（首列 ID）：确认后表格重载，动态定位会漂移
-    const alertId = (await targetRow.locator('td').first().innerText()).trim()
+    // 钉住行身份：首列是 selection 复选框，ID 在第二列（含 selection 的表格列序）
+    const cells = targetRow.locator('td')
+    const alertId = (await cells.nth(1).innerText()).trim()
     expect(alertId).not.toBe('')
 
     // 行内点「确认」（exact 区分「已确认」胶囊文本）
