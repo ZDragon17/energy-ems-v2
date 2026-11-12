@@ -77,15 +77,25 @@ public class TelemetryService {
         doReport(req, "simulator");
     }
 
+    /** 让位窗口（秒）：真实上报停止该时长后模拟器恢复（同 simulate() 的恢复节奏）。 */
+    private static final long EXTERNAL_REPORT_WINDOW_SECONDS = 600;
+
     /**
      * 该 SN 最近 10 分钟内是否被真实设备通道（MQTT/API-Key）上报过——
      * 模拟器对这类桩停止合成上报，避免两路数据源对同一累计量写不同基线
      * （0→1 走查 R65 实测：模拟器 idle=0 与 API-Key 的充电读数交错，
      * charge_session 电量差分被污染）。
+     *
+     * <p>顺带做过期淘汰：模拟器每 30 秒对全量 SN 调本方法，10 分钟前的陈旧
+     * entry（设备已删除/已停报）在此时清理——map 不随设备删除残留（R92 走查）。</p>
      */
     public boolean recentlyExternallyReported(String sn) {
+        java.time.Instant cutoff = java.time.Instant.now().minusSeconds(EXTERNAL_REPORT_WINDOW_SECONDS);
+        if (externalLastReport.size() > 64) {
+            externalLastReport.values().removeIf(t -> t.isBefore(cutoff));
+        }
         java.time.Instant t = externalLastReport.get(sn);
-        return t != null && t.isAfter(java.time.Instant.now().minusSeconds(600));
+        return t != null && t.isAfter(cutoff);
     }
 
     /** 快速路径主体：校验注册入批量缓冲 + 白名单指标进 Redis 实时状态缓存 */
