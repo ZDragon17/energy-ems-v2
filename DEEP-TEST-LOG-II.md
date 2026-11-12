@@ -189,3 +189,10 @@
 - **[P2→已修复] 设备并发同 SN 创建**：check-then-insert 竞态，败者 500（sn 唯一索引兜住了数据但语义裸奔）→ DuplicateKeyException 捕获转 **409**（与 VPP/工单 CAS 同口径）；python 线程竞速实测 A=0/B=500 → 修复后 A=0/B=409 ✅
 - 测试数据清理（9619/9621 两个竞速设备已删）
 - 全量单测回归 ✅
+
+## 战役 III R26：StrategyPanel 双页共用组件深审（已收口）
+
+- 两页挂载面：/strategy/energy-storage（无 keepAlive）+ /evcs/storage（keepAlive）——切页后组件状态由路由销毁/keep-alive 隔离，无跨页串扰
+- 异步竞态防护复核：strategyReqSeq 守卫覆盖全部 async 延续点（203/216/238），设备切换后旧响应正确丢弃 ✅
+- 两步确认状态（selected）随 loadCurrentStrategy 重置 ✅
+- 结论：无缺陷（并行会话 R122 修复质量良好）
