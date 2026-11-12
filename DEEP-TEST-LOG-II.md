@@ -359,3 +359,15 @@ information_schema 系统视图机器核对：
 
 - 实测 8 端点 size=100000：`operation-logs` 返回 500/2685（钳制生效）；sites/devices/users/work-orders/tenants 数据量小或被钳；`MybatisPlusConfig:26 setMaxLimit(500L)` 为全局有意配置。
 - 未分页的 list 端点（devices/work-orders 全量列表）已有 P3 登记（前端分页改造，待排期）。
+
+## R45：定时任务韧性审计——无缺陷 ✅
+
+- 10 个 @Scheduled 任务盘点（账单日/月、离线扫描、聚合刷新、告警超时恢复、策略评估、SSE 心跳/身份巡检、遥测模拟器、命令超时）。
+- BillScheduleService 深读：**单站点失败隔离**（catch per-site 不阻断其他站点，error 日志带 siteId）、**TenantContext.setTenantId(每站点) + finally clear()**（防调度线程串租户）、自造 traceId、次日幂等重跑补齐、已有账单跳过不自动修订历史（口径正确：月单汇总刚结束的完整自然月）。
+- OfflineScanService：单条 set-based UPDATE 且 UPDATE 内复检 `last_heartbeat < threshold`（候选查出后设备刚好上报的竞态窗口防误杀）；NULL last_heartbeat（从未上线设备）不为真——但设备创建初始 status=offline（DeviceInstanceService:141），结构上堵住「从未上线却显示在线」漏面。DB 实证：17 在线设备全部有心跳。
+
+## R46：导出公式注入面审计——无缺陷 ✅
+
+- 后端共 2 个导出端点（billing 月账单 xlsx、report 自定义报表 xlsx），无 CSV 导出。
+- EasyExcel 写 String 值为**类型化文本单元格**——Excel 打开时不会按公式解释（与 CSV 注入机制本质不同，XLSX 天然免疫）；月账单行模型全部类型化字段（Long/BigDecimal/枚举态），无用户自由文本落格。
+- 文件名 URLEncoder + RFC 5987（%20 空格）——无 CRLF header 注入；导出归属校验 mustGetOwnedForExport 在位（复审 P3 修复持续生效）。
