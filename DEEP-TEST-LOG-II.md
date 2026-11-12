@@ -279,3 +279,9 @@ information_schema 系统视图机器核对：
 - 告警列表 20 条真实数据渲染 ✅（test_a_admin 视角，数据隔离正确）
 - 分页修复持续生效 ✅（R11 的触底加载/下拉刷新在位）
 - 结论：移动端告警面健康，无需修复
+
+## 战役 III R37：跨模块集成回归（已收口）
+
+- clean verify 全量（单测 + 113 IT 跨模块集成）从零跑绿 ✅
+- 覆盖跨模块链路：遥测→告警（AlertFlowIT）、遥测→计费（TariffReconciliationIT）、遥测→收益（RevenueReconciliationIT）、结算→快照（VppSettlementPriceTraceIT）、设备→生命周期（DeviceLifecycleIT）、命令→ACK（DeviceCommandFlowIT）
+- 最终拉起 + 全端点冒烟 ✅
