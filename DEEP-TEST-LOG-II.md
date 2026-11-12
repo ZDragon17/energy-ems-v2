@@ -266,3 +266,10 @@ information_schema 系统视图机器核对：
 - R30 新增的 VppSigningController 4 处 @OpLog、VppDispatchController/AlertSilenceController 各 2 处
   均未引入新包环（ArchUnit 冻结规则无告警）✅
 - 结论：158+ 提交后架构约束完整，无新增违规
+
+## 战役 III R35：并发多用户负载实测（已收口）
+
+- 3 并发用户 × 15 秒持续轮询（admin×6 端点/test_a_admin×4 端点）：**1371 请求 0 错误**
+- admin avg=34ms p95=86ms max=158ms；test_a_admin avg=16ms p95=31ms max=209ms
+- 结论：并发负载下无性能退化/无超时/无异常，响应基线稳定
+- 附注：demo_ops 密码漂移未参与负载（另证——R29 修复的 test_a_admin 凭据漂移同源问题已单列）
