@@ -171,8 +171,12 @@ onMounted(() => {
 // 用户在首页/工单/报表时紧急告警完全无感知（SSE 连上但无人消费）。
 // 布局层统一订阅：任意页面都能收到新告警弹窗，点击直达告警中心；
 // 紧急告警不自动消失（duration 0），需用户确认。
+// 平台超管不订阅业务告警弹窗（R60 用户定界）：平台账号是运维账号，
+// 告警响应是租户运营职责——演示数据池（平台马甲租户名下站点）的告警
+// 不该在平台账号上弹窗打扰；告警中心页仍可主动查看（页面视角不变）。
 const offGlobalAlert = subscribeRealtime((event, data) => {
   if (event !== 'alert.fired') return
+  if (isSuperAdmin.value) return
   const a = data as { level?: string; message?: string; metric?: string }
   const urgent = a.level === 'urgent'
   ElNotification({
