@@ -62,6 +62,7 @@ public final class ModuleCatalog {
             // 租户侧 用户/角色/站点绑定 仍在 org 域自服务（资产自助下放），不在此登记。
             new ModuleDef("admin", "平台管理", Tier.FREE, "平台管理",
                     List.of("/platform", "/platform/tenants", "/admin/products",
+                            "/admin/device-types", "/admin/manufacturers",
                             "/admin/licenses", "/admin/operation-logs",
                             "/admin/users", "/admin/roles", "/admin/menus",
                             "/admin/alert-templates", "/admin/tariff-templates"),

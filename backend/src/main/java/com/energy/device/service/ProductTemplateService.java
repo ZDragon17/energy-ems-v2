@@ -22,6 +22,8 @@ public class ProductTemplateService {
 
     private final ProductTemplateMapper productTemplateMapper;
     private final DeviceInstanceMapper deviceInstanceMapper;
+    private final com.energy.device.mapper.DeviceTypeMapper deviceTypeMapper;
+    private final com.energy.device.mapper.ManufacturerMapper manufacturerMapper;
 
     /**
      * 按品类查询产品模板。
@@ -67,12 +69,17 @@ public class ProductTemplateService {
      * 一律落平台行（tenant_id=1，与告警/电价模板同口径）——不盖章会插 NULL 脏行；
      * 写入口已由模块门（write "admin"）+ 角色门双层限平台方。</p>
      *
+     * <p>V65 维度化：typeId/manufacturerId 外键由 create/update 直接携带（前端
+     * 从字典下拉选）；category/manufacturer 冗余列据此反解盖章——解码管线与
+     * 看板/AI 查询按冗余列工作，不 join 字典。</p>
+     *
      * @param req 请求
      * @return 新实体
      */
     public ProductTemplate create(ProductTemplateRequest req) {
         ProductTemplate entity = new ProductTemplate();
         BeanUtils.copyProperties(req, entity);
+        stampDimension(entity, resolveTypeId(req), req.getManufacturerId());
         entity.setTenantId(1L);
         if (entity.getStatus() == null) {
             entity.setStatus(1);
@@ -92,8 +99,48 @@ public class ProductTemplateService {
         ProductTemplate entity = getById(id);
         BeanUtils.copyProperties(req, entity);
         entity.setId(id);
+        stampDimension(entity, resolveTypeId(req), req.getManufacturerId());
         productTemplateMapper.updateById(entity);
         return entity;
+    }
+
+    /**
+     * 兼容旧调用：typeId 缺省时按 category code 反查类型行——
+     * 既有脚本/测试只传 category 的 payload 继续工作。
+     */
+    private Long resolveTypeId(ProductTemplateRequest req) {
+        if (req.getTypeId() != null) {
+            return req.getTypeId();
+        }
+        com.energy.device.entity.DeviceType t = deviceTypeMapper.selectOne(
+                new LambdaQueryWrapper<com.energy.device.entity.DeviceType>()
+                        .eq(com.energy.device.entity.DeviceType::getCode, req.getCategory()));
+        return t == null ? null : t.getId();
+    }
+
+    /**
+     * 维度联动盖章：外键校验存在且启用，冗余列从字典反解——
+     * 保证 product_template.category/manufacturer 与字典行始终一致。
+     */
+    private void stampDimension(ProductTemplate entity, Long typeId, Long manufacturerId) {
+        if (typeId == null) {
+            throw new BusinessException(400, "请选择设备类型");
+        }
+        com.energy.device.entity.DeviceType type = deviceTypeMapper.selectById(typeId);
+        if (type == null || type.getEnabled() == null || type.getEnabled() != 1) {
+            throw new BusinessException(400, "设备类型不存在或已停用: " + typeId);
+        }
+        entity.setTypeId(typeId);
+        entity.setCategory(type.getCode());
+        if (manufacturerId == null) {
+            throw new BusinessException(400, "请选择厂商品牌");
+        }
+        com.energy.device.entity.Manufacturer mfr = manufacturerMapper.selectById(manufacturerId);
+        if (mfr == null || mfr.getEnabled() == null || mfr.getEnabled() != 1) {
+            throw new BusinessException(400, "厂商不存在或已停用: " + manufacturerId);
+        }
+        entity.setManufacturerId(manufacturerId);
+        entity.setManufacturer(mfr.getName());
     }
 
     /**

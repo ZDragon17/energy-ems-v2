@@ -488,3 +488,18 @@ information_schema 系统视图机器核对：
   - 实机（Playwright）：超管页面全站零「大屏设计器」字样（logs/r57-superadmin-deeplink.png）；旧深链 302 → `/bigscreen/designer` 正常渲染；租户 admin 侧栏「首页」组含设计器、点入工作台完整（卡片画布/保存草稿/发布，logs/r57-tenant-designer.png）；console 零错误。
   - vue-tsc 0 错误 + mvn compile/package 绿；Flyway `now at version v64` 日志实证；后端已重启 health 200。
 - **口径落档**：设计器=bigscreen 订阅租户的管理页（编辑本租户大屏数据）；平台对大屏的「管理」语义=模块授权（开通/续期/吊销，已在模块授权页），不做内容代管——与用户「要管也是管组件模板」的预期一致：平台管授权与目录，租户管自己的内容。
+
+---
+
+# R58：用户需求落地——产品目录上游维度化：设备类型 + 厂商品牌独立维护面（迁移 V65/V66）
+
+- **用户需求**：「接入的厂商、品牌、类型、才有对应的物模型，而这些都需要在管理平台维护，并且可以展示」——此前 category/manufacturer 是散字符串（前端 CATEGORY_META 硬编码四类 + 厂商自由文本），无独立维护面、无品牌归属联系信息、新品类要发版。
+- **实施（用户确认全量落地）**：
+  - **V65 迁移**：新建 `device_type`（code 唯一/名称/描述/排序/启停）+ `manufacturer`（名称唯一/联系人/官网/备注/启停）两字典表；`product_template` 加 `type_id`/`manufacturer_id` 外键 + 旧数据自动回填（按既有 category/manufacturer 文本建维度行）——**category 冗余 code 列保留**，解码管线/看板/AI 的 `snsByCategory("meter")` 等调用零改动。
+  - **后端**：`CatalogDictService`（类型/厂商 CRUD；被产品引用删除 409 引导停用；code 格式校验）+ `CatalogDictController`（读 `@SaCheckLogin` 全员选型面、写 `@SaCheckRole("SUPER_ADMIN")` 与产品/告警/电价模板先例同口径）+ ModuleAccessRules 登记（pubRead 两 GET + write admin，置于 devices/** 通配前）+ ProductTemplateService.create/update 维度联动盖章（typeId/manufacturerId 反解冗余列 category/manufacturer，保证字典行与冗余列始终一致；兼容旧调用 typeId 缺省按 category code 反查）。
+  - **前端**：新增「设备类型」「厂商品牌」两管理页（系统管理组，ProTable+FormDrawer，canManage=isSuperAdmin 显隐写按钮）；产品目录页表单改双字典下拉（品类/厂商手输废弃）、类型列展示字典名；接入向导品类卡优先取设备类型字典（回落产品去重、再兜底内置四类）、产品下拉加「厂商 · 名称 / 型号」标注；设备详情产品行 productId → 「厂商 · 名称 / 型号」展示（失败降级 #id）。
+  - **V66 迁移**：两管理页 sys_menu C 节点 + 绑超管角色（首版实机撞「该页面未开通」——菜单树不含新页导致守卫拦截，补菜单种子 + ModuleCatalog admin menuPaths 登记后修复）。
+- **验收（API 9 段 + 实机 4 场景，全部通过）**：
+  - S1 回填：4 类型 + 5 厂商（Sungrow/Huawei/Chint/StarCharge/走查）自动建档；S2 租户读 200/写 403（双层门实测）；S3 超管建类型+厂商+产品外键联动（category 自动=r58test、manufacturer 自动=厂商名）；S4 被引用删除 409×2 → 删产品后删除成功；S5 全链清理。
+  - 实机：设备类型页 4 行维度表 + 新建按钮 + 侧栏新菜单（r58-device-types.png）；厂商页 5 行（r58-manufacturers.png）；产品页类型列显示「储能变流器」字典名、新建抽屉下拉来自字典（r58-product-form.png）；向导选站点→类型步品类卡含「光伏逆变器/储能变流器/电表」（r58-wizard.png）——**新增品类此后平台页即可完成，零发版**。
+  - vue-tsc 0 错误 + vitest 54/54 + Flyway v65/v66 双迁移实证 + 后端 health 200。

@@ -21,16 +21,22 @@ public class ProductTemplate {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    /** 租户ID */
+    /** 租户ID（平台共享目录行=1，R56 起服务层强制盖章） */
     private Long tenantId;
 
-    /** 设备品类：pcs / inverter / meter / charger */
+    /** 设备类型外键（device_type.id；V65 维度化） */
+    private Long typeId;
+
+    /** 设备品类 code 冗余：与 device_type.code 对应——解码管线/看板/AI 按 code 查询，零改动 */
     private String category;
 
     /** 产品名称 */
     private String name;
 
-    /** 厂商 */
+    /** 厂商外键（manufacturer.id；V65 维度化） */
+    private Long manufacturerId;
+
+    /** 厂商名冗余（与 manufacturer.name 对应，历史展示兼容） */
     private String manufacturer;
 
     /** 型号 */

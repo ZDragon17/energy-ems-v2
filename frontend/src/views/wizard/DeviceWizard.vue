@@ -48,7 +48,7 @@
               <el-option
                 v-for="p in products"
                 :key="p.id"
-                :label="`${p.name}${p.model ? ' / ' + p.model : ''}`"
+                :label="`${p.manufacturer ? p.manufacturer + ' · ' : ''}${p.name}${p.model ? ' / ' + p.model : ''}`"
                 :value="p.id"
               />
             </el-select>
@@ -102,7 +102,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import request from '@/api/request'
-import { listProducts, listProductsByCategory, type ProductTemplate } from '@/api/product'
+import { listDeviceTypes, listProducts, listProductsByCategory, type ProductTemplate } from '@/api/product'
 import { listSites, type Site } from '@/api/site'
 import { issueDeviceKey } from '@/api/deviceAuth'
 
@@ -152,15 +152,25 @@ onMounted(async () => {
   } catch {
     /* 下拉空态 */
   }
-  // 品类卡由产品模板的 category 去重生成，新增品类无需改前端
+  // 品类卡优先取设备类型字典（V65 平台维护面，admin/device-types）；字典不可用时
+  // 回落「产品 category 去重」，再兜底内置四类——新增品类零前端改动
   try {
-    const all = (await listProducts()) || []
-    const cats = [...new Set(all.map((p) => p.category))].filter(Boolean)
-    if (cats.length) {
-      categoryOptions.value = cats.map((c) => ({ value: c, ...(CATEGORY_META[c] ?? { label: c, desc: '产品分类' }) }))
+    const types = await listDeviceTypes()
+    if (types.length) {
+      categoryOptions.value = types
+        .filter((t) => t.enabled === 1)
+        .map((t) => ({ value: t.code, label: t.name, desc: t.description || '产品分类' }))
     }
   } catch {
-    /* 保留兜底四类 */
+    try {
+      const all = (await listProducts()) || []
+      const cats = [...new Set(all.map((p) => p.category))].filter(Boolean)
+      if (cats.length) {
+        categoryOptions.value = cats.map((c) => ({ value: c, ...(CATEGORY_META[c] ?? { label: c, desc: '产品分类' }) }))
+      }
+    } catch {
+      /* 保留兜底四类 */
+    }
   }
 })
 

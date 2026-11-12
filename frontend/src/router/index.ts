@@ -159,6 +159,19 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'admin', title: '产品物模型', icon: 'Cpu', roles: ['admin'], keepAlive: true }
       },
       {
+        // 产品目录上游维度（V65）：设备类型 + 厂商品牌共享目录维护面（写仅超管）
+        path: 'admin/device-types',
+        name: 'AdminDeviceTypes',
+        component: () => import('@/views/admin/DeviceTypes.vue'),
+        meta: { module: 'admin', title: '设备类型', icon: 'Grid', roles: ['admin'], keepAlive: true }
+      },
+      {
+        path: 'admin/manufacturers',
+        name: 'AdminManufacturers',
+        component: () => import('@/views/admin/Manufacturers.vue'),
+        meta: { module: 'admin', title: '厂商品牌', icon: 'OfficeBuilding', roles: ['admin'], keepAlive: true }
+      },
+      {
         // 告警规则随告警中心归 alert 积木（客户自己的告警配置）
         path: 'alert/rules',
         name: 'AlertRules',

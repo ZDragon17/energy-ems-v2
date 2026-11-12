@@ -11,7 +11,9 @@
     <ProTable ref="tableRef" :loader="loadProducts" :default-page-size="20">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="产品名称" min-width="150" />
-      <el-table-column prop="category" label="品类" width="110" />
+      <el-table-column prop="category" label="类型" width="120">
+        <template #default="{ row }">{{ typeName(row.typeId) || row.category }}</template>
+      </el-table-column>
       <el-table-column prop="manufacturer" label="厂商" min-width="130" />
       <el-table-column prop="model" label="型号" min-width="130" />
       <el-table-column label="状态" width="90">
@@ -40,24 +42,20 @@
       @submit="onSaveProduct"
     >
       <el-form :model="productForm" label-position="top">
-        <el-form-item label="品类" required>
-          <!-- 从已有产品去重生成 + 允许手输新品类（与接入向导品类卡同源） -->
-          <el-select
-            v-model="productForm.category"
-            filterable
-            allow-create
-            default-first-option
-            placeholder="选择或输入品类"
-            style="width: 100%"
-          >
-            <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
+        <el-form-item label="设备类型" required>
+          <!-- V65 维度化：从设备类型字典选（admin/device-types 维护）；category 由后端反解盖章 -->
+          <el-select v-model="productForm.typeId" placeholder="选择设备类型" style="width: 100%" @change="onTypePicked">
+            <el-option v-for="t in deviceTypes" :key="t.id" :label="t.name" :value="t.id" :disabled="t.enabled !== 1" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="厂商品牌" required>
+          <!-- V65 维度化：从厂商字典选（admin/manufacturers 维护）；manufacturer 名由后端反解盖章 -->
+          <el-select v-model="productForm.manufacturerId" filterable placeholder="选择厂商品牌" style="width: 100%">
+            <el-option v-for="m in manufacturers" :key="m.id" :label="m.name" :value="m.id" :disabled="m.enabled !== 1" />
           </el-select>
         </el-form-item>
         <el-form-item label="产品名称" required>
           <el-input v-model="productForm.name" placeholder="如 华为 SUN2000-50KTL" />
-        </el-form-item>
-        <el-form-item label="厂商">
-          <el-input v-model="productForm.manufacturer" />
         </el-form-item>
         <el-form-item label="型号">
           <el-input v-model="productForm.model" />
@@ -181,7 +179,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, ref } from 'vue'
+import { computed, h, onMounted, ref } from 'vue'
 import type { VNode } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
@@ -204,12 +202,16 @@ import {
   createProduct,
   deleteProduct,
   getRegisterMap,
+  listDeviceTypes,
+  listManufacturers,
   listProducts,
   listThingModelVersions,
   publishThingModel,
   saveRegisterMap,
   updateProduct,
   validateThingModel,
+  type DeviceType,
+  type Manufacturer,
   type ProductTemplate,
   type RegisterMap,
   type ThingModelVersion
@@ -247,12 +249,24 @@ const productVisible = ref(false)
 const savingProduct = ref(false)
 const productForm = ref<Partial<ProductTemplate>>({})
 
-/** 品类字典：从已有产品去重 + 内置兜底四类（与接入向导品类卡同源，不再写死为唯一来源） */
-const DEFAULT_CATEGORIES = ['pcs', 'inverter', 'meter', 'charger']
-const categoryOptions = computed(() => {
-  const all = (tableRows.value || []).map((p) => p.category).filter(Boolean)
-  return [...new Set([...all, ...DEFAULT_CATEGORIES])]
+/** V65 维度化：设备类型/厂商字典（产品表单联动选型；管理入口 admin/device-types、admin/manufacturers） */
+const deviceTypes = ref<DeviceType[]>([])
+const manufacturers = ref<Manufacturer[]>([])
+
+onMounted(async () => {
+  try {
+    ;[deviceTypes.value, manufacturers.value] = await Promise.all([listDeviceTypes(true), listManufacturers(true)])
+  } catch {
+    /* 字典拉取失败：表单下拉空态，request 层已提示 */
+  }
 })
+
+function onTypePicked() { /* 类型选择后 category 由后端反解盖章，前端无需联动 */ }
+
+/** 产品行 → 类型显示名（字典反查；未回填外键的历史行走 category 原文） */
+function typeName(typeId?: number): string {
+  return deviceTypes.value.find((t) => t.id === typeId)?.name ?? ''
+}
 
 /** 缓存全量产品列表：品类字典与分页共用 */
 const tableRows = ref<ProductTemplate[]>([])
@@ -274,8 +288,8 @@ function openProductDialog(row?: ProductTemplate) {
 
 async function onSaveProduct() {
   const f = productForm.value
-  if (!f.category?.trim() || !f.name?.trim()) {
-    ElMessage.warning('品类与产品名称不能为空')
+  if (!f.typeId || !f.manufacturerId || !f.name?.trim()) {
+    ElMessage.warning('设备类型、厂商品牌与产品名称不能为空')
     return
   }
   savingProduct.value = true

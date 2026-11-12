@@ -96,6 +96,12 @@ public final class ModuleAccessRules {
             // 产品物模型：策略面板只读引用，增删改归后台
             read("/api/devices/products/**", "admin", "storage", "evcs"),
             write("/api/devices/products/**", "admin"),
+            // 产品目录上游维度（设备类型/厂商品牌，V65）：读=登录选型面（模块无关，
+            // 与菜单/白标同层）；写=仅平台管理（controller 另有 SUPER_ADMIN 角色门）
+            // ——须置于 write("/api/devices/**") 之前
+            pubRead("/api/devices/catalog/types"),
+            pubRead("/api/devices/catalog/manufacturers"),
+            write("/api/devices/catalog/**", "admin"),
             // 设备直连上报（API-Key 认证，非用户会话）——必须置于 write("/api/devices/**") 之前
             pub("/api/devices/telemetry"),
             // 设备实例/生命周期：写（创建/更新/删除/命令/报废/资产记录）= 平台代管（admin）+

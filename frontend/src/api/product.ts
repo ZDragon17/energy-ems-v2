@@ -3,12 +3,70 @@ import request from './request'
 /** 产品模板（后端 ProductTemplate） */
 export interface ProductTemplate {
   id: number
+  /** 设备类型外键（V65 维度化） */
+  typeId?: number
   category: string
   name: string
+  /** 厂商外键（V65 维度化） */
+  manufacturerId?: number
   manufacturer?: string
   model?: string
   status: number
   thingModelJson?: string
+}
+
+/** 设备类型字典（V65 平台共享目录） */
+export interface DeviceType {
+  id: number
+  code: string
+  name: string
+  description?: string
+  sort?: number
+  enabled: number
+}
+
+/** 厂商/品牌字典（V65 平台共享目录） */
+export interface Manufacturer {
+  id: number
+  name: string
+  contact?: string
+  website?: string
+  remark?: string
+  enabled: number
+}
+
+/** 设备类型列表（登录可读；includeDisabled 供管理页） */
+export function listDeviceTypes(includeDisabled = false) {
+  return request.get<unknown, DeviceType[]>('/devices/catalog/types', { params: { includeDisabled } })
+}
+
+export function createDeviceType(data: Partial<DeviceType>) {
+  return request.post<unknown, DeviceType>('/devices/catalog/types', data)
+}
+
+export function updateDeviceType(id: number, data: Partial<DeviceType>) {
+  return request.put<unknown, DeviceType>(`/devices/catalog/types/${id}`, data)
+}
+
+export function deleteDeviceType(id: number) {
+  return request.delete(`/devices/catalog/types/${id}`)
+}
+
+/** 厂商列表（登录可读；includeDisabled 供管理页） */
+export function listManufacturers(includeDisabled = false) {
+  return request.get<unknown, Manufacturer[]>('/devices/catalog/manufacturers', { params: { includeDisabled } })
+}
+
+export function createManufacturer(data: Partial<Manufacturer>) {
+  return request.post<unknown, Manufacturer>('/devices/catalog/manufacturers', data)
+}
+
+export function updateManufacturer(id: number, data: Partial<Manufacturer>) {
+  return request.put<unknown, Manufacturer>(`/devices/catalog/manufacturers/${id}`, data)
+}
+
+export function deleteManufacturer(id: number) {
+  return request.delete(`/devices/catalog/manufacturers/${id}`)
 }
 
 /** 物模型版本快照 */

@@ -29,7 +29,9 @@
               <span v-else>--</span>
             </el-descriptions-item>
             <el-descriptions-item label="所属站点">{{ siteLabel }}</el-descriptions-item>
-            <el-descriptions-item label="产品ID">{{ device?.productId ?? '--' }}</el-descriptions-item>
+            <el-descriptions-item label="产品">
+              {{ productLabel || (device?.productId != null ? '#' + device.productId : '--') }}
+            </el-descriptions-item>
             <el-descriptions-item label="通信协议">{{ device?.protocol || '--' }}</el-descriptions-item>
             <el-descriptions-item label="最后心跳">{{ fmtTime(device?.lastHeartbeat, true) }}</el-descriptions-item>
             <el-descriptions-item label="创建时间">{{ fmtTime(device?.createTime, true) }}</el-descriptions-item>
@@ -107,6 +109,7 @@ import DeviceLifecycleCard from '@/components/device/DeviceLifecycleCard.vue'
 import DeviceKeysCard from '@/components/device/DeviceKeysCard.vue'
 import { fmtTime } from '@/utils/format'
 import { getDevice, getDeviceState, sendDeviceCommand, getCommandResult, type DeviceInstance } from '@/api/deviceDetail'
+import { listProducts, type ProductTemplate } from '@/api/product'
 import { listSites, type Site } from '@/api/site'
 import { useUserStore } from '@/stores/user'
 
@@ -147,6 +150,10 @@ onMounted(() => {
       sites.value = (res.records ?? res.list ?? []) as Site[]
     })
     .catch(() => { /* 站点名降级 #id */ })
+  // 产品字典（V65）：产品名展示用，失败降级 #productId
+  listProducts()
+    .then((all) => { products.value = all || [] })
+    .catch(() => { /* 降级 #id */ })
 })
 
 // deviceId 变化时自动刷新（路由复用场景）
@@ -163,6 +170,16 @@ const siteLabel = computed(() => {
   const siteId = device.value?.siteId
   if (siteId == null) return '--'
   return sites.value.find((s) => s.id === siteId)?.name ?? `#${siteId}`
+})
+
+/** 产品维度展示（V65）：productId 反查产品字典 → 厂商 · 名称 / 型号；字典失败退回 #id */
+const products = ref<ProductTemplate[]>([])
+const productLabel = computed(() => {
+  const pid = device.value?.productId
+  if (pid == null) return ''
+  const p = products.value.find((x) => x.id === pid)
+  if (!p) return ''
+  return `${p.manufacturer ? p.manufacturer + ' · ' : ''}${p.name}${p.model ? ' / ' + p.model : ''}`
 })
 
 async function reload() {
