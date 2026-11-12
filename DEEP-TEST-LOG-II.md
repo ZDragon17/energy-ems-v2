@@ -337,3 +337,10 @@ information_schema 系统视图机器核对：
   1. `sys_tenant` 测试租户积压：id 4(走查测试租户)/5(R122停用)/11·12·13(R155×3)/14·15(r165×2) + `sys_role` 9716/9717/9718 + cut-test 租户 1 角色等先前轮次残留，累积出现在租户管理/角色管理列表。清理需跨表 FK 评估（tenant_id 引用面广），建议一次性清理脚本，待用户确认后执行。
   2. **租户 1 名为 'cut-test'**：DB 证据 created==updated=2026-11-05 15:01（从未被改名）→ V48 种子 `MIN(COALESCE(NULLIF(nickname,''),username))` 把当时 tenant-1 内 ASCII 排序靠前的测试昵称 'cut-test' 选为主租户名（中文昵称排其后）。属迁移工件而非运行时缺陷；迁移已应用不可回改，改名属业务数据修正（建议「平台演示客户」或与白标一致的「源枢能源」），待用户确认。
 - 复现资产：`logs/r40-tenant-probe.py`（探针）、`logs/R40TenantQ.java`（DB 只读查证）。
+
+## R41：前端 realtime.ts SSE 层深审——发现并修复 bfcache 恢复后 SSE 静默失联（P3）
+
+- **静态深读**：request.ts（去重/traceId/blob 错误信封/会话失效标记/节流提示，历轮修复全部在位）、app.ts（白标竞态守卫 + 跨租户品牌隔离 + favicon 复位，在位）、realtime.ts。
+- **缺陷确认（P3，前端修复）**：realtime.ts 用 `pagehide`（once）标记 `unloading=true` 去噪 R100 console 噪音——但 pagehide 也触发于浏览器把页面存入 bfcache（后退/前进往返）。此时：loop 因 unloading 早退、watchdog 已清，而 `running=true`/`handlers` 非空保持原样；用户按「后退」从 bfcache 恢复页面（pageshow persisted=true）后内存原样复活——**loop 永不重启、订阅者永久收不到实时事件**，且 subscribeRealtime 因 running===true 也不会再拉起，静默失联直到整页刷新。实时告警/遥测推送全部失效。
+- **修复**：模块级注册 `pageshow` 监听（只注册一次，避免放 start() 里随重连堆积 listener）：`persisted && running && handlers.size` 时 `unloading=false → stop() → start()`（stop 复位代际清残留 watchdog，start 以新代际拉起 loop）。非 bfcache 恢复零影响。
+- **验证**：vue-tsc 绿；vitest 全量 **54/54 绿**（realtime.spec 7 用例含帧解析/退避纯函数不动）。

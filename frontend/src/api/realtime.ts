@@ -179,3 +179,17 @@ async function loop(gen: number): Promise<void> {
     await new Promise((r) => setTimeout(r, backoffMillis(retryCount++)))
   }
 }
+
+// bfcache 恢复（后退/前进回到本页，pageshow persisted=true）时页面内存原样复活：
+// 卸载时 loop 已因 unloading 早退、watchdog 已清，但 running/handlers 仍为真——
+// 若不重启，订阅者永久收不到实时事件（静默失联，直到整页刷新）。
+// stop() 复位代际并清掉残留 watchdog，start() 以新代际拉起 loop；非 bfcache 恢复不触发。
+// 模块级只注册一次（放 start() 里会随每次重连堆积 listener）。
+window.addEventListener('pageshow', (e: PageTransitionEvent) => {
+  if (!e.persisted || !running || !handlers.size) {
+    return
+  }
+  unloading = false
+  stop()
+  start()
+})
