@@ -258,3 +258,11 @@ information_schema 系统视图机器核对：
 修复 19 项（P1×2 UUID 处理器+月账单竞态、P2×5 下钻只读/通知拦截/响应式/scale 契约/解约收紧、P3×12）。
 资产 5 件：fuzz_r12.py、r13-deeplink.mjs、perf_baseline.py、UuidTypeHandler、V63 迁移。
 收敛证据：R32/R33 两轮零缺陷 + R15 三源对账一致 + R26/R29 深审无新发现。
+
+## 战役 III R34：架构约束回归（已收口）
+
+- ArchUnit 三件套全绿：ModuleDependencyArchTest（冻结环账本无新增）/ModulePathRegistryTest/ModuleCatalogTest ✅
+- ModuleCoverageValidator 启动期校验已在 R33 clean verify 全绿中覆盖（ApplicationRunner 每次启动 fail-fast）
+- R30 新增的 VppSigningController 4 处 @OpLog、VppDispatchController/AlertSilenceController 各 2 处
+  均未引入新包环（ArchUnit 冻结规则无告警）✅
+- 结论：158+ 提交后架构约束完整，无新增违规
