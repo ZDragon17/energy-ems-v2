@@ -44,6 +44,11 @@ export function updateTenantWhiteLabel(id: number, wl: WhiteLabelConfig) {
   return request.put<unknown, void>(`/tenants/${id}/white-label`, wl)
 }
 
+/** 重置客户管理员密码（平台代重置；返回被重置的账号名，目标账号下次登录强制改密） */
+export function resetTenantAdminPassword(id: number, password: string) {
+  return request.post<unknown, string>(`/tenants/${id}/admin/reset-password`, { password })
+}
+
 /** 查询租户白标配置（平台代配回显；未配置返回 null） */
 export function getTenantWhiteLabel(id: number) {
   return request.get<unknown, WhiteLabelConfig | null>(`/tenants/${id}/white-label`)

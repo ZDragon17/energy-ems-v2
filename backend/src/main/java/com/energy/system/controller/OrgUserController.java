@@ -41,7 +41,7 @@ public class OrgUserController {
                                      @RequestParam(defaultValue = "10") int pageSize,
                                      @RequestParam(required = false) String username,
                                      @RequestParam(required = false) String nickname) {
-        return Result.success(userService.pageUsers(pageNum, pageSize, username, nickname, null));
+        return Result.success(userService.pageUsers(pageNum, pageSize, username, nickname, null, true));
     }
 
     /** 新增本租户用户（租户归属/角色绑定由服务层强制）。 */

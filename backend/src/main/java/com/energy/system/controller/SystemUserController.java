@@ -46,6 +46,7 @@ public class SystemUserController {
      * @param username 登录名模糊，可空
      * @param nickname 昵称模糊，可空
      * @param phone    手机号模糊，可空
+     * @param includeTenantUsers 平台视角是否包含客户租户账号，默认否（只见平台自身账号）
      * @return 分页用户（不含密码，手机号脱敏）
      */
     @GetMapping
@@ -53,8 +54,10 @@ public class SystemUserController {
                                     @RequestParam(defaultValue = "10") int pageSize,
                                     @RequestParam(required = false) String username,
                                     @RequestParam(required = false) String nickname,
-                                    @RequestParam(required = false) String phone) {
-        return Result.success(userService.pageUsers(pageNum, pageSize, username, nickname, phone));
+                                    @RequestParam(required = false) String phone,
+                                    @RequestParam(defaultValue = "false") boolean includeTenantUsers) {
+        return Result.success(userService.pageUsers(pageNum, pageSize, username, nickname, phone,
+                includeTenantUsers));
     }
 
     /**

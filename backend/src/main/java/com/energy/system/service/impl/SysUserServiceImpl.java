@@ -77,11 +77,17 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
      * {@inheritDoc}
      */
     @Override
-    public Page<UserVO> pageUsers(int pageNum, int pageSize, String username, String nickname, String phone) {
+    public Page<UserVO> pageUsers(int pageNum, int pageSize, String username, String nickname, String phone,
+                                  boolean includeTenantUsers) {
         LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
-        // 用户/角色各自管理（租户隔离）：非超管只见本租户用户；超管全视角
+        // 用户/角色各自管理（租户隔离）：非超管只见本租户用户；
+        // 平台视角默认只见平台自身租户（tenant 1）的账号——客户的账号归各自门户的
+        // 组织管理维护，平台页平铺它们违反「平台只管平台自己的对象」的定界
+        // （客户管理员密码重置走客户管理）；includeTenantUsers=true 才拿全量。
         if (TenantContextHolder.isTenantScoped()) {
             qw.eq(SysUser::getTenantId, TenantContext.getTenantId());
+        } else if (!includeTenantUsers) {
+            qw.eq(SysUser::getTenantId, 1L);
         }
         qw.like(StringUtils.hasText(username), SysUser::getUsername, username);
         qw.like(StringUtils.hasText(nickname), SysUser::getNickname, nickname);

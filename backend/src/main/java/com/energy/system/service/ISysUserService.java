@@ -21,9 +21,13 @@ public interface ISysUserService extends IService<SysUser> {
      * @param username 登录名模糊匹配，可空
      * @param nickname 昵称模糊匹配，可空
      * @param phone    手机号模糊匹配，可空
+     * @param includeTenantUsers 平台视角是否包含客户租户的账号（仅平台分支生效；租户分支恒只见
+     *                           本租户）。平台用户管理页传 false 只见平台自身租户（tenant 1）账号，
+     *                           客户账号归各自门户的组织管理维护
      * @return 分页结果（VO，不含密码）
      */
-    Page<UserVO> pageUsers(int pageNum, int pageSize, String username, String nickname, String phone);
+    Page<UserVO> pageUsers(int pageNum, int pageSize, String username, String nickname, String phone,
+                           boolean includeTenantUsers);
 
     /**
      * 新增用户（BCrypt 加密密码）。

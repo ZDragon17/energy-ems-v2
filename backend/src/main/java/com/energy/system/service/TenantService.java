@@ -83,6 +83,44 @@ public class TenantService {
                 });
     }
 
+    // ==================== 管理员账号 ====================
+
+    /**
+     * 重置客户管理员密码（平台对客户账号的唯一入口）：客户账号本身归客户门户的
+     * 组织管理维护，平台只在客户忘记密码时代为重置。复用用户服务的更新路径，
+     * 因此自动带上「下次登录强制改密」与「撤销该账号全部会话」两个语义。
+     *
+     * @param tenantId 客户ID
+     * @param password 新临时口令（至少 6 位）
+     * @return 被重置的管理员登录名
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public String resetAdminPassword(Long tenantId, String password) {
+        requireTenant(tenantId);
+        if (password == null || password.length() < 6) {
+            throw new BusinessException(400, "新密码至少 6 位");
+        }
+        List<Long> ids = jdbcTemplate.queryForList(
+                "SELECT u.id FROM sys_user u "
+                        + "JOIN sys_user_role ur ON ur.user_id = u.id "
+                        + "JOIN sys_role r ON r.id = ur.role_id AND r.code = ? AND r.tenant_id = ? "
+                        + "WHERE u.deleted = 0 AND u.tenant_id = ? ORDER BY u.username LIMIT 1",
+                Long.class, ADMIN_ROLE_CODE, tenantId, tenantId);
+        if (ids.isEmpty()) {
+            throw new BusinessException(404, "该客户暂无管理员账号");
+        }
+        SysUser admin = userService.getById(ids.get(0));
+        UserSaveReq req = new UserSaveReq();
+        req.setId(admin.getId());
+        req.setUsername(admin.getUsername());
+        req.setNickname(admin.getNickname());
+        req.setPhone(admin.getPhone());
+        req.setEmail(admin.getEmail());
+        req.setPassword(password);
+        userService.updateUser(req);
+        return admin.getUsername();
+    }
+
     // ==================== 开通 ====================
 
     /**

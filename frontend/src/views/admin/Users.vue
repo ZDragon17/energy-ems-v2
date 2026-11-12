@@ -1,7 +1,9 @@
 <template>
   <PageContainer>
     <template #title>用户管理</template>
-    <template #description>平台账号与角色分配</template>
+    <template #description>
+      {{ isOrg ? '本组织账号与角色分配' : '平台自身账号与角色分配 · 客户的账号在各自客户门户的组织管理中维护，客户管理员忘记密码请在「客户管理」中重置' }}
+    </template>
     <template #actions>
       <el-button v-if="canWrite" type="primary" @click="openDialog()">新建用户</el-button>
     </template>

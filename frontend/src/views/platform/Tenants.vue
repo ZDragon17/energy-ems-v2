@@ -33,10 +33,18 @@
         <el-table-column prop="whiteLabelName" label="白标" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.whiteLabelName ?? '默认品牌' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="310" fixed="right">
           <template #default="{ row }">
             <el-button size="small" text type="primary" @click="openDrawer(row)">模块</el-button>
             <el-button size="small" text type="primary" @click="openWhiteLabel(row)">白标</el-button>
+            <!-- 客户账号归客户门户维护；平台仅在客户忘记密码时代为重置管理员密码 -->
+            <el-button
+              v-if="row.adminUsername"
+              size="small"
+              text
+              type="primary"
+              @click="resetAdminPwd(row)"
+            >重置密码</el-button>
             <el-button size="small" text @click="viewSite(row)">查看站点</el-button>
             <!-- 停用/启用（R34 实测：后端 PUT status 能力在、前端无入口） -->
             <el-button
@@ -166,7 +174,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ModuleDrawer from '@/views/platform/components/ModuleDrawer.vue'
-import { getTenants, createTenant, updateTenant, updateTenantWhiteLabel, getTenantWhiteLabel, type TenantVO } from '@/api/tenant'
+import { getTenants, createTenant, updateTenant, updateTenantWhiteLabel, getTenantWhiteLabel, resetTenantAdminPassword, type TenantVO } from '@/api/tenant'
 import { getLicenseCatalog, groupOf, type ModuleDef } from '@/api/license'
 
 // R84 实测：后端 WhiteLabelUpdateReq 对 URL 字段无格式校验，垃圾值原样入库并被
@@ -261,6 +269,29 @@ async function toggleTenant(row: TenantVO) {
   await updateTenant(row.id, { status: disabling ? 0 : 1 })
   ElMessage.success(disabling ? '已停用' : '已启用')
   await load()
+}
+
+/** 重置客户管理员密码：输入新临时口令，目标账号下次登录强制改密、现有会话即时失效 */
+async function resetAdminPwd(row: TenantVO) {
+  let password: string
+  try {
+    const { value } = await ElMessageBox.prompt(
+      `为客户「${row.name}」的管理员 ${row.adminUsername} 设置新临时密码（至少 6 位）。对方下次登录须改密，现有会话将被注销。`,
+      '重置管理员密码',
+      {
+        inputType: 'password',
+        inputPattern: /^.{6,}$/,
+        inputErrorMessage: '密码至少 6 位',
+        confirmButtonText: '重置',
+        cancelButtonText: '取消'
+      }
+    )
+    password = value
+  } catch {
+    return
+  }
+  await resetTenantAdminPassword(row.id, password)
+  ElMessage.success(`已重置 ${row.adminUsername} 的密码`)
 }
 
 onMounted(async () => {

@@ -56,6 +56,16 @@ public class TenantController {
         return Result.success();
     }
 
+    /**
+     * 重置客户管理员密码（客户账号归客户门户维护，平台只代为重置；
+     * 目标账号下次登录强制改密、现有会话即时撤销）。入参 key 为 password，操作日志按键名脱敏。
+     */
+    @PostMapping("/{id}/admin/reset-password")
+    @OpLog(module = "客户管理", action = "重置客户管理员密码")
+    public Result<String> resetAdminPassword(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        return Result.success(tenantService.resetAdminPassword(id, body.get("password")));
+    }
+
     /** 查询客户白标配置（平台代配回显；此前对话框只能填假默认值，保存即覆盖已配置项）。 */
     @GetMapping("/{id}/white-label")
     public Result<com.energy.system.dto.WhiteLabelVO> getWhiteLabel(@PathVariable Long id) {
