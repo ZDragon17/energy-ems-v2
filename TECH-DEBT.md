@@ -122,3 +122,8 @@
 | 平台/租户定界的声明式归属（对象标 tenant-private/platform/shared，替代散落的 isPlatformSide/COMMON_GROUPS/scope 判断） | 五案（角色/用户/设计器/产品目录/告警推送）已用代码+契约测试固化当前口径，重写收益低于扰动 | 下次新增一类业务对象定界时 |
 | 多实例扩展前提清单（SSE 进程内注册表、charge_session 扫描调度、Kafka at-most-once） | ADR-005 单节点有意决策；扩副本前需：SSE→Redis pub/sub、会话扫描加分布式锁、消费改手动提交+幂等 | 部署需求超单节点时 |
 | 模拟器 PCS 按站点实际生效方案（当前按内置默认 TOU 边界充放） | 演示数据已能产出套利/需量节省等全链收益；读站点方案需模拟器感知 tariff 表（引入 DB 依赖） | 演示要求严格对齐站点电价时 |
+
+### 告警/计费/设备/AI 域五轮回归新增（2026-11-12 晚，R79–R84）
+| 项 | 推迟理由 | 决策时点 |
+|---|---|---|
+| 冲正单创建链路：bill_daily/bill_monthly/revenue_daily 三实体有 reversed_of/reversal_reason 字段、前端收益页/账单页有冲正标签列，但全库无创建冲正单的端点（费率变更重算走 billVersion 递增：新版本 active、旧版本 superseded，reversed_of 恒 NULL）——「有出口没输入」：展示列永远空 | 冲正工作流（人工发起冲正→生成负向单→关联原单）是会计口径变更（卡点 1），且 billVersion 链已覆盖重算场景；删展示列则未来冲正功能又要加回 | 业务提出冲正需求（差异账单需独立单据留痕）时 |
