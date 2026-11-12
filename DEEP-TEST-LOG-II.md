@@ -176,3 +176,10 @@
 - 测试脚本无凭证 fetch 得 500 属方法问题（SSE 需 Authorization 头，realtime.ts 用独立实现自动附头），非缺陷
 - R185（并行会话）已做过断线重连 E2E 验证「均无缺陷」，本轮三通道复核一致
 - 结论：SSE 链路健康，无需修复
+
+## 战役 III R24：移动端 token 过期恢复（已收口）
+
+- 伪造过期 token 注入 → /api/auth/me 返回信封 401（HTTP 200 双通道一致）
+- 重载后 handleUnauthorized 生效：清 access_token/roles + reLaunch 登录页 ✅
+- 边界确认：mobile H5 storage 与 Web 端独立（互不串扰）；深链 /pages/revenue/report 无 token 亦能渲染骨架（数据请求 401 触发跳转）
+- 结论：移动端认证边界完整
