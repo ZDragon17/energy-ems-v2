@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -36,8 +37,10 @@ import java.util.Map;
  *       （口径：宁可少计不可多计）；</li>
  *   <li>价差：tariff 生效方案（site 无方案回退 site_id=0）峰/谷段电价，
  *       与计费同一方案口径；</li>
- *   <li>需量节省：遥测无「基线需量」口径，恒按 0 计（防虚报，与 V4 回填口径一致），
- *       待业务定基线（合同需量 / 上月最大需量）后接入；</li>
+ *   <li>需量节省：储能削峰抵减的需量电费 =（基线最大需量 − 实际最大需量）× 需量单价；
+ *       基线需量 = 实际需量 + 储能净出力贡献（放电抬高基线、充电压低基线），
+ *       需量按 15 分钟窗口平均的最大值取（与月需量计费同口径）；
+ *       无电表/无需求价/窗口数据不足时按 0 计（宁可少计不可多计）。</li>
  *   <li>任一输入缺失回退 0（宁可少计不可多计），并打 log.warn。</li>
  * </ul>
  */
@@ -88,14 +91,130 @@ public class TelemetryRevenueInputAssembler {
             log.warn("收益装配：站点无生效费率方案，峰谷价差按 0 计 siteId={} date={}", siteId, date);
         }
 
+        // 4. 需量节省：储能削峰量 × 需量单价（无电表/无需求价时为 0）
+        DemandSave demandSave = demandSave(siteId, date, dayStart, dayEnd);
+
         log.info("收益装配 siteId={} date={} pcs={} charger={} valleyCharge={} peakDischarge={} chargeKwh={} "
-                        + "peak={} valley={} chargeEnergyPrice={} chargeServicePrice={}",
+                        + "peak={} valley={} chargeEnergyPrice={} chargeServicePrice={} demandSaveKw={} demandPrice={}",
                 siteId, date, pcsSns.size(), chargerSns.size(),
                 pcs.chargeKwh(), pcs.dischargeKwh(), chargeKwh, price.peak(), price.valley(),
-                chargePrice[0], chargePrice[1]);
+                chargePrice[0], chargePrice[1], demandSave.demandSaveKw(), demandSave.pricePerKw());
 
         return new TelemetryRevenueInput(pcs.chargeKwh(), pcs.dischargeKwh(),
-                price.valley(), price.peak(), chargeKwh, chargePrice[0], chargePrice[1]);
+                price.valley(), price.peak(), chargeKwh, chargePrice[0], chargePrice[1],
+                demandSave.demandSaveKw(), demandSave.pricePerKw());
+    }
+
+    /**
+     * 需量节省（储能削峰）：基线最大需量 − 实际最大需量，再乘需量单价。
+     *
+     * <p><b>口径</b>（与月需量计费同源：15 分钟窗口平均）：</p>
+     * <ul>
+     *   <li>实际最大需量：站点电表 activePower 的当日 15 分钟窗口平均值的最大值（kW）——</li>
+     *   <li>基线最大需量：实际需量 + 储能净出力对需量峰值的贡献（放电抬高基线、充电压低基线），
+     *       即「没有储能时」该站点本会达到的需量；</li>
+     *   <li>削峰量 = 基线 − 实际（kW），乘当日需量单价得需量节省（元）。</li>
+     * </ul>
+     * <p><b>缺数据即按 0</b>：无电表、无需量价、窗口数据不足时返回 0（宁可少计不可多计），
+     * 与其余输入项同一口径。</p>
+     */
+    private DemandSave demandSave(Long siteId, LocalDate date, LocalDateTime dayStart, LocalDateTime dayEnd) {
+        // 需量单价：账期日生效方案的 tariff_demand（max 类型）；无则不做节省测算
+        TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
+        if (scheme == null) {
+            return new DemandSave(0, BigDecimal.ZERO);
+        }
+        BigDecimal price = demandPrice(scheme.getId());
+        if (price == null || price.signum() <= 0) {
+            return new DemandSave(0, BigDecimal.ZERO);
+        }
+        List<String> meterSns = findSnsByCategory(siteId, "meter");
+        if (meterSns.isEmpty()) {
+            return new DemandSave(0, BigDecimal.ZERO);
+        }
+        // 实际最大需量与基线最大需量（15 分钟窗口，与月需量计费同口径）
+        DemandWindow dw = demandWindow(siteId, meterSns, dayStart, dayEnd);
+        if (dw == null) {
+            // 窗口数据不完整：不猜测，按 0 计（宁可少计）
+            return new DemandSave(0, BigDecimal.ZERO);
+        }
+        // 削峰量 = 基线需量 − 实际需量（基线 = 无储能时的负荷水平：实际 + 放电 − 充电）
+        double savedKw = dw.baselineKw() - dw.actualKw();
+        if (savedKw <= 0) {
+            return new DemandSave(0, BigDecimal.ZERO);
+        }
+        return new DemandSave(savedKw, price);
+    }
+
+    /**
+     * 15 分钟窗口需量对比（实际 vs 基线）。
+     *
+     * <p>实际需量：电表 activePower 的窗口平均最大值；基线需量：同一窗口内把储能的
+     * 出力加回去（放电为负值→加其绝对值，充电为正值→减去），即「没有储能时」的负荷水平。
+     * 电表与 PCS 按同一 15 分钟桶对齐后逐桶比较。</p>
+     *
+     * @return 实际/基线最大需量（kW）；数据不足返回 null
+     */
+    private DemandWindow demandWindow(Long siteId, List<String> meterSns,
+                                      LocalDateTime dayStart, LocalDateTime dayEnd) {
+        String meterPh = String.join(",", java.util.Collections.nCopies(meterSns.size(), "?"));
+        Object[] params = new Object[meterSns.size() + 2];
+        System.arraycopy(meterSns.toArray(), 0, params, 0, meterSns.size());
+        params[meterSns.size()] = Timestamp.valueOf(dayStart);
+        params[meterSns.size() + 1] = Timestamp.valueOf(dayEnd);
+        // 实际需量：各电表窗口平均最大值之和（多表进线按需量口径相加）
+        Double actual = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(b.kw), 0) FROM ("
+                        + "SELECT (extract(epoch FROM time)::int / 900) * 900 AS bucket, "
+                        + "AVG(GREATEST(value, 0)) AS kw "
+                        + "FROM device_telemetry WHERE device_sn IN (" + meterPh + ") "
+                        + "AND metric = 'activePower' AND time >= ? AND time < ? "
+                        + "GROUP BY 1) b",
+                Double.class, params);
+        if (actual == null || actual <= 0) {
+            return null;
+        }
+        // 基线需量：逐桶把储能出力加回电表负荷后取最大
+        List<String> pcsSns = findSnsByCategory(siteId, "pcs");
+        if (pcsSns.isEmpty()) {
+            return new DemandWindow(actual, actual);
+        }
+        String pcsPh = String.join(",", java.util.Collections.nCopies(pcsSns.size(), "?"));
+        Object[] pparams = new Object[pcsSns.size() + 2];
+        System.arraycopy(pcsSns.toArray(), 0, pparams, 0, pcsSns.size());
+        pparams[pcsSns.size()] = Timestamp.valueOf(dayStart);
+        pparams[pcsSns.size() + 1] = Timestamp.valueOf(dayEnd);
+        Double baseline = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(b.kw), 0) FROM ("
+                        + "SELECT (extract(epoch FROM time)::int / 900) * 900 AS bucket, "
+                        + "AVG(GREATEST(value, 0)) AS kw FROM device_telemetry "
+                        + "WHERE device_sn IN (" + meterPh + ") AND metric = 'activePower' "
+                        + "AND time >= ? AND time < ? GROUP BY 1) b "
+                        + "LEFT JOIN (SELECT (extract(epoch FROM time)::int / 900) * 900 AS bucket, "
+                        + "AVG(CASE WHEN value < 0 THEN -value ELSE 0 END) AS dis, "
+                        + "AVG(CASE WHEN value > 0 THEN value ELSE 0 END) AS chg "
+                        + "FROM device_telemetry WHERE device_sn IN (" + pcsPh + ") AND metric = 'activePower' "
+                        + "AND time >= ? AND time < ? GROUP BY 1) p ON p.bucket = b.bucket",
+                Double.class, concat(params, pparams));
+        if (baseline == null || baseline <= 0) {
+            return new DemandWindow(actual, actual);
+        }
+        return new DemandWindow(actual, baseline);
+    }
+
+    private Object[] concat(Object[] a, Object[] b) {
+        Object[] out = new Object[a.length + b.length];
+        System.arraycopy(a, 0, out, 0, a.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
+        return out;
+    }
+
+    /** 方案的需量单价（tariff_demand 的 max 类型）；无配置返回 null（不用缺省价兜底）。 */
+    private BigDecimal demandPrice(Long schemeId) {
+        List<BigDecimal> rows = jdbcTemplate.query(
+                "SELECT price_per_kw FROM tariff_demand WHERE scheme_id = ? AND demand_type = 'max' LIMIT 1",
+                (rs, i) -> rs.getBigDecimal("price_per_kw"), schemeId);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     /**
@@ -231,5 +350,17 @@ public class TelemetryRevenueInputAssembler {
      * 峰谷电价对（值对象）。
      */
     private record PricePair(BigDecimal peak, BigDecimal valley) {
+    }
+
+    /**
+     * 需量节省测算结果（值对象）：削峰量（kW）与需量单价（元/kW）。
+     */
+    private record DemandSave(double demandSaveKw, BigDecimal pricePerKw) {
+    }
+
+    /**
+     * 需量窗口对比（值对象）：实际最大需量与基线最大需量（kW）。
+     */
+    private record DemandWindow(double actualKw, double baselineKw) {
     }
 }

@@ -34,6 +34,13 @@ public class TelemetryService {
     /** 需要进入实时状态缓存的指标白名单 */
     private static final Set<String> STATE_METRICS = Set.of("soc", "activePower", "temperature");
 
+    /**
+     * 最近被<b>非模拟器</b>通道（MQTT 设备/HTTP API-Key）上报过的 SN → 最近时刻。
+     * 模拟器据此让位真实设备（见 {@link #recentlyExternallyReported}）。
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, java.time.Instant> externalLastReport =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Redis 状态缓存 TTL（秒） */
     @org.springframework.beans.factory.annotation.Value("${energy.redis-state-ttl-seconds:5}")
     private long stateTtlSeconds;
@@ -58,11 +65,35 @@ public class TelemetryService {
         if (plainKey == null || !deviceKeyVerifier.verifyForSn(plainKey, req.getSn())) {
             throw new com.energy.common.exception.BusinessException(401, "遥测上报需有效的设备 API-Key");
         }
+        externalLastReport.put(req.getSn(), java.time.Instant.now());
         doReport(req, "http");
+    }
+
+    /**
+     * 模拟器专用上报入口（dev 遥测合成数据源）：与真实设备通道区分标记，
+     * 供 {@link #recentlyExternallyReported} 判定模拟器是否应让位真实设备。
+     */
+    public void reportFromSimulator(TelemetryReportRequest req) {
+        doReport(req, "simulator");
+    }
+
+    /**
+     * 该 SN 最近 10 分钟内是否被真实设备通道（MQTT/API-Key）上报过——
+     * 模拟器对这类桩停止合成上报，避免两路数据源对同一累计量写不同基线
+     * （0→1 走查 R65 实测：模拟器 idle=0 与 API-Key 的充电读数交错，
+     * charge_session 电量差分被污染）。
+     */
+    public boolean recentlyExternallyReported(String sn) {
+        java.time.Instant t = externalLastReport.get(sn);
+        return t != null && t.isAfter(java.time.Instant.now().minusSeconds(600));
     }
 
     /** 快速路径主体：校验注册入批量缓冲 + 白名单指标进 Redis 实时状态缓存 */
     private void doReport(TelemetryReportRequest req, String source) {
+        // 真实设备通道（mqtt/http）记录最近上报时刻，供模拟器让位判定（simulator 通道不计）
+        if (!"simulator".equals(source)) {
+            externalLastReport.put(req.getSn(), java.time.Instant.now());
+        }
         // DTO 级校验（P1）：MQTT/Kafka 路径程序化构造 DTO 绕过 HTTP @Valid，
         // 超长 metric / 超宽 value 直插入队会让 batchUpdate 抛 SQLException →
         // 整批好帧回灌队尾反复炸批，队列只进不出直至打满开始丢帧（毒帧冻结管道）。

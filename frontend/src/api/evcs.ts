@@ -26,3 +26,23 @@ export function getEvcsPricing(siteId: number) {
 export function setEvcsPricing(data: EvcsPricingForm) {
   return request.put<unknown, EvcsPricing>('/evcs/pricing', data)
 }
+
+/** 充电会话：一次充电的全生命周期（开始/结束/电量/费用），由遥测驱动状态机 */
+export interface ChargeSession {
+  id: number
+  siteId: number
+  deviceId: number
+  deviceSn: string
+  status: 'charging' | 'finished'
+  startTime: string
+  endTime: string | null
+  energyKwh: number | null
+  elecFee: number | null
+  serviceFee: number | null
+  totalFee: number | null
+  stopReason: string | null
+}
+
+export function listChargeSessions(params: { siteId?: number; status?: string; page: number; size: number }) {
+  return request.get<unknown, { records: ChargeSession[]; total: number }>('/evcs/sessions', { params })
+}

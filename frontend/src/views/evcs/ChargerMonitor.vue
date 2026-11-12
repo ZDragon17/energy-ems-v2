@@ -55,6 +55,49 @@
         </div>
       </el-col>
     </el-row>
+
+    <!-- 充电会话：一次充电的全生命周期（参考 orise 充电订单建模），遥测驱动状态机 -->
+    <el-card shadow="never" style="margin-top: 16px">
+      <template #header>
+        <div style="display: flex; align-items: center; gap: 10px">
+          <span style="font-weight: 600">充电会话</span>
+          <span style="color: var(--text-muted); font-size: 12px">充电开始→结束的完整记录，电量与费用自动结算</span>
+          <el-radio-group v-model="sessionFilter" size="small" style="margin-left: auto" @change="loadSessions">
+            <el-radio-button value="">全部</el-radio-button>
+            <el-radio-button value="charging">充电中</el-radio-button>
+            <el-radio-button value="finished">已结束</el-radio-button>
+          </el-radio-group>
+        </div>
+      </template>
+      <el-table :data="sessions" size="small" v-loading="sessionsLoading" empty-text="暂无充电会话">
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'charging' ? 'success' : 'info'" size="small" disable-transitions>
+              {{ row.status === 'charging' ? '充电中' : '已结束' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="deviceSn" label="桩 SN" width="130" show-overflow-tooltip />
+        <el-table-column label="开始" width="150">
+          <template #default="{ row }">{{ fmtTime(row.startTime) }}</template>
+        </el-table-column>
+        <el-table-column label="结束" width="150">
+          <template #default="{ row }">{{ row.endTime ? fmtTime(row.endTime) : '--' }}</template>
+        </el-table-column>
+        <el-table-column label="电量(kWh)" width="100" align="right">
+          <template #default="{ row }">{{ row.energyKwh == null ? '--' : fmtNum(row.energyKwh) }}</template>
+        </el-table-column>
+        <el-table-column label="电费(元)" width="100" align="right">
+          <template #default="{ row }">{{ row.elecFee == null ? '--' : fmtNum(row.elecFee) }}</template>
+        </el-table-column>
+        <el-table-column label="服务费(元)" width="100" align="right">
+          <template #default="{ row }">{{ row.serviceFee == null ? '--' : fmtNum(row.serviceFee) }}</template>
+        </el-table-column>
+        <el-table-column label="合计(元)" width="100" align="right">
+          <template #default="{ row }">{{ row.totalFee == null ? '--' : fmtNum(row.totalFee) }}</template>
+        </el-table-column>
+      </el-table>
+    </el-card>
   </PageContainer>
 </template>
 
@@ -63,9 +106,30 @@ import { computed, onActivated, onDeactivated, onUnmounted, ref } from 'vue'
 import PageContainer from '@/components/PageContainer.vue'
 import { usePolling } from '@/composables/usePageData'
 import StatusTag from '@/components/StatusTag.vue'
-import { fmtNum } from '@/utils/format'
+import { fmtNum, fmtTime } from '@/utils/format'
 import request from '@/api/request'
+import { listChargeSessions, type ChargeSession } from '@/api/evcs'
 import { subscribeRealtime } from '@/api/realtime'
+
+/** 充电会话列表（进行中在前）：随轮询一起刷新，与桩卡片同一数据源节奏 */
+const sessions = ref<ChargeSession[]>([])
+const sessionsLoading = ref(false)
+const sessionFilter = ref('')
+
+async function loadSessions() {
+  sessionsLoading.value = true
+  try {
+    const r = await listChargeSessions({
+      status: sessionFilter.value || undefined,
+      page: 1,
+      size: 20
+    })
+    // 后端排序：charging 在前、finished 按 start 倒序，前端按状态过滤后保持
+    sessions.value = r.records ?? []
+  } finally {
+    sessionsLoading.value = false
+  }
+}
 
 /**
  * 后端 /dashboard/chargers 契约：status 为 charging/idle/offline，
@@ -116,6 +180,9 @@ async function reload() {
 void reload()
 // BasicLayout 用 keep-alive 缓存页面，切走不触发 onUnmounted；usePolling 在 deactivated/页面隐藏时暂停
 usePolling(reload, 30_000)
+// 会话列表与桩卡片同节奏刷新（30s），页面激活时拉一次
+void loadSessions()
+usePolling(loadSessions, 30_000)
 // keep-alive 活跃标志：切走（deactivated）后 SSE 推送不再触发重拉（否则同窗口其他菜单下
 // Network 持续每秒一次 /dashboard/chargers——请求泄漏，与轮询的 deactivated 暂停同口径）
 let pageActive = true

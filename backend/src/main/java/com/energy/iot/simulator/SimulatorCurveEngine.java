@@ -96,7 +96,7 @@ public class SimulatorCurveEngine {
         return switch (category) {
             case "meter" -> meterTick(now);
             case "inverter" -> inverterTick(now);
-            case "pcs" -> pcsTick();
+            case "pcs" -> pcsTick(now);
             case "charger" -> chargerTick();
             default -> Map.of();
         };
@@ -137,12 +137,25 @@ public class SimulatorCurveEngine {
         return out;
     }
 
-    /** pcs：SOC 缓慢充放循环（20↔90）、功率幅值、温度缓变、双累计量 */
-    private Map<String, BigDecimal> pcsTick() {
-        if (soc >= SOC_MAX) {
-            socDirection = -1;
-        } else if (soc <= SOC_MIN) {
-            socDirection = 1;
+    /**
+     * pcs：按分时电价策略充放（谷充峰放）+ SOC 约束 + 温度缓变 + 双累计量。
+     *
+     * <p>充放方向由时刻决定的电价档位给出（谷 0-8 点充、峰 9-12 与 14-19 点放、
+     * 平段跟随 SOC：低则充高则放），与真实储能的套利策略一致——此前按 SOC 单向循环，
+     * 充放时机与分时电价无关，导致收益里的「峰谷套利」恒为 0（物理上不成立：
+     * 只有在峰价放电、谷价充电才有套利）。</p>
+     */
+    private Map<String, BigDecimal> pcsTick(LocalDateTime now) {
+        int tou = touDirection(now);
+        if (tou == 0) {
+            // 平段/无分时口径：SOC 上下限决定方向
+            if (soc >= SOC_MAX) {
+                socDirection = -1;
+            } else if (soc <= SOC_MIN) {
+                socDirection = 1;
+            }
+        } else {
+            socDirection = tou;
         }
         double powerKw = 80 + random.nextDouble() * 60;
         double energyKwh = powerKw * tickHours;
@@ -151,12 +164,28 @@ public class SimulatorCurveEngine {
         lastPcsTemp = lastPcsTemp == null ? target : lastPcsTemp * 0.7 + target * 0.3;
         Map<String, BigDecimal> out = new LinkedHashMap<>();
         out.put("soc", num(soc, 1));
-        out.put("activePower", num(powerKw, 2));
+        // 放电时功率为负（能量流向电网），与套利口径「峰段放电」一致
+        out.put("activePower", num(socDirection * powerKw, 2));
         out.put("temperature", num(lastPcsTemp, 1));
         // 充放电量报逐拍增量：Revenue/功率曲线按小时 SUM 聚合，报累计读数会被求和虚高
         out.put("chargeKwh", num(socDirection > 0 ? energyKwh : 0, 3));
         out.put("dischargeKwh", num(socDirection <= 0 ? energyKwh : 0, 3));
         return out;
+    }
+
+    /**
+     * 时刻对应的充放方向：+1 充 / -1 放 / 0 平段（由 SOC 自决）。
+     * 分时边界对齐系统默认分时电价（谷 00-08、峰 09-12 与 14-19、平段其余）。
+     */
+    private int touDirection(LocalDateTime now) {
+        double h = now.getHour() + now.getMinute() / 60.0;
+        if (h >= 0 && h < 8) {
+            return 1;   // 谷段充电
+        }
+        if ((h >= 9 && h < 12) || (h >= 14 && h < 19)) {
+            return -1;  // 峰段放电
+        }
+        return 0;       // 平段：按 SOC 自决
     }
 
     /** 充电桩：随机充电会话（15-45 分钟出力 60-120 kW），会话间空闲为 0 */

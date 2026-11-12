@@ -13,6 +13,7 @@ import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillMonthly;
 import com.energy.billing.entity.ManualMeter;
 import com.energy.billing.export.BillMonthlyExcelRow;
+import com.energy.common.excel.ExcelExport;
 import com.energy.billing.service.BillDailyService;
 import com.energy.billing.service.BillMonthlyService;
 import com.energy.billing.service.ManualMeterService;
@@ -30,9 +31,11 @@ import org.springframework.web.bind.annotation.RestController;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -80,6 +83,43 @@ public class BillingController {
                                              @RequestParam(defaultValue = "1") long page,
                                              @RequestParam(defaultValue = "20") long size) {
         return Result.success(billDailyService.page(siteId, start, end, page, size));
+    }
+
+    /**
+     * 导出日账单（xlsx）：与日账单列表同筛选口径（站点 + 日期区间）。
+     *
+     * <p>取数在写响应头之前完成——站点越权（403）必须以业务语义抛出，而不是变成
+     * HTTP 500 空响应体（与月账单导出同口径）。</p>
+     *
+     * @param siteId   站点ID，可空（全部可见站点）
+     * @param start    起始日期
+     * @param end      结束日期
+     * @param response 响应
+     */
+    @GetMapping("/export/daily")
+    public void exportDaily(@RequestParam(required = false) Long siteId,
+                            @RequestParam(required = false) LocalDate start,
+                            @RequestParam(required = false) LocalDate end,
+                            HttpServletResponse response) {
+        // 用带站点可见性校验的列表取数（不复用无校验的 listActiveBetween）：
+        // 未指定站点时按会话可见站点集合过滤，超管不受限——导出不能成为越权读取的口子。
+        // 单次上限 5000 行，避免超大数据集把内存与响应时间拖垮。
+        Page<BillDaily> page = billDailyService.page(siteId, start, end, 1, 5000);
+        List<List<String>> head = List.of(
+                List.of("账单日期"), List.of("总电量(kWh)"), List.of("峰段(kWh)"), List.of("平段(kWh)"),
+                List.of("谷段(kWh)"), List.of("电度电费(元)"), List.of("需量电费(元)"), List.of("总电费(元)"));
+        List<List<Object>> body = new ArrayList<>();
+        for (BillDaily b : page.getRecords()) {
+            body.add(List.of(
+                    b.getBillDate(), nz(b.getKwh()), nz(b.getPeakKwh()), nz(b.getFlatKwh()), nz(b.getValleyKwh()),
+                    nz(b.getEnergyFee()), nz(b.getDemandFee()), nz(b.getTotalFee())));
+        }
+        ExcelExport.write(response, "日账单-" + (start == null ? "全部" : start.toString()) + ".xlsx",
+                "日账单", head, body);
+    }
+
+    private static BigDecimal nz(BigDecimal v) {
+        return v == null ? BigDecimal.ZERO : v;
     }
 
     /**

@@ -107,4 +107,31 @@ class TelemetryRevenueCalculatorTest {
         assertEquals(0, new BigDecimal("40.00").compareTo(r.serviceFee()));
         assertEquals(0, new BigDecimal("160.00").compareTo(r.total()));
     }
+
+    @Test
+    @DisplayName("需量节省：削峰量 × 需量单价（削峰 50kW × 38 元/kW = 1900 元）")
+    void should_calculateDemandSave_when_peakShavingProvided() {
+        TelemetryRevenueInput input = new TelemetryRevenueInput(
+                0, 0, BigDecimal.ZERO, BigDecimal.ZERO,
+                0, BigDecimal.ZERO, BigDecimal.ZERO,
+                50.0, new BigDecimal("38.00"));
+        TelemetryRevenueCalculator.RevenueBreakdown r = calc.calculate(input);
+
+        assertEquals(0, new BigDecimal("1900.00").compareTo(r.demandSaveFee()));
+        assertEquals(0, new BigDecimal("1900.00").compareTo(r.total()));
+    }
+
+    @Test
+    @DisplayName("需量节省：无削峰量或无需求价时按 0（宁可少计）")
+    void should_zeroDemandSave_when_inputMissing() {
+        TelemetryRevenueCalculator.RevenueBreakdown noShaving = calc.calculate(new TelemetryRevenueInput(
+                0, 0, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, BigDecimal.ZERO,
+                0, new BigDecimal("38.00")));
+        TelemetryRevenueCalculator.RevenueBreakdown noPrice = calc.calculate(new TelemetryRevenueInput(
+                0, 0, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO, BigDecimal.ZERO,
+                50.0, BigDecimal.ZERO));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(noShaving.demandSaveFee()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(noPrice.demandSaveFee()));
+    }
 }

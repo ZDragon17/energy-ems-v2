@@ -100,6 +100,14 @@ public class TelemetrySimulator {
         if (snCategory.isEmpty()) {
             return;
         }
+        // 让位真实设备：最近 10 分钟内被真实通道（MQTT 设备/API-Key）上报过的 SN
+        // 不做合成上报——两路数据源对同一累计量写不同基线会污染差分口径
+        //（0→1 走查 R65 实测：charge_session 电量差分被交错写入打乱）。
+        // 真实上报停止 10 分钟后模拟器自动恢复（演示数据自持）。
+        snCategory.keySet().removeIf(telemetryService::recentlyExternallyReported);
+        if (snCategory.isEmpty()) {
+            return;
+        }
         Map<String, String> snProtocol = loadSnProtocol();
         // 设备被删除/禁用后同步移除其引擎，避免脏状态残留
         engines.keySet().retainAll(snCategory.keySet());
@@ -139,7 +147,7 @@ public class TelemetrySimulator {
             req.setMetric(m.getKey());
             req.setValue(m.getValue());
             // report 内部：未知 SN 抛 BusinessException（设备刚被删的竞态由上层 catch 兜住）
-            telemetryService.report(req);
+            telemetryService.reportFromSimulator(req);
         }
     }
 
