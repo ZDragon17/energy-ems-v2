@@ -224,10 +224,18 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'oneline', title: '一次图运行', icon: 'Connection', keepAlive: true }
       },
       {
-        path: 'admin/dashboard-designer',
+        // 大屏设计器（V64 起划归订阅租户的管理页：编辑本租户大屏数据；
+        // 菜单挂首页组=COMMON 区，任何场景可见；平台超管经深链支持，侧栏不再持有入口）
+        path: 'bigscreen/designer',
         name: 'DashboardDesigner',
         component: () => import('@/views/dashboard/Designer.vue'),
         meta: { module: 'bigscreen', title: '大屏设计器', icon: 'Grid', roles: ['admin'] }
+      },
+      {
+        // 旧深链兼容（V64 前的路径）：重定向到新路径
+        path: 'admin/dashboard-designer',
+        name: 'DashboardDesignerLegacy',
+        redirect: { path: '/bigscreen/designer' }
       },
       {
         path: 'devices/:id',

@@ -470,3 +470,21 @@ information_schema 系统视图机器核对：
   - 测毕清理临时产品/临时用户（均 200）；
   - vue-tsc 0 错误 + vitest 54/54 + mvn compile/package 绿；后端已重启（health 200）。
 - **边界口径落档**：与 R54（角色锚点）/R55（租户自建角色）构成完整三分法——租户私有（平台页不可见）/平台私有（租户页不可见）/共享目录（平台行、读共享、写超管）。
+
+---
+
+# R57：用户报告修复——大屏设计器划归租户侧（P2，迁移 V64 + 前后端修复）
+
+- **用户报告**：「平台管理员为什么会有大屏设计器这种东西，要管也是管理大屏设计器需要的组件、模板之类的才合理」。
+- **根因**：V31 种子把设计器菜单挂「系统管理」组、绑超管角色；V41 注释明示「保持平台管理面」——但设计器编辑的数据（dashboard_config）本就是**租户私有**（服务层按租户过滤 + mustGetOwned 归属校验），平台超管侧栏持有「编辑别人租户大屏」的入口，违反所见即所得（R56 三分法下它是订阅租户的管理页，非平台面）。
+- **修复**：
+  - **V64 迁移**（含影响范围/回滚方案注释）：菜单 72 路径 `/admin/dashboard-designer` → `/bigscreen/designer`、目录 系统管理(5)→首页(1)（COMMON 区，多场景租户任何场景可见）；sys_role_menu 解绑 SUPER_ADMIN、绑到「订阅 bigscreen 且未过期」的租户 admin 角色（现状租户1/9702；未来开通 bigscreen 的客户 admin 无分配即继承模块全量自动可见，零再迁移）。
+  - **ModuleCatalog**：bigscreen menuPaths 更新为新路径（注释同步）。
+  - **SysMenuServiceImpl.visibleMenuPaths**：设计器对超管不下发（侧栏零出现，深链支持保留：canAccess 超管旁路 + 模块门不动——菜单不下发≠不可达）；对租户普通用户不下发（并入管理员专属面）；订阅租户 admin 经角色绑定正常下发。运行态 `/bigscreen` 派生锚点同步（新路径 + 历史锚点兼容）。
+  - **前端路由**：`bigscreen/designer` 注册（meta roles=admin 不变）+ 旧路径 redirect 兼容（历史深链不断）。
+- **验收（API 四视角 + 实机两轮，全部通过）**：
+  - S1 超管菜单树：无设计器、无运行态（POST 修正：首版无条件剔除误伤租户 admin，二版改 superAdmin 条件分支后 PASS）；
+  - S2 订阅租户 admin（tenant1/9702）：设计器 ✓ 运行态 ✓；S3 租户普通用户：设计器 ✗ 运行态 ✓（无分配继承模块全量）；S4 未订阅租户 admin（tenant3）：两者皆 ✗——模块天花板生效；临时用户测毕清理。
+  - 实机（Playwright）：超管页面全站零「大屏设计器」字样（logs/r57-superadmin-deeplink.png）；旧深链 302 → `/bigscreen/designer` 正常渲染；租户 admin 侧栏「首页」组含设计器、点入工作台完整（卡片画布/保存草稿/发布，logs/r57-tenant-designer.png）；console 零错误。
+  - vue-tsc 0 错误 + mvn compile/package 绿；Flyway `now at version v64` 日志实证；后端已重启 health 200。
+- **口径落档**：设计器=bigscreen 订阅租户的管理页（编辑本租户大屏数据）；平台对大屏的「管理」语义=模块授权（开通/续期/吊销，已在模块授权页），不做内容代管——与用户「要管也是管组件模板」的预期一致：平台管授权与目录，租户管自己的内容。

@@ -108,9 +108,9 @@ public final class ModuleCatalog {
             new ModuleDef("bigscreen", "数据大屏", Tier.PREMIUM, "数据大屏",
                     // /bigscreen 是运行态入口：无 sys_menu C 节点（不写菜单迁移），由
                     // SysMenuServiceImpl.visibleMenuPaths 从模块/菜单授权关系派生下发；
-                    // /admin/dashboard-designer 是平台侧设计器 C 节点（非超管不下发，客户侧
-                    // 仅授运行态 /bigscreen，设计器授权不下放）。
-                    List.of("/admin/dashboard-designer", "/bigscreen"), List.of(),
+                    // /bigscreen/designer 是设计器 C 节点（V64 起划归订阅租户的管理页，
+                    // 编辑的是本租户大屏数据；平台超管经深链支持，侧栏不再持有入口）。
+                    List.of("/bigscreen/designer", "/bigscreen"), List.of(),
                     List.of("/api/dashboard/site-revenue-ranking", "/api/dashboards/**"))
     );
 

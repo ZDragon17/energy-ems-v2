@@ -231,13 +231,24 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
         allQw.eq(SysMenu::getType, "C");
         List<String> result = new ArrayList<>();
         for (SysMenu m : baseMapper.selectList(allQw)) {
-            // 管理面路径：非超管一律不下发（含 /admin/dashboard-designer 这类业务积木的配置页）
+            // 管理面路径：非超管一律不下发（平台配置面）
             if (!superAdmin && isPlatformSide(m.getPath())) {
                 continue;
             }
-            // 租户管理员专属面：非管理员（普通用户）不下发组织管理（/org/*）与虚拟电表配置页（/compute/points）
+            // 大屏设计器（V64 起为订阅租户的管理页）：超管侧栏不下发——
+            // 它编辑的是「当前租户」的大屏数据，平台侧没有自己的业务大屏，
+            // 侧栏持有入口违反所见即所得；超管支持场景走深链（路由 canAccess
+            // 超管旁路 + bigscreen 模块门均保留，菜单不下发≠不可达）。
+            // 租户视角不在此剔除：订阅租户的管理员经角色菜单绑定正常下发
+            //（普通用户不可见并入下方管理员专属面判定）。
+            if (superAdmin && "/bigscreen/designer".equals(m.getPath())) {
+                continue;
+            }
+            // 租户管理员专属面：非管理员（普通用户）不下发组织管理（/org/*）、
+            // 虚拟电表配置页（/compute/points）与大屏设计器（/bigscreen/designer）
             if (!orgAdmin && m.getPath() != null
-                    && (m.getPath().startsWith("/org/") || "/compute/points".equals(m.getPath()))) {
+                    && (m.getPath().startsWith("/org/") || "/compute/points".equals(m.getPath())
+                        || "/bigscreen/designer".equals(m.getPath()))) {
                 continue;
             }
             if (!untrimmed && !moduleOf(m.getPath()).map(modules::contains).orElse(false)) {
@@ -255,12 +266,13 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
         // ① 租户模块天花板：开通且未过期的 bigscreen 才派生（过期=模块集合已剔除，自然不派生，
         //    与第 1 步「过期视为未开通」同口径；吊销 enabled=0 同理）；
         // ② 角色菜单约束：从未分配过菜单 = 继承模块全量 → 派生；有明确分配时仅当分配含
-        //    /bigscreen 或兼容锚点 /admin/dashboard-designer（同一大屏能力的历史授权）→ 派生，
-        //    用户级 menuIds 覆盖优先（assigned 已按用户覆盖计算）；
+        //    /bigscreen 或设计器锚点（/bigscreen/designer，V64 起的租户侧设计器；历史锚点
+        //    /admin/dashboard-designer 同一能力）→ 派生，用户级 menuIds 覆盖优先；
         // ③ untrimmed 兼容分支（无模块行=全放开）与超管不派生：前者避免旧数据误放大屏，
-        //    后者平台侧入口是设计器 C 节点，运行态按钮本就不对超管展示。
+        //    后者运行态按钮本就不对超管展示（设计器深链是平台支持入口）。
         if (!untrimmed && !superAdmin && modules.contains("bigscreen")
                 && (!hasAssignment || assigned.contains("/bigscreen")
+                        || assigned.contains("/bigscreen/designer")
                         || assigned.contains("/admin/dashboard-designer"))) {
             result.add("/bigscreen");
         }
