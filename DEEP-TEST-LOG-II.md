@@ -235,3 +235,12 @@ R30 发现并行会话新增的 9 个写端点全部缺 @OpLog 审计（金额�
 - R30 @OpLog 批（9 端点）后的全量 verify：113 IT + 全量单测 **0 失败**（首次失败为 repackage jar 锁，停后端重跑即绿）
 - 最终后端已用验证过的 jar 重启（health UP）
 - 流程警示（方法论）：verify 前必须停 8081 实例——Windows 文件锁会让 repackage 失败，假红掩盖真实测试结果
+
+## 战役 III R32：数据库约束/索引系统审计（已收口）
+
+information_schema 系统视图机器核对：
+- Flyway 至 v63 全 success ✅
+- V63 对齐实证：device_command_log sent/deadline/ack_time + vpp_settlement.created_at 全部 timestamp WITHOUT time zone ✅
+- 孤儿记录 0（device→site / alert→device / dispatch→signing 三链）✅
+- V62 request_id UUID 列在位 ✅
+- V60 声明的两个索引（uq_command_log_request_id/idx_command_log_pending_scan）实际在位 ✅
