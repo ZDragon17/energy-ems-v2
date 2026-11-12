@@ -344,3 +344,18 @@ information_schema 系统视图机器核对：
 - **缺陷确认（P3，前端修复）**：realtime.ts 用 `pagehide`（once）标记 `unloading=true` 去噪 R100 console 噪音——但 pagehide 也触发于浏览器把页面存入 bfcache（后退/前进往返）。此时：loop 因 unloading 早退、watchdog 已清，而 `running=true`/`handlers` 非空保持原样；用户按「后退」从 bfcache 恢复页面（pageshow persisted=true）后内存原样复活——**loop 永不重启、订阅者永久收不到实时事件**，且 subscribeRealtime 因 running===true 也不会再拉起，静默失联直到整页刷新。实时告警/遥测推送全部失效。
 - **修复**：模块级注册 `pageshow` 监听（只注册一次，避免放 start() 里随重连堆积 listener）：`persisted && running && handlers.size` 时 `unloading=false → stop() → start()`（stop 复位代际清残留 watchdog，start 以新代际拉起 loop）。非 bfcache 恢复零影响。
 - **验证**：vue-tsc 绿；vitest 全量 **54/54 绿**（realtime.spec 7 用例含帧解析/退避纯函数不动）。
+
+## R42：SSE 全链路对侧审计（5 订阅方卸载清理 + 后端推送端）——无缺陷 ✅
+
+- 前端 5 个 subscribeRealtime 消费方（alert/Center、bigscreen/BigScreen、oneline/RuntimeView、workorder/List、evcs/ChargerMonitor）onUnmounted/onBeforeUnmount 退订全部在位；keep-alive 缓存页保留订阅属有意设计（缓存页保持新鲜）。
+- 后端 RealtimePushService 复核：异步发送模型（虚拟线程 + 5s 超时摘除）、订阅即租户/站点快照过滤、身份巡检 5s 收敛、CAS 关流、撤权监听器全在位；`/api/realtime/stream` 的 pub() 仅为模块豁免，Sa-Token 登录拦截仍生效。无新缺陷。
+
+## R43：Kafka 消费者毒消息面审计——无缺陷 ✅
+
+- 三个 @KafkaListener（alert/workorder/telemetry）全部 try/catch 单帧容错（脏数据只记日志不阻塞批次）；listener type=single；TelemetryBusConsumer 另有死信环形缓冲 + 计数指标。
+- at-most-once（auto-commit 5s）为文档化取舍（注释指明告警/工单有轮询兜底，改 RECORD 需幂等消费，TECH-DEBT 登记）。
+
+## R44：分页 size 无上限运行时探针——钳制生效 ✅
+
+- 实测 8 端点 size=100000：`operation-logs` 返回 500/2685（钳制生效）；sites/devices/users/work-orders/tenants 数据量小或被钳；`MybatisPlusConfig:26 setMaxLimit(500L)` 为全局有意配置。
+- 未分页的 list 端点（devices/work-orders 全量列表）已有 P3 登记（前端分页改造，待排期）。
