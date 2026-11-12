@@ -244,3 +244,17 @@ information_schema 系统视图机器核对：
 - 孤儿记录 0（device→site / alert→device / dispatch→signing 三链）✅
 - V62 request_id UUID 列在位 ✅
 - V60 声明的两个索引（uq_command_log_request_id/idx_command_log_pending_scan）实际在位 ✅
+
+## 战役 III R33：全门收敛回归（已收口）
+
+- 后端 clean verify ✅（113 IT 全绿，exit 0）
+- 前端 build ✅ + vitest 54/54 ✅
+- mobile type-check ✅
+- 最终拉起：23.8s、/revenue/overview 优化后 77ms 实测 ✅
+- 结论：R30 OpLog 批 + R31 UUID 处理器 + R32 数据库审计 + R33 全部门收敛——基线完全恢复绿
+
+### 战役 III R11-R33 小结（23 轮）
+
+修复 19 项（P1×2 UUID 处理器+月账单竞态、P2×5 下钻只读/通知拦截/响应式/scale 契约/解约收紧、P3×12）。
+资产 5 件：fuzz_r12.py、r13-deeplink.mjs、perf_baseline.py、UuidTypeHandler、V63 迁移。
+收敛证据：R32/R33 两轮零缺陷 + R15 三源对账一致 + R26/R29 深审无新发现。
