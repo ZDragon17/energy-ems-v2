@@ -38,3 +38,6 @@ ui-audit/
 .zcode/
 /*.png
 .creative-design/
+
+# 运行时日志目录（应用自身 logback 输出，不入库）
+logs/
