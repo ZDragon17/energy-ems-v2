@@ -27,12 +27,16 @@
             <div class="detail-card">
               <!-- 取最新一期月账单（/billing/composition 按最近账期返回构成） -->
               <div class="detail-head">{{ detailTitle }}</div>
-              <el-descriptions :column="4" border>
-                <el-descriptions-item label="电度电费">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
-                <el-descriptions-item label="需量电费">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
-                <el-descriptions-item label="服务费收入">¥ {{ fmtMoney(service) }}</el-descriptions-item>
-                <el-descriptions-item label="合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
-              </el-descriptions>
+              <!-- 需量电费为 0 的口径说明：正式月单需配置需量进线表（energy.billing.demand.meters-by-site），
+                   未配置按 0 计（宁可少计）；储能削峰收益在日收益的「需量节省」分项（R65 起接入） -->
+              <el-tooltip placement="top" content="需量电费来自月账单：站点需在系统配置正式需量进线表后出具，未配置时按 0 计（宁可少计）。储能削峰的需量节省计入日收益。">
+                <el-descriptions :column="4" border>
+                  <el-descriptions-item label="电度电费">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
+                  <el-descriptions-item label="需量电费">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
+                  <el-descriptions-item label="服务费收入">¥ {{ fmtMoney(service) }}</el-descriptions-item>
+                  <el-descriptions-item label="合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
+                </el-descriptions>
+              </el-tooltip>
             </div>
           </el-col>
         </el-row>

@@ -20,6 +20,7 @@
         <el-button type="primary" :disabled="!canLoad" :loading="carbon.loading.value" @click="carbon.reload">
           生成
         </el-button>
+        <el-button :disabled="!canLoad" :loading="exporting" @click="onExportBills">导出日账单</el-button>
         <el-button text type="primary" @click="openFactors">排放因子</el-button>
       </div>
 
@@ -115,6 +116,7 @@ import { usePageData } from '@/composables/usePageData'
 import { lineChartBase } from '@/utils/chartTheme'
 import { fmtNum } from '@/utils/format'
 import { listSites, type Site } from '@/api/site'
+import { exportDailyBills } from '@/api/billingAdmin'
 import {
   getCarbonMonthly,
   listFactors,
@@ -139,6 +141,29 @@ const range = ref<[string, string]>(defaultRange())
 const factorVisible = ref(false)
 const factorFormVisible = ref(false)
 const saving = ref(false)
+
+const exporting = ref(false)
+/** 导出日账单：与页面同站点/同区间（blob 下载），文件名按区间命名 */
+async function onExportBills() {
+  if (!siteId.value || !range.value?.[0] || !range.value?.[1]) return
+  exporting.value = true
+  try {
+    const blob = (await exportDailyBills({
+      siteId: siteId.value,
+      start: range.value[0],
+      // 页面区间 end 不含（取明天做开区间），导出 API end 含端点 → 减一天对齐
+      end: range.value[1]
+    })) as unknown as Blob
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `日账单-${range.value[0]}_${range.value[1]}.xlsx`
+    a.click()
+    URL.revokeObjectURL(url)
+  } finally {
+    exporting.value = false
+  }
+}
 const factors = ref<EmissionFactor[]>([])
 
 listSites({ pageNum: 1, pageSize: 100 })

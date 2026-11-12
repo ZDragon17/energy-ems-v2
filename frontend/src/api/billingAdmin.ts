@@ -73,3 +73,8 @@ export function generateDailyBill(data: { siteId: number; date: string; billVers
 export function generateMonthlyBill(data: { siteId: number; yyyyMM: string; billVersion?: number }) {
   return request.post<unknown, BillingJob>('/billing/monthly/generate', data)
 }
+
+/** 导出日账单（xlsx blob）：与日账单列表同筛选口径（站点 + 日期区间） */
+export function exportDailyBills(params: { siteId?: number; start?: string; end?: string }) {
+  return request.get('/billing/export/daily', { responseType: 'blob', params })
+}
