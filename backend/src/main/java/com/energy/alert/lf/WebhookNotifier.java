@@ -1,8 +1,10 @@
 package com.energy.alert.lf;
 
+import com.energy.alert.service.AlertChannelService;
 import com.energy.common.observability.BusinessMetrics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -34,6 +36,29 @@ public class WebhookNotifier {
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
     private final BusinessMetrics metrics;
+
+    /** 租户级渠道（可选：单测直接 new 本类时为 null，仅走全局 webhook） */
+    @Autowired(required = false)
+    private AlertChannelService channelService;
+
+    /**
+     * 告警/测试通知载荷（全局 webhook 与租户渠道共用同一格式，接收方无需区分来源）。
+     */
+    public static Map<String, Object> buildPayload(String type, Long tenantId, Long siteId, Long recordId,
+                                                   Long ruleId, String level, String metric, Object value,
+                                                   String message) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", type);
+        payload.put("recordId", recordId);
+        payload.put("ruleId", ruleId);
+        payload.put("level", level);
+        payload.put("metric", metric);
+        payload.put("value", value);
+        payload.put("message", message);
+        payload.put("siteId", siteId);
+        payload.put("tenantId", tenantId);
+        return payload;
+    }
 
     public WebhookNotifier(
             @Value("${energy.notify.webhook-url:}") String url,
@@ -67,20 +92,20 @@ public class WebhookNotifier {
      */
     public void send(Long tenantId, Long siteId, Long recordId, Long ruleId,
                      String level, String metric, Object value, String message) {
+        // 租户渠道：与全局 webhook 互不影响（全局未配置时也要推租户渠道）
+        if (channelService != null) {
+            try {
+                channelService.dispatch(tenantId, siteId, recordId, ruleId, level, metric, value, message);
+            } catch (Exception e) {
+                log.warn("告警租户渠道分发失败: {}", e.getMessage());
+            }
+        }
         if (url == null) {
             return;
         }
         try {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("type", "alert.fired");
-            payload.put("recordId", recordId);
-            payload.put("ruleId", ruleId);
-            payload.put("level", level);
-            payload.put("metric", metric);
-            payload.put("value", value);
-            payload.put("message", message);
-            payload.put("siteId", siteId);
-            payload.put("tenantId", tenantId);
+            Map<String, Object> payload = buildPayload("alert.fired", tenantId, siteId, recordId, ruleId,
+                    level, metric, value, message);
             String body = objectMapper.writeValueAsString(payload);
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(url))

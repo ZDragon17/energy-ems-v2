@@ -3,8 +3,10 @@
     <template #title>告警规则</template>
     <template #description>遥测阈值规则配置，命中后进入告警中心</template>
     <template #actions>
+      <el-button v-if="isAdmin" @click="channelsVisible = true">通知渠道</el-button>
       <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建规则</el-button>
     </template>
+    <AlertChannelsDialog v-model="channelsVisible" />
 
     <!-- 平台告警规则模板：客户参考 + 一键引用（平台侧维护，模板是平台权威配置） -->
     <el-card shadow="never" style="margin-bottom: 16px">
@@ -208,6 +210,7 @@ import {
   type AlertRule
 } from '@/api/alertRule'
 import RuleFlow from '@/components/alert/RuleFlow.vue'
+import AlertChannelsDialog from '@/components/alert/AlertChannelsDialog.vue'
 import { SILENCE_OPTIONS, silenceRule, listActiveSilence, clearSilence } from '@/api/alertSilence'
 import { listSites, type Site } from '@/api/site'
 import { useUserStore } from '@/stores/user'
@@ -219,6 +222,7 @@ const LEVEL_LABELS: Record<string, string> = { urgent: '紧急', important: '重
 // ---- 平台告警规则模板（参考 + 一键引用） ----
 const templates = ref<AlertRule[]>([])
 const copyVisible = ref(false)
+const channelsVisible = ref(false)
 const copyTarget = ref<AlertRule | null>(null)
 const copySiteId = ref<number | undefined>()
 const copying = ref(false)

@@ -121,6 +121,8 @@ public final class ModuleAccessRules {
             write("/api/alert/records/**", "alert"),
             any("/api/alert/rules/**", "alert"),
             any("/api/alert/silence/**", "alert", "admin"),
+            // 租户级站外通知渠道（webhook）：随告警积木，控制器另有管理员角色门
+            any("/api/alert/channels/**", "alert"),
             // ---- 付费模块（premium）：租户须开通对应模块（或 admin 平台模块）才可访问；
             //      写端点另加 @SaCheckRole(admin) 控制角色。授权过期由拦截器按 expires_at 判定 ----
             // 虚拟电表（公式点位）：能耗分析页内的付费卡片

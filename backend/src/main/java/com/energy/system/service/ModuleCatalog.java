@@ -111,7 +111,9 @@ public final class ModuleCatalog {
                     // SysMenuServiceImpl.visibleMenuPaths 从模块/菜单授权关系派生下发；
                     // /bigscreen/designer 是设计器 C 节点（V64 起划归订阅租户的管理页，
                     // 编辑的是本租户大屏数据；平台超管经深链支持，侧栏不再持有入口）。
-                    List.of("/bigscreen/designer", "/bigscreen"), List.of(),
+                    // /admin/dashboard-designer 是 V31 种子的历史路径（V64 前菜单/角色分配/深链
+                    // 仍可能引用），保留登记为别名，保证种子路径可解析到积木。
+                    List.of("/bigscreen/designer", "/admin/dashboard-designer", "/bigscreen"), List.of(),
                     List.of("/api/dashboard/site-revenue-ranking", "/api/dashboards/**"))
     );
 

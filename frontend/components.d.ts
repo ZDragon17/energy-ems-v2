@@ -10,6 +10,7 @@ declare module 'vue' {
     AiErrorAlert: typeof import('./src/components/ai/AiErrorAlert.vue')['default']
     AiInsightCard: typeof import('./src/components/ai/AiInsightCard.vue')['default']
     AiSiteSelect: typeof import('./src/components/ai/AiSiteSelect.vue')['default']
+    AlertChannelsDialog: typeof import('./src/components/alert/AlertChannelsDialog.vue')['default']
     BillAdminTab: typeof import('./src/components/report/BillAdminTab.vue')['default']
     BrandLogo: typeof import('./src/components/BrandLogo.vue')['default']
     ChartCard: typeof import('./src/components/ChartCard.vue')['default']
