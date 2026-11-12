@@ -3,6 +3,7 @@ package com.energy.vpp.controller;
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
+import com.energy.system.aop.OpLog;
 import com.energy.vpp.dto.SigningRequest;
 import com.energy.vpp.entity.VppSigning;
 import com.energy.vpp.service.VppSigningService;
@@ -49,6 +50,7 @@ public class VppSigningController {
      * @return 签约
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "新建签约")
     @PostMapping
     public Result<VppSigning> create(@Valid @RequestBody SigningRequest req) {
         return Result.success(vppSigningService.create(req));
@@ -62,6 +64,7 @@ public class VppSigningController {
      * @return 签约
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "更新签约")
     @PutMapping("/{id}")
     public Result<VppSigning> update(@PathVariable Long id, @Valid @RequestBody SigningRequest req) {
         return Result.success(vppSigningService.update(id, req));
@@ -75,6 +78,7 @@ public class VppSigningController {
      * @return 更新后的签约
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "解约签约")
     @PostMapping("/{id}/terminate")
     public Result<VppSigning> terminate(@PathVariable Long id,
                                         @Valid @RequestBody TerminateRequest req) {
@@ -88,6 +92,7 @@ public class VppSigningController {
      * @return 成功
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "删除签约")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         vppSigningService.delete(id);

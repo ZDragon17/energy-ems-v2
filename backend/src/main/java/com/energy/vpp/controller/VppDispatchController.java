@@ -3,6 +3,7 @@ package com.energy.vpp.controller;
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
+import com.energy.system.aop.OpLog;
 import com.energy.vpp.dto.DispatchRequest;
 import com.energy.vpp.entity.VppDispatch;
 import com.energy.vpp.service.VppDispatchService;
@@ -34,6 +35,7 @@ public class VppDispatchController {
      * @return 记录
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "录入调度")
     @PostMapping
     public Result<VppDispatch> create(@Valid @RequestBody DispatchRequest req) {
         return Result.success(vppDispatchService.create(req));

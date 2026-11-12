@@ -220,3 +220,12 @@
 - 恢复验证：Redis 重启后全站复绿 ✅、全量单测回归 ✅
 - 架构级事实确认：Sa-Token 会话存 Redis → 停 Redis = 全站不可用（K8s 清单已配探针+依赖编排，编排层承接重启窗口）；本轮收敛的是错误语义可观测性
 - 故障注入方法论沉淀：服务级注入（redis-cli shutdown）比代码 mock 更接近真实，捕获了 mock 测不出的异常转换链
+
+## 战役 III R30：VPP/告警新面审计补齐（已收口）
+
+R30 发现并行会话新增的 9 个写端点全部缺 @OpLog 审计（金额域重灾区）→ 补齐 9 处：
+- VppSettlementController：settle/correct（结算与更正——金额动作必须留痕）
+- VppSigningController：create/update/terminate/delete（4 处）
+- VppDispatchController：create（调度录入）
+- AlertSilenceController：silence/clear（静默开启/解除——横向压制告警的入口）
+- 回归：全量单测 ✅；@OpLog 全仓 56→65 处

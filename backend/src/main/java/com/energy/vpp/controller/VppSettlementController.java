@@ -3,6 +3,7 @@ package com.energy.vpp.controller;
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
+import com.energy.system.aop.OpLog;
 import com.energy.vpp.dto.CorrectionPreviewRequest;
 import com.energy.vpp.dto.CorrectionPreviewResult;
 import com.energy.vpp.dto.CorrectionSubmitRequest;
@@ -38,6 +39,7 @@ public class VppSettlementController {
      * @return 结算记录
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "结算")
     @PostMapping("/{signingId}")
     public Result<VppSettlement> settle(@PathVariable Long signingId,
                                          @RequestParam(required = false) String period) {
@@ -77,6 +79,7 @@ public class VppSettlementController {
      * @return 新 current 版本
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "结算更正")
     @PostMapping("/{id}/corrections")
     public Result<VppSettlement> correct(@PathVariable Long id,
                                          @Valid @RequestBody CorrectionSubmitRequest req) {
