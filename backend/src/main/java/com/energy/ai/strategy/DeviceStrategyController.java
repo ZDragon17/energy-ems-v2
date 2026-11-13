@@ -63,10 +63,9 @@ public class DeviceStrategyController {
     @GetMapping("/api/devices/{deviceId}/strategy/evaluations")
     public Result<java.util.List<StrategyEvaluation>> evaluations(@PathVariable Long deviceId,
                                                                   @RequestParam(defaultValue = "10") int limit) {
+        // getById 对不存在设备抛 404（并断言站点可见性/租户一致），与 current 同口径；
+        // 评估历史按站点所有策略版本聚合
         DeviceInstance device = deviceInstanceService.getById(deviceId);
-        if (device == null) {
-            return Result.success(java.util.List.of());
-        }
         return Result.success(strategyService.evaluateHistory(device.getSiteId(), limit));
     }
 }

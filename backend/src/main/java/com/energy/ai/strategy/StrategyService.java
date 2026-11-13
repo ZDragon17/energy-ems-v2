@@ -299,7 +299,8 @@ public class StrategyService {
                 .eq(StrategyMode::getCode, mode)
                 .eq(StrategyMode::getEnabled, 1));
         if (m == null) {
-            throw new BusinessException("未知或已停用的策略模式: " + mode);
+            // 下发模式的字面量是客户端输入：未知/停用按 400 语义拒绝（R127 走查：此前 500）
+            throw new BusinessException(400, "未知或已停用的策略模式: " + mode);
         }
         return m;
     }
