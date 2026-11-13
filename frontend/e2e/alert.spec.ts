@@ -4,42 +4,23 @@ import { login } from './helpers'
 /**
  * 告警中心：表格渲染 → 确认一条活动告警 → 状态变为「已确认」。
  *
- * 自给自足的前置：活动告警不会凭空再生（遥测责任链只在上报时评估），
- * 测试先经 API 造一条确定的活动告警——
- *   1) admin 登录取 token；2) 取一条启用的 temperature/soc 阈值规则；
- *   3) 对规则命中的设备签发明文 API-Key（仅此一次）；4) 用设备 Key 上报越阈值读数，
- *   report() 同步触发告警链 → active 告警落库。
- * UI 断言用上报的独异数值钉住目标行，避免动态定位漂移。
+ * 自给自足且可并行（R107 走查修订）：
+ *   此前用例复用站点上的真实规则与设备，page-health 等并发用例访问页面时
+ *   模拟器遥测会命中同一规则并生成 active 记录——告警去重（同规则+设备 30min 内
+ *   有 active 则抑制）把本用例的 marker 告警吞掉，表现为偶发失败。
+ *   现改为「专属设备 + 专属设备级规则」：并发流量不会命中测试自己的规则，
+ *   既消除干扰，也不再依赖站点既有规则。
  *
- * 清理：测试结束吊销本轮签发的 API-Key（按明文尾 4 位匹配），不留有效凭据。
- * 本用例仅限测试环境运行（会向真实设备写遥测并产生告警记录）。
+ * 流程：建一次性设备 → 建设备级规则 → 签发设备 API-Key → 上报越阈值读数 →
+ *      轮询等告警落库 → UI 按告警 id 定位该行 → 点「确认」→ 断言状态。
+ * 清理：删除规则、吊销本轮签发的 Key、删除一次性设备（finally 兜底）。
  */
-
-/** 按规则 op/threshold 生成「确定越阈值且带时间戳抖动」的读数（Opus 终审 P2：不写死阈值假设） */
-function markerFor(op: string, threshold: number): number {
-  const jitter = (Date.now() % 900) / 100 // 0~9 两位小数抖动，保证多轮运行唯一
-  const round2 = (n: number) => Math.round(n * 100) / 100
-  switch (op) {
-    case 'gt':
-      return round2(threshold + 1 + jitter)
-    case 'lt':
-      return round2(Math.max(0.01, threshold - 1 - jitter))
-    default: // eq：贴阈值即可命中
-      return round2(threshold)
-  }
-}
-
 test.describe('告警中心', () => {
-  // 吊销句柄由 test 内赋值（Playwright hooks 只能在 describe 层注册）
-  let revokeIssuedKey: () => Promise<void> = async () => {}
-  test.afterEach(async () => {
-    await revokeIssuedKey()
-  })
-
   test('确认活动告警后状态变为已确认', async ({ page }) => {
-    // ---- API 前置：制造一条确定的活动告警 ----
     const password = process.env.E2E_ADMIN_PASSWORD ?? ''
     expect(password, '未提供登录密码：请设置环境变量 E2E_ADMIN_PASSWORD').toBeTruthy()
+
+    // ---- API 前置：登录 ----
     const loginRes = await page.request.post('/api/auth/login', {
       data: { username: 'admin', password }
     })
@@ -47,133 +28,119 @@ test.describe('告警中心', () => {
     const adminToken = ((await loginRes.json()) as { data: { token: string } }).data.token
     const auth = { Authorization: `Bearer ${adminToken}` }
 
-    const rulesRes = await page.request.get('/api/alert/rules', { headers: auth })
-    expect(rulesRes.ok()).toBeTruthy()
-    const rules = ((await rulesRes.json()) as { data: Array<Record<string, unknown>> }).data ?? []
-    const candidates = rules.filter(
-      (r) => (r.metric === 'temperature' || r.metric === 'soc') && r.enabled === 1
-    )
-    // 设备级规则定位最精确 → 站点级 → 全局（任一有 SN 的设备）
-    const rule =
-      candidates.find((r) => r.deviceId) ?? candidates.find((r) => r.siteId) ?? candidates[0]
-    expect(rule, '种子数据应含启用的 temperature/soc 告警规则').toBeTruthy()
-    const metric = String(rule!.metric)
-    // 上报值按规则 op/threshold 生成，确定越阈值
-    const marker = markerFor(String(rule!.op), Number(rule!.threshold))
+    // ---- 建一次性设备（站点 232；产品模板取任一可用项） ----
+    const stamp = Date.now()
+    const sn = `E2E-ALERT-${stamp}`
+    const productsRes = await page.request.get('/api/devices/products', { headers: auth })
+    const products = ((await productsRes.json()) as { data: Array<{ id: number }> }).data ?? []
+    expect(products.length, '应存在产品模板').toBeGreaterThan(0)
 
-    const devicesRes = await page.request.get('/api/devices', { headers: auth })
-    expect(devicesRes.ok()).toBeTruthy()
-    const devices = ((await devicesRes.json()) as { data: Array<Record<string, unknown>> }).data ?? []
-    const device = rule!.deviceId
-      ? devices.find((d) => d.id === rule!.deviceId)
-      : rule!.siteId
-        ? devices.find((d) => d.siteId === rule!.siteId && d.sn)
-        : devices.find((d) => d.sn)
-    expect(device?.sn, '规则命中的设备应有 SN').toBeTruthy()
-
-    // 预清理：ACK 掉该规则的历史活动告警——告警去重（同规则+设备 30min 内有 active 则抑制）
-    // 会在历史 active 未处理时压住本次新告警（实测粘性失败根因）
-    // 预清理：recover 该规则下全部 active/ack 记录（dedup 口径二者均拦新告警）。
-    // 只清 active 会留下 ack 记录永久抑制后续同规则+设备的告警，spec 不可重复运行（R103 实证）
-    const stale = await page.request.get('/api/alert/records', {
+    const devRes = await page.request.post('/api/devices', {
       headers: auth,
-      params: { page: 1, size: 100 }
+      data: { siteId: 232, productId: products[0].id, sn, name: `E2E 告警设备 ${stamp}`, protocol: 'mqtt' }
     })
-    const candidateIds = new Set(candidates.map((r) => Number(r.id)))
-    const staleIds = (((await stale.json()) as {
-      data: { records?: Array<{ id: number; ruleId?: number; status?: string }> }
-    }).data?.records ?? [])
-      .filter((a) => candidateIds.has(Number(a.ruleId)) && (a.status === 'active' || a.status === 'ack'))
-      .map((a) => a.id)
-    if (staleIds.length) {
-      await page.request.post('/api/alert/records/batch-recover', {
-        headers: auth,
-        data: { ids: staleIds }
-      }).catch(() => {})
-    }
+    expect(devRes.ok(), '创建一次性设备失败').toBeTruthy()
+    const deviceId = ((await devRes.json()) as { data: { id: number } }).data.id
 
-    const keyRes = await page.request.post(`/api/device-auth/devices/${device!.id}/keys`, {
-      headers: auth
+    // ---- 建专属设备级规则 ----
+    // metric 用本次运行唯一的名字：后端规则缓存以 metric 为键、TTL 60 秒
+    // （ThresholdNode.ruleCache），新建规则在缓存过期前不参与匹配——沿用既有
+    // temperature 指标会让本用例在缓存未失效时恒不命中；唯一指标名无缓存，
+    // 匹配即时生效，且并发用例的流量不会命中本规则（设备级 scope + 独立指标）。
+    const threshold = 40 + Math.floor(Math.random() * 5)
+    const marker = threshold + 1.5
+    const metric = `e2e_probe_${stamp}`
+    const ruleRes = await page.request.post('/api/alert/rules', {
+      headers: auth,
+      data: {
+        siteId: 232,
+        deviceId,
+        metric,
+        op: 'gt',
+        threshold,
+        level: 'urgent',
+        messageTpl: 'E2E 专用规则：{metric}={value}',
+        enabled: 1
+      }
     })
-    expect(keyRes.ok()).toBeTruthy()
+    expect(ruleRes.ok(), '创建专属告警规则失败').toBeTruthy()
+    const ruleId = ((await ruleRes.json()) as { data: { id: number } }).data.id
+
+    // ---- 签发设备 API-Key（明文只此一次可见） ----
+    const keyRes = await page.request.post(`/api/device-auth/devices/${deviceId}/keys`, { headers: auth })
+    expect(keyRes.ok(), '签发设备 API-Key 失败').toBeTruthy()
     const deviceKey = ((await keyRes.json()) as { data: { key: string } }).data.key
 
-    // 吊销句柄：按明文尾 4 位在密钥列表中定位本轮签发的 key id（afterEach 在 describe 层调用）
-    revokeIssuedKey = async () => {
-      try {
-        const listRes = await page.request.get(`/api/device-auth/devices/${device!.id}/keys`, { headers: auth })
-        const keys = ((await listRes.json()) as { data: Array<{ id: number; keySuffix?: string }> }).data ?? []
-        const suffix = deviceKey.slice(-4)
-        const hit = keys.find((k) => k.keySuffix && deviceKey.endsWith(k.keySuffix)) ??
-          keys.find((k) => k.keySuffix === suffix)
-        if (hit?.id) {
-          await page.request.delete(`/api/device-auth/keys/${hit.id}`, { headers: auth })
+    // ---- 清理（finally 兜底：断言失败也不留规则/密钥/设备） ----
+    const cleanup = async () => {
+      await page.request.delete(`/api/alert/rules/${ruleId}`, { headers: auth }).catch(() => {})
+      const keysRes = await page.request
+        .get(`/api/device-auth/devices/${deviceId}/keys`, { headers: auth })
+        .catch(() => null)
+      const rows = ((await keysRes?.json()) as { data: Array<{ id: number; keySuffix?: string }> } | undefined)
+        ?.data ?? []
+      for (const k of rows) {
+        if (k.keySuffix && deviceKey.endsWith(k.keySuffix)) {
+          await page.request.delete(`/api/device-auth/keys/${k.id}`, { headers: auth }).catch(() => {})
         }
-      } catch {
-        // 清理失败不影响主断言（测试环境密钥泄漏面可控，下轮运行会重新签发）
       }
+      await page.request.delete(`/api/devices/${deviceId}`, { headers: auth }).catch(() => {})
     }
-    const reportRes = await page.request.post('/api/devices/telemetry', {
-      headers: { Authorization: `Bearer ${deviceKey}` },
-      data: { sn: device!.sn, metric, value: marker }
-    })
-    expect(reportRes.ok()).toBeTruthy()
 
-    // 遥测走 500ms 批量落库，告警链在 flush 时才触发：先轮询 API 等告警真实落库再进 UI，
-    // 消除「先开页后落告警、表格不刷新」的偶发
-    // 落库匹配按 ruleId+value（不同规则模板差异大：有的 {metric}={value}，有的（{value}℃））
-    let landed = false
-    for (let i = 0; i < 20 && !landed; i++) {
-      await page.waitForTimeout(500)
-      const rec = await page.request.get('/api/alert/records', {
-        headers: auth,
-        params: { page: 1, size: 50 }
+    try {
+      // ---- 上报越阈值读数 → 告警链产生 active 告警 ----
+      const reportRes = await page.request.post('/api/devices/telemetry', {
+        headers: { Authorization: `Bearer ${deviceKey}` },
+        data: { sn, metric, value: marker }
       })
-      const rowsJson = ((await rec.json()) as {
-        data: { records?: Array<{ ruleId?: number; value?: unknown }> }
-      }).data
-      // 数值近似比较：DB NUMERIC(18,4) 回读 "31.0900"，String(marker)="31.09" 精确匹配恒 false
-      landed = (rowsJson?.records ?? []).some(
-        (r) => Math.abs(Number(r.value) - marker) < 0.01
-      )
+      expect(reportRes.ok(), '设备遥测上报失败').toBeTruthy()
+
+      // 遥测走 500ms 批量落库，告警链在 flush 时才触发：轮询等告警真实落库
+      let landed = false
+      for (let i = 0; i < 20 && !landed; i++) {
+        await page.waitForTimeout(500)
+        const rec = await page.request.get('/api/alert/records', {
+          headers: auth,
+          params: { page: 1, size: 50 }
+        })
+        const rowsJson = (await rec.json()) as {
+          data: { records?: Array<{ ruleId?: number; value?: unknown }> }
+        }
+        landed = (rowsJson.data?.records ?? []).some(
+          (r) => Number(r.ruleId) === ruleId && Math.abs(Number(r.value) - marker) < 0.01
+        )
+      }
+      expect(landed, '10s 内应看到专属规则告警落库').toBeTruthy()
+
+      // ---- UI 流程 ----
+      await login(page)
+      await page.goto('/alert/center')
+
+      // 按专属规则 id 定位目标行（规则 id 全库唯一，避免与并发用例的行混淆）
+      const latest = await page.request.get('/api/alert/records', {
+        headers: auth,
+        params: { page: 1, size: 20 }
+      })
+      const latestRows = ((await latest.json()) as {
+        data: { records?: Array<{ id: number; ruleId?: number }> }
+      }).data?.records ?? []
+      const targetAlertId = latestRows.find((r) => Number(r.ruleId) === ruleId)?.id
+      expect(targetAlertId, 'API 应能查到专属规则的新告警').toBeTruthy()
+
+      const targetRow = page.locator('.el-table__body tr', { hasText: String(targetAlertId) }).first()
+      await expect(targetRow).toBeVisible({ timeout: 10_000 })
+      await expect(targetRow).toContainText('活动')
+
+      // 行内点「确认」（exact 区分「已确认」胶囊文本）
+      const ackButton = targetRow.getByRole('button', { name: '确认', exact: true })
+      await expect(ackButton).toBeEnabled()
+      await ackButton.click()
+
+      // 按 ID 重新定位同一行，断言状态变为「已确认」
+      const ackedRow = page.locator('.el-table__body tr').filter({ hasText: String(targetAlertId) }).first()
+      await expect(ackedRow).toContainText('已确认', { timeout: 10_000 })
+    } finally {
+      await cleanup()
     }
-    expect(landed, '10s 内应看到 marker 告警落库').toBeTruthy()
-
-    // ---- UI 流程 ----
-    await login(page)
-    await page.goto('/alert/center')
-
-    // 从 API 拿最新一条 temperature 告警的 id（消息模板可能不含数值，不能按 hasText(marker) 定位），
-    // 然后按 ID 列在 UI 中定位同一行（ID 是主键，全库唯一）
-    const latest = await page.request.get('/api/alert/records', {
-      headers: auth,
-      params: { page: 1, size: 10 }
-    })
-    const latestRows = ((await latest.json()) as {
-      data: { records?: Array<{ id: number; ruleId?: number }> }
-    }).data?.records ?? []
-    const targetAlertId = latestRows.find((r) => candidateIds.has(Number(r.ruleId)))?.id
-    expect(targetAlertId, 'API 应能查到候选规则的新告警').toBeTruthy()
-
-    // 用独异读数定位新告警行（消息模板含本次 value，抖动值全库唯一）
-    const targetRow = page
-      .locator('.el-table__body tr', { hasText: String(targetAlertId) })
-      .first()
-    await expect(targetRow).toBeVisible({ timeout: 10_000 })
-    await expect(targetRow).toContainText('活动')
-
-    // 钉住行身份：首列是 selection 复选框，ID 在第二列（含 selection 的表格列序）
-    const cells = targetRow.locator('td')
-    const alertId = (await cells.nth(1).innerText()).trim()
-    expect(alertId).not.toBe('')
-
-    // 行内点「确认」（exact 区分「已确认」胶囊文本）
-    const ackButton = targetRow.getByRole('button', { name: '确认', exact: true })
-    await expect(ackButton).toBeEnabled()
-    await ackButton.click()
-
-    // 按 ID 重新定位同一行，断言状态变为「已确认」
-    const ackedRow = page.locator('.el-table__body tr').filter({ hasText: alertId }).first()
-    await expect(ackedRow).toContainText('已确认', { timeout: 10_000 })
   })
 })
