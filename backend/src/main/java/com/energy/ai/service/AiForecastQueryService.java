@@ -74,6 +74,9 @@ public class AiForecastQueryService {
      * @throws BusinessException 422：站点无电表或窗口内无负荷遥测
      */
     public Map<LocalDate, Map<Integer, BigDecimal>> loadDailyHourly(Long siteId, LocalDate from, LocalDate toExclusive) {
+        // 站点存在性前置（R135 走查）：assertSiteVisible 对超管全放行，不存在的站点
+        // 会落到下方「没有接入电表设备」的误导性 422——404 才是正确语义
+        mustGetSite(siteId);
         List<String> sns = findSnsByCategory(siteId, "meter");
         if (sns.isEmpty()) {
             throw new BusinessException(422, "该站点还没有接入电表设备");
