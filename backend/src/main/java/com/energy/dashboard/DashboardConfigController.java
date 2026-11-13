@@ -58,4 +58,12 @@ public class DashboardConfigController {
     public Result<DashboardConfig> publish(@PathVariable Long id) {
         return Result.success(service.publish(id));
     }
+
+    /** 删除看板（R138 走查补：此前误建/残留看板无清理路径，defaultBoard 恒取 id 最小条会被劫持）。 */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+    public Result<Void> delete(@PathVariable Long id) {
+        service.delete(id);
+        return Result.success();
+    }
 }

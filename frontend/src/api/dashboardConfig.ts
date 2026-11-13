@@ -70,6 +70,10 @@ export function saveDashboardDraft(id: number, draftJson: string) {
   return request.put<unknown, DashboardConfig>(`/dashboards/${id}/draft`, { draftJson })
 }
 
+export function deleteDashboard(id: number) {
+  return request.delete<unknown, void>(`/dashboards/${id}`)
+}
+
 export function publishDashboard(id: number) {
   return request.post<unknown, DashboardConfig>(`/dashboards/${id}/publish`)
 }

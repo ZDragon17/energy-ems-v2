@@ -64,6 +64,13 @@ public class DashboardConfigService {
         return all.isEmpty() ? null : all.get(0);
     }
 
+    /** 删除看板（R138 走查补：残留看板会永久占据 defaultBoard 首位，须有清理路径）。 */
+    @Transactional
+    public void delete(Long id) {
+        mustGetOwned(id);
+        mapper.deleteById(id);
+    }
+
     @Transactional
     public DashboardConfig create(String name, String draftJson) {
         if (name == null || name.isBlank() || name.length() > 128) {
