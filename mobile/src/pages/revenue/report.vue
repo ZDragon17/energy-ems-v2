@@ -1,6 +1,20 @@
 <template>
   <view class="report">
-    <!-- 站点选择 + 日/月切换：iOS 分段控件样式（灰轨道 + 白色活动块） -->
+    <!-- 站点选择（复核 R08：此前固定取第一个站点，多站点账号无法查看其他站点收益；
+         后端 /api/sites 只返回可见站点，越权站点天然不可选） -->
+    <view class="card site-card">
+      <picker mode="selector" :range="siteNames" @change="onSiteChange">
+        <view class="site-row">
+          <text class="text-secondary">当前站点</text>
+          <view class="site-pick">
+            <text class="site-name">{{ siteName }}</text>
+            <text v-if="sites.length > 1" class="site-arrow">›</text>
+          </view>
+        </view>
+      </picker>
+    </view>
+
+    <!-- 日/月切换：iOS 分段控件样式（灰轨道 + 白色活动块） -->
     <view class="card seg-card">
       <view class="seg">
         <view class="seg-pill" :style="{ transform: `translateX(${type === 'day' ? 0 : 100}%)` }" />
@@ -14,8 +28,9 @@
     <!-- 汇总（口径：当前列表合计，冲正行与原行同日相抵） -->
     <view class="card summary">
       <view class="sum-block">
-        <!-- 接口单页固定取 31 条：合计口径是「最近 31 天」，标「区间」会让用户以为覆盖任意所选范围 -->
-        <text class="sum-label">{{ type === 'day' ? '近31天收益合计' : '账单合计' }}</text>
+        <!-- 接口单页固定取 31 条：合计口径是「最近 31 天」，标「区间」会让用户以为覆盖任意所选范围；
+             月账单展示实际加载月数，合计与明细范围一致（复核 R08 区间口径） -->
+        <text class="sum-label">{{ type === 'day' ? '近31天收益合计' : `账单合计（${monthly.length} 个月）` }}</text>
         <text class="sum-value">¥{{ fmt2(totalRevenue) }}</text>
       </view>
       <view class="sum-block right">
@@ -75,6 +90,21 @@ const daily = ref<RevenueDaily[]>([])
 const monthly = ref<BillMonthly[]>([])
 const sites = ref<SiteItem[]>([])
 
+/** 请求序号：切换站点/模式期间，旧请求的迟到响应直接丢弃（复核 R08 竞态覆盖） */
+let requestSeq = 0
+
+/** 当前站点名（选择器展示；无站点时空串） */
+const siteName = computed(() => sites.value.find((s) => s.id === siteId.value)?.name || '--')
+const siteNames = computed(() => sites.value.map((s) => s.name))
+
+function onSiteChange(e: { detail: { value: number | string } }) {
+  const idx = Number(e.detail?.value ?? -1)
+  const target = sites.value[idx]
+  if (!target || target.id === siteId.value) return
+  siteId.value = target.id
+  load()
+}
+
 /** 无站点数据时不展示明细，避免把别的租户的合计误读为自己的 */
 const rows = computed(() => {
   if (type.value === 'day') {
@@ -123,6 +153,7 @@ function fmt2(n?: number): string {
 }
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   error.value = ''
   try {
@@ -135,15 +166,23 @@ async function load() {
       error.value = '当前账号没有可见站点'
       return
     }
+    const targetSite = siteId.value
     if (type.value === 'day') {
-      daily.value = await getDailyRevenueList(siteId.value)
+      const list = await getDailyRevenueList(targetSite)
+      if (seq !== requestSeq) return // 旧请求迟到：已切换站点/模式，丢弃
+      daily.value = list
     } else {
-      monthly.value = await getMonthlyBills(siteId.value)
+      const bills = await getMonthlyBills(targetSite)
+      if (seq !== requestSeq) return
+      monthly.value = bills
     }
   } catch (e) {
+    if (seq !== requestSeq) return
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
-    loading.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -164,6 +203,35 @@ onPullDownRefresh(async () => {
 </script>
 
 <style scoped>
+.site-card {
+  padding: 22rpx 24rpx;
+}
+
+.site-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.site-pick {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.site-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.site-arrow {
+  font-size: 32rpx;
+  color: var(--text-3);
+}
+
 .seg-card {
   padding: 12rpx;
 }

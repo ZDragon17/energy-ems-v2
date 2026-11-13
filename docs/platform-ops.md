@@ -72,15 +72,16 @@
 - [ ] TimescaleDB 生产实例 + 压缩策略生效验证（V5 路径 A）
 - [ ] 数据库应用账号：非超级用户、非表 owner（RLS 生效前提）
 - [ ] V13 索引在生产执行时改 `CREATE INDEX CONCURRENTLY`（迁移文件内建索引为普通式，表大时会锁写；dev/空表无影响）
-- [ ] EMQX：HTTP 认证回调指向 `/api/device-auth/verify`；ACL 按 `energy/{sn}/telemetry` 发布、`energy/{sn}/command` 订阅收紧
+- [x] EMQX 设备认证/授权：回调端点为 `/api/device-auth/emqx/authn`（认证）与 `/api/device-auth/emqx/authz`（授权），设备凭据 = SN + API-Key；主题授权按 `energy/{sn}/telemetry` 发布、`energy/{sn}/command` 订阅收紧，回调未命中即拒绝（`no_match = deny`）——配置件 `deploy/emqx/emqx.conf`（include `emqx-auth.hocon`）已由 compose 挂载生效；回滚 = 删除 compose 中 emqx 服务的两行 volumes（**匿名可发布的风险随之回来，回滚须同步收紧网关**）
 - [ ] EMQX 设备端凭据轮转机制：device_api_key 支持 rotate 接口，生产建立季度轮转 + 泄露即时 revoke 流程
 - [ ] Redis/PG 凭据走环境变量（备份脚本 PGPASSWORD 同）
 - [ ] Swagger/Knife4j 与 actuator 已在 application-prod.yml 关闭/收紧（springdoc 禁用、exposure 仅 health），部署后抽验 `/doc.html`、`/v3/api-docs` 返回 404
 - [ ] nginx 安全头（X-Frame-Options/X-Content-Type-Options/Referrer-Policy）与 2m 上传上限已随 deploy/nginx.conf 生效，`curl -I` 抽验
-- [ ] Prometheus 抓取 + Alertmanager 告警路由配置
+- [x] 生产基线隔离（复核 R01）：`application-prod.yml` 置 `flyway.placeholders.prodBaseline=true` → V73 迁移停用默认凭据超管（admin/admin123）并精确清除 V4 演示业务数据；**首管管理员由受控流程产生**（模板 `deploy/sql/bootstrap-admin.sql.example`，授权流程内执行后清除口令痕迹）；存量库升级经 Flyway 校验，真实数据保留
+- [ ] Prometheus 抓取 + Alertmanager 告警路由配置（配置件已就绪：`deploy/monitoring/`——prometheus.yml + alerts.yml + rules-test.yml + grafana 面板；生产默认只暴露 health，启用监控时由部署环境变量放开暴露面，Prometheus 内网直连后端端口，公网侧 nginx 显式 404 掉 /actuator）
 - [ ] 备份任务计划 + 首次恢复演练
 - [ ] M3.3 发票/税务实施前业务签字（卡点 1）
-- [x] CI：`.github/workflows/ci.yml`（后端 `mvn verify` UT+IT 全量 + 前端 build；Zonky 进程内 PG，runner 免 Docker）——远端仓库接入后即生效
+- [x] CI：`.github/workflows/ci.yml`（后端 `mvn clean verify` UT+IT 全量 + 真实 Redis service；前端 vitest + 类型检查 + build；mobile 类型检查 + H5 构建；监控规则 promtool check/test；UT+IT 双报告上传；无全局 paths 过滤——纯前端/mobile PR 同样触发对应检查；Zonky 进程内 PG，runner 免 Docker）——远端仓库接入后即生效
 
 ## 积木授权运营手册（2026-11-05，随复审二轮收敛更新）
 

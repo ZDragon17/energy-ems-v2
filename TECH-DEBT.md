@@ -128,3 +128,21 @@
 |---|---|---|
 | 冲正单创建链路：bill_daily/bill_monthly/revenue_daily 三实体有 reversed_of/reversal_reason 字段、前端收益页/账单页有冲正标签列，但全库无创建冲正单的端点（费率变更重算走 billVersion 递增：新版本 active、旧版本 superseded，reversed_of 恒 NULL）——「有出口没输入」：展示列永远空 | 冲正工作流（人工发起冲正→生成负向单→关联原单）是会计口径变更（卡点 1），且 billVersion 链已覆盖重算场景；删展示列则未来冲正功能又要加回 | 业务提出冲正需求（差异账单需独立单据留痕）时 |
 | 充电收入双口径并存：收益装配器按 chargingPower 逐时 AVG 求和（时间加权），charge_session 按 chargeKwh 当日累计差分（会话口径）——两口径对同一充电量数值可能有小差（逐时 AVG 跨段取整） | 双口径服务不同场景：收益走连续流量聚合（不依赖会话边界识别），会话走差分（单次充电精确对账）；强行统一需二选一，属口径变更（卡点 1） | 业务确认充电收入以哪个口径出账时 |
+
+### 异构复核计划 A/B/C 批次落地（2026-11-13，commit 87391d5 及后续）
+
+> 核验方式：本轮「实现 + 自动化验证」项均有对应回归用例；标「真实环境验证」者依赖试点/生产环境，
+> 未在本轮执行，不写「已完成」。历史条目保留原时间与原数字，不回填新测试结果。
+
+| 项 | 状态 | 证据 / 核验时间 |
+|---|---|---|
+| R12 计费任务入口站点授权（幂等复用前收口，防跨站读金额摘要） | 已实现 + 自动化验证 | `BillingJobService.runDailyBill/runMonthlyBill` 入口 `assertSiteVisible`；`BillingJobAuthzIT`（3/3）2026-11-13 |
+| R02 Redis 状态写断路器（此前同类自调用绕 AOP 代理，状态机永不推进） | 已实现 + 自动化验证 | 新增 `DeviceStateWriter` 独立 bean；`DeviceStateBreakerIT` 覆盖 CLOSED→OPEN→HALF_OPEN→CLOSED 2026-11-13 |
+| R03b 心跳节流状态提交后推进（回滚不推进，重试不被压） | 已实现 + 自动化验证 | `TelemetryBuffer.persistBatch` 提交后推进；`TelemetryBufferHeartbeatThrottleTest`（3/3）2026-11-13 |
+| R01 生产基线隔离（默认凭据超管 + V4 演示数据隔离） | 已实现 + 自动化验证（真实 prod 库验收待环境） | `V73__prod_baseline_guard.sql`（`prodBaseline` 占位符，checksum 与占位符无关）+ `deploy/sql/bootstrap-admin.sql.example`；`ProdBaselineGuardIT`（3/3）2026-11-13 |
+| R05 CI 覆盖真实修改范围 + 干净依赖 | 已实现（CI 首次远端运行待接入） | `.github/workflows/ci.yml`：去全局 paths 过滤、Redis service、mobile job、UT+IT 双报告、promtool 规则校验 job 2026-11-13 |
+| R08 mobile 多站点收益体验 | 已实现（真实多站点账号联调待环境） | `mobile/src/pages/revenue/report.vue` 站点选择器 + 请求序号竞态守卫 + 区间口径；mobile 类型检查 + H5 构建通过 2026-11-13 |
+| R07 监控（本地可复现监控 + 最小告警集） | 配置已交付（真实环境抓取/告警路由待部署） | `deploy/monitoring/`（prometheus.yml + alerts.yml + rules-test.yml + grafana 面板 + README）；补计费失败埋点 `energy.billing_job_total{jobType,result}`；规则本地等价校验通过，promtool 双校验在 CI job 内 2026-11-13 |
+| R14 多规则命中确定性 | 核实关闭（已由既有契约覆盖） | `AlertRule.MATCH_ORDER`（站点规则优先→sort 升序→id 降序）稳定排序，插入序不影响命中；`ThresholdNodeTest`（8/8）固化 2026-11-13 |
+| R06 MQTT 全链路真实联调（真实 EMQX 拒绝匿名/跨 SN、平台命令订阅成功） | **待真实环境验证** | 配置侧已就绪（compose 挂载 `deploy/emqx/emqx.conf` + `emqx-auth.hocon`，回调 `/api/device-auth/emqx/authn|authz`，默认 `mqtt.enabled=false`）；真实 broker 联调属部署动作，须在隔离环境先验 2026-11-13 |
+| 计费失败监控告警的上生产阈值基线复核 | 待试点基线 | 当前阈值为 dev/试点量级（抓取 15s、窗口 5–30min）；上生产前按试点基线复核，尤其缓冲水位 2026-11-13 |

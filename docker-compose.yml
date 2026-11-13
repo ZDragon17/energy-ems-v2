@@ -107,11 +107,35 @@ services:
       # 与 Dockerfile EXPOSE 8082 / ports 8082:8082 对齐：prod profile 未写 server.port，
       # 不设此项应用在容器内回落 8080，宿主 8082 映射到的端口无进程监听
       SERVER_PORT: "8082"
+      # 管理端点暴露面（R07）：默认仅 health 不变；启用监控 profile 时在 .env 里设
+      # MANAGEMENT_EXPOSE=health,info,metrics,prometheus —— prometheus 服务在 compose
+      # 内网直连 energy-admin:8082 抓取，不经 nginx（公网侧不暴露管理端点）
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_EXPOSE:health}
       # 平台订阅连接凭据（emqx-auth.hocon 超级用户约定；.env 注入，密码不得入库）
       MQTT_USERNAME: ${MQTT_USERNAME:?请在 .env 中设置 MQTT_USERNAME}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?请在 .env 中设置 MQTT_PASSWORD}
     ports:
       - "8082:8082"
+
+  # 监控（R07）：本地可复现监控 profile
+  #   docker compose --profile monitoring up -d prometheus
+  # 管理端点不对公网暴露：prometheus 仅在 compose 内网可达（未映射宿主端口），
+  # 需要可视化时用 grafana 服务（同样只挂内网端口，由 nginx 反代加 ACL）。
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: energy-prometheus
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prom_data:/prometheus
+    depends_on:
+      energy-admin:
+        condition: service_started
 
   # 前端 Nginx 静态站
   energy-web:
@@ -128,3 +152,4 @@ services:
 volumes:
   pg_data:
   redis_data:
+  prom_data:

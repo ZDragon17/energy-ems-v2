@@ -49,6 +49,7 @@ public class BillingJobService {
     private final RevenueService revenueService;
     private final BillingPeriodService periodService;
     private final TransactionTemplate transactionTemplate;
+    private final com.energy.common.observability.BusinessMetrics metrics;
 
     /**
      * 日账单任务（带账期锁校验：locked 账期禁止补算）。
@@ -92,7 +93,10 @@ public class BillingJobService {
         BillingJobRecord claimed = transactionTemplate.execute(tx ->
                 claim(jobId, jobType, siteId, period, billVersion));
         if (claimed == null) {
-            // 幂等命中：已完成任务直接复用
+            // 幂等命中：已完成任务直接复用（R07 监控：复用也是一次任务执行，
+            // 此前该路径无任何指标——复用逻辑异常（如永远命中旧结果而不重算）
+            // 在监控侧完全无信号；单列 idempotent-hit 标签供告警区分）
+            metrics.billingJob(jobType, "idempotent-hit");
             return jobMapper.selectOne(
                     new LambdaQueryWrapper<BillingJobRecord>().eq(BillingJobRecord::getJobId, jobId));
         }
@@ -103,9 +107,12 @@ public class BillingJobService {
             claimed.setStatus("success");
             claimed.setResultSnippet(snippet);
             claimed.setErrorMsg(null);
+            metrics.billingJob(jobType, "success");
         } catch (Exception e) {
             claimed.setStatus("failed");
             claimed.setErrorMsg(e.getMessage());
+            // 失败计数（R07 监控告警输入）：此前计费失败仅落日志，Prometheus 侧无信号
+            metrics.billingJob(jobType, "failed");
             log.error("billing job failed: {}", jobId, e);
         }
 

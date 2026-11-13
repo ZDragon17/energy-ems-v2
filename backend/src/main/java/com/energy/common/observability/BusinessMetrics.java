@@ -66,6 +66,9 @@ public class BusinessMetrics {
     public static final String MQTT_INBOUND_RECEIVED = "energy.mqtt.inbound.received";
     /** 进程内遥测总线死信数（消费失败重试耗尽后入死信环） */
     public static final String TELEMETRY_BUS_DEAD_LETTERED = "energy.telemetry.bus.deadletter";
+
+    /** 计费任务执行结果（jobType 标签：daily_bill / monthly_bill / daily_revenue） */
+    public static final String BILLING_JOB = "energy.billing.job";
     /** SSE 实时推送当前连接数（Gauge） */
     public static final String REALTIME_CLIENTS = "energy.realtime.clients";
     /** SSE 实时推送事件数（event=alert.fired|telemetry.tick|workorder.changed，低基数枚举） */
@@ -182,6 +185,16 @@ public class BusinessMetrics {
         Counter.builder(STRATEGY_EVAL_SKIPPED)
                 .description("策略离线评估跳过次数")
                 .tag("reason", reason)
+                .register(registry).increment();
+    }
+
+    // ---------------------------------------------------------- 计费链路
+    /** 计费任务结果计数（result=success/failed）：失败是监控告警的一等输入（R07） */
+    public void billingJob(String jobType, String result) {
+        Counter.builder(BILLING_JOB)
+                .description("计费任务执行结果")
+                .tag("jobType", jobType == null ? "unknown" : jobType)
+                .tag("result", result == null ? "unknown" : result)
                 .register(registry).increment();
     }
 

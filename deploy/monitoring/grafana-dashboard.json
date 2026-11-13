@@ -1,0 +1,153 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "row",
+      "title": "遥测链路（计费原始数据）",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "遥测上报速率（帧/秒，按来源）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 1 },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "custom": { "lineWidth": 1, "fillOpacity": 10 } },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (source) (rate(energy_telemetry_received_total[5m]))",
+          "legendFormat": "{{source}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "遥测丢弃速率（帧/秒）",
+      "description": "非 0 即为计费原始数据损失（QoS0 边界内）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 1 },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "custom": { "lineWidth": 2, "fillOpacity": 20 }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 0.001 }] } },
+        "overrides": []
+      },
+      "targets": [{ "refId": "A", "expr": "rate(energy_telemetry_dropped_total[5m])", "legendFormat": "dropped" }]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "遥测缓冲水位（队列占用 / 20000）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 1 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "max": 20000, "custom": { "lineWidth": 2, "fillOpacity": 20 }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 10000 }, { "color": "red", "value": 15000 }] } },
+        "overrides": []
+      },
+      "targets": [{ "refId": "A", "expr": "energy_telemetry_buffer_usage", "legendFormat": "buffer" }]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Redis 实时状态降级速率",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "lineWidth": 1 } }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "sum by (cause) (rate(energy_telemetry_redis_degraded_total[5m]))", "legendFormat": "{{cause}}" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "遥测总线死信速率",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "lineWidth": 1 } }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "rate(energy_telemetry_bus_deadletter_total[5m])", "legendFormat": "deadletter" }]
+    },
+    {
+      "type": "row",
+      "title": "计费与策略",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 17 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "计费任务结果（次/分钟，成功 vs 失败）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
+      "fieldConfig": { "defaults": { "unit": "opm", "custom": { "lineWidth": 1, "fillOpacity": 10 } }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (jobType, result) (rate(energy_billing_job_total[5m]))", "legendFormat": "{{jobType}}/{{result}}" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "策略离线评估（落库 / 跳过，按原因）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
+      "fieldConfig": { "defaults": { "unit": "opm", "custom": { "lineWidth": 1 } }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "rate(energy_strategy_evaluated_total[1h])", "legendFormat": "evaluated" },
+        { "refId": "B", "expr": "sum by (reason) (rate(energy_strategy_eval_skipped_total[1h]))", "legendFormat": "skipped/{{reason}}" }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "告警与运行态",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "告警触发速率（按级别）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 27 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "lineWidth": 1, "fillOpacity": 10 } }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "sum by (level) (rate(energy_alert_triggered_total[5m]))", "legendFormat": "{{level}}" }]
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "MQTT 管理连接（1=已连接）",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 27 },
+      "fieldConfig": {
+        "defaults": { "min": 0, "max": 1, "mappings": [{ "type": "value", "options": { "0": { "text": "断开", "color": "red" }, "1": { "text": "已连接", "color": "green" } } }] },
+        "overrides": []
+      },
+      "targets": [{ "refId": "A", "expr": "energy_mqtt_connected", "legendFormat": "mqtt" }]
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "SSE 实时连接数",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 27 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [{ "refId": "A", "expr": "energy_realtime_clients", "legendFormat": "sse" }]
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["ems", "energy"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "title": "EMS 平台运行总览",
+  "uid": "ems-overview",
+  "version": 1
+}

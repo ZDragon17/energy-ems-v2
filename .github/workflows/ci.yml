@@ -76,6 +76,24 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+  # 监控规则校验（R07）：promtool check rules + promtool test rules
+  # 用官方镜像跑，无需 runner 预装 promtool；规则语法与时序语义双验证
+  monitoring-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 拉取 promtool
+        run: docker pull prom/prometheus:v2.53.0
+
+      - name: promtool check rules（语法与表达式校验）
+        run: |
+          docker run --rm -v "${PWD}/deploy/monitoring:/etc/prometheus:ro"             prom/prometheus:v2.53.0 promtool check rules /etc/prometheus/alerts.yml
+
+      - name: promtool test rules（规则时序语义校验）
+        run: |
+          docker run --rm -v "${PWD}/deploy/monitoring:/etc/prometheus:ro"             prom/prometheus:v2.53.0 promtool test rules /etc/prometheus/rules-test.yml
+
   # mobile（复核 R05：此前无 mobile job，H5/小程序构建不在门禁内）
   mobile:
     runs-on: ubuntu-latest
