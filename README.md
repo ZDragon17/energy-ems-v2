@@ -238,7 +238,9 @@ npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
 
 | 文档 | 内容 |
 |---|---|
-| [docs/getting-started.html](docs/getting-started.html) | 小白图文教程（从 0 到跑起来） |
+| [docs/getting-started.html](docs/getting-started.html) | 小白图文教程（从 0 到跑起来，19 步） |
+| [docs/architecture-diagram.html](docs/architecture-diagram.html) | 整体架构图（分层 SVG + 主链路 6 站 + 五条旁支，每包标注定义与依赖证据） |
+| [docs/architecture-map.html](docs/architecture-map.html) | 架构地图（目录定义详解 + 6 个设计决策 + 新人第一周路径） |
 | [docs/ARCHITECTURE-OVERVIEW.md](docs/ARCHITECTURE-OVERVIEW.md) | 架构总览 |
 | [docs/platform-ops.md](docs/platform-ops.md) | 运维手册（部署清单/积木授权运营） |
 | [docs/protocol-spi.md](docs/protocol-spi.md) | 设备协议 SPI 扩展指南 |

@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>源枢能源管理平台 · 整体架构图</title>
+<style>
+  :root {
+    --main: #b45309; --main-fill: #fff7ed;
+    --side: #6366f1; --side-fill: #eef2ff;
+    --infra: #475569; --infra-fill: #f1f5f9;
+    --brand: #1a7f5a; --brand-deep: #14532d; --brand-light: #e8f5ef;
+    --text: #1f2937; --text-2: #6b7280;
+    --bg: #f6f8f7; --card: #fff; --border: #e5e7eb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", -apple-system, sans-serif;
+         background: var(--bg); color: var(--text); line-height: 1.7; }
+  header { background: linear-gradient(135deg, #0f172a, var(--brand-deep)); color: #fff;
+           padding: 42px 24px 34px; text-align: center; }
+  header h1 { margin: 0 0 10px; font-size: 30px; }
+  header p { margin: 6px auto; opacity: .92; font-size: 15px; max-width: 900px; }
+  .legend { display: inline-flex; gap: 16px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
+                 background: rgba(255,255,255,.12); border-radius: 999px; padding: 4px 12px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 14px 80px; }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+            padding: 24px 26px; margin-bottom: 26px; }
+  section > h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 21px; }
+  section > h2::before { content: ""; width: 6px; height: 22px; border-radius: 3px; background: var(--brand); }
+  .sub { color: var(--text-2); margin: -6px 0 14px; font-size: 14px; }
+  .svgwrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: #fdfdfd; }
+  svg { display: block; min-width: 1000px; width: 100%; height: auto; }
+  h3 { font-size: 16.5px; margin: 20px 0 8px; }
+  p { margin: 10px 0; font-size: 14.5px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13.5px; }
+  th, td { border: 1px solid var(--border); padding: 7px 11px; text-align: left; vertical-align: top; }
+  th { background: var(--brand-light); color: var(--brand-deep); white-space: nowrap; }
+  tr:nth-child(even) td { background: #fafcfa; }
+  code { background: var(--brand-light); color: var(--brand-deep); border-radius: 4px;
+         padding: 1px 6px; font-family: Consolas, monospace; font-size: 12.5px; }
+  .why { background: var(--brand-light); border-left: 4px solid var(--brand);
+         border-radius: 8px; padding: 10px 14px; margin: 12px 0; font-size: 14px; }
+  .why b::before { content: "🏗️ "; }
+  .tip { background: #eef2ff; border-left: 4px solid var(--side); border-radius: 8px;
+         padding: 10px 14px; margin: 12px 0; font-size: 14px; }
+  .tip b::before { content: "🧭 "; }
+  .lane-note { font-size: 13px; color: var(--text-2); margin: 6px 0 0; }
+  a { color: var(--brand); }
+  footer { text-align: center; color: var(--text-2); font-size: 13px; padding: 24px 0 6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🗺️ 整体架构图 · 源枢能源管理平台</h1>
+  <p>分层总览（每个包都标注定义）· 主链路（一帧遥测变成一笔钱的 6 站）· 五条旁支链路 · 依赖关系有 import 扫描证据</p>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--main)"></i>主链路（计费与数据必经）</span>
+    <span><i class="dot" style="background:var(--side)"></i>旁支/业务域（可独立开关）</span>
+    <span><i class="dot" style="background:var(--infra)"></i>接入层与公共设施</span>
+    <span><i class="dot" style="background:#94a3b8"></i>数据与中间件</span>
+  </div>
+</header>
+
+<main>
+
+<!-- ==================== 一、分层总览 ==================== -->
+<section id="s1">
+  <h2>一、分层总览图（每个包都标注了定义）</h2>
+  <p class="sub">从上到下四层：客户端 → 接入层 → 业务层（20 域，含主链路）→ common 公共设施 → 数据与中间件。橙色 = 主链路节点；紫色 = 旁支/业务域；灰蓝 = 接入与公共设施。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 1160 670" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+    <defs>
+      <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+      </marker>
+      <marker id="arO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+      </marker>
+    </defs>
+
+    <!-- 客户端层 -->
+    <rect x="8" y="12" width="1144" height="78" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-dasharray="6 4"/>
+    <text x="22" y="34" font-size="13" font-weight="bold" fill="#166534">客户端层（3 种入口）</text>
+    <g font-size="13" text-anchor="middle">
+      <rect x="30" y="42" width="320" height="38" rx="8" fill="#fff" stroke="#22c55e"/>
+      <text x="190" y="66" fill="#1f2937">管理后台 Vue3 · 44 页面（5173 / 80）</text>
+      <rect x="420" y="42" width="300" height="38" rx="8" fill="#fff" stroke="#22c55e"/>
+      <text x="570" y="66" fill="#1f2937">移动端 uni-app（5174 · H5/小程序）</text>
+      <rect x="790" y="42" width="342" height="38" rx="8" fill="#fff" stroke="#22c55e"/>
+      <text x="961" y="60" fill="#1f2937">真实设备：充电桩 / PCS / 逆变器 / 电表</text>
+      <text x="961" y="75" font-size="11" fill="#6b7280">MQTT · Modbus RTU · IEC-104 · HTTP+API-Key</text>
+    </g>
+    <g stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="190" y1="80" x2="190" y2="120"/>
+      <line x1="570" y1="80" x2="570" y2="120"/>
+      <line x1="961" y1="80" x2="961" y2="120"/>
+    </g>
+    <g font-size="11" fill="#6b7280">
+      <text x="200" y="108">REST + SSE 实时推送</text>
+      <text x="580" y="108">REST</text>
+      <text x="971" y="108">遥测上报 / 接收命令</text>
+    </g>
+
+    <!-- 接入层 -->
+    <rect x="8" y="122" width="1144" height="76" rx="10" fill="#eff6ff" stroke="#60a5fa"/>
+    <text x="22" y="144" font-size="13" font-weight="bold" fill="#1d4ed8">接入层（进入业务层的唯一入口）</text>
+    <g font-size="12.5" text-anchor="middle">
+      <rect x="28" y="152" width="210" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="133" y="171">44 个 Controller · 225 端点</text>
+      <rect x="252" y="152" width="130" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="317" y="171">SSE 实时推送</text>
+      <rect x="396" y="152" width="150" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="471" y="171">EMQX 认证回调</text>
+      <rect x="560" y="152" width="150" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="635" y="171">Kafka 总线消费</text>
+      <rect x="724" y="152" width="200" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="824" y="171">Sa-Token 会话 + 租户拦截器</text>
+      <rect x="938" y="152" width="194" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="1035" y="171">模拟器（仅 dev profile）</text>
+    </g>
+
+    <g stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="580" y1="198" x2="580" y2="226"/>
+    </g>
+    <text x="592" y="216" font-size="11" fill="#6b7280">参数校验后按域分发</text>
+
+    <!-- 业务层 -->
+    <rect x="8" y="228" width="1144" height="252" rx="10" fill="#fffbeb" stroke="#f59e0b"/>
+    <text x="22" y="250" font-size="13" font-weight="bold" fill="#92400e">业务层（20 个域包 · 依赖箭头单向：只经 Service 接口互调，不跨包直查表）</text>
+
+    <!-- 左列：system / site -->
+    <g text-anchor="middle">
+      <rect x="26" y="262" width="150" height="84" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="101" y="284" font-weight="bold" font-size="13" fill="#3730a3">system</text>
+      <text x="101" y="302" font-size="11.5" fill="#1f2937">用户 / 角色 / 菜单</text>
+      <text x="101" y="318" font-size="11.5" fill="#1f2937">租户 / 白标 / 模块授权</text>
+      <text x="101" y="334" font-size="11.5" fill="#1f2937">操作日志 / 登录限流</text>
+      <rect x="26" y="362" width="150" height="84" rx="8" fill="#fff7ed" stroke="#f59e0b"/>
+      <text x="101" y="384" font-weight="bold" font-size="13" fill="#92400e">site</text>
+      <text x="101" y="402" font-size="11.5" fill="#1f2937">站点档案（隔离锚点）</text>
+      <text x="101" y="418" font-size="11.5" fill="#1f2937">用户-站点绑定</text>
+      <text x="101" y="434" font-size="11.5" fill="#1f2937">assertSiteVisible</text>
+    </g>
+
+    <!-- 主链路 4 节点 -->
+    <g text-anchor="middle">
+      <rect x="196" y="262" width="156" height="84" rx="8" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+      <text x="274" y="284" font-weight="bold" font-size="13" fill="#9a3412">① device 设备</text>
+      <text x="274" y="302" font-size="11.5" fill="#1f2937">物模型 / 台账 / 命令</text>
+      <text x="274" y="318" font-size="11.5" fill="#1f2937">TelemetryBuffer 缓冲</text>
+      <text x="274" y="334" font-size="11.5" fill="#1f2937">离线扫描 / 模拟器</text>
+
+      <rect x="366" y="262" width="156" height="84" rx="8" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+      <text x="444" y="284" font-weight="bold" font-size="13" fill="#9a3412">② tariff 费率</text>
+      <text x="444" y="302" font-size="11.5" fill="#1f2937">分时 / 阶梯 / 需量</text>
+      <text x="444" y="318" font-size="11.5" fill="#1f2937">快照建版（禁改价）</text>
+      <text x="444" y="334" font-size="11.5" fill="#1f2937">纯 POJO 引擎</text>
+
+      <rect x="536" y="262" width="156" height="84" rx="8" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+      <text x="614" y="284" font-weight="bold" font-size="13" fill="#9a3412">③ billing 账单</text>
+      <text x="614" y="302" font-size="11.5" fill="#1f2937">日账单（遥测×快照）</text>
+      <text x="614" y="318" font-size="11.5" fill="#1f2937">账期锁 / 幂等引擎</text>
+      <text x="614" y="334" font-size="11.5" fill="#1f2937">月汇总守卫 / 导出</text>
+
+      <rect x="706" y="262" width="156" height="84" rx="8" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+      <text x="784" y="284" font-weight="bold" font-size="13" fill="#9a3412">④ revenue 收益</text>
+      <text x="784" y="302" font-size="11.5" fill="#1f2937">峰谷套利 / 需量节省</text>
+      <text x="784" y="318" font-size="11.5" fill="#1f2937">充电收入 / 回收期</text>
+      <text x="784" y="334" font-size="11.5" fill="#1f2937">收益构成占比</text>
+    </g>
+    <g stroke="#b45309" stroke-width="2" marker-end="url(#arO)">
+      <line x1="352" y1="304" x2="364" y2="304"/>
+      <line x1="522" y1="304" x2="534" y2="304"/>
+      <line x1="692" y1="304" x2="704" y2="304"/>
+    </g>
+    <text x="360" y="296" font-size="10.5" fill="#92400e">费率快照</text>
+
+    <!-- alert -->
+    <g text-anchor="middle">
+      <rect x="196" y="372" width="156" height="64" rx="8" fill="#fee2e2" stroke="#ef4444"/>
+      <text x="274" y="394" font-weight="bold" font-size="13" fill="#991b1b">alert 告警链</text>
+      <text x="274" y="412" font-size="11.5" fill="#1f2937">阈值 → 去重 → 通知</text>
+      <text x="274" y="428" font-size="11.5" fill="#1f2937">webhook / 静默 / 恢复</text>
+    </g>
+    <g stroke="#ef4444" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="274" y1="346" x2="274" y2="370"/>
+    </g>
+    <text x="282" y="364" font-size="10.5" fill="#991b1b">落库后触发</text>
+
+    <!-- 旁支行 -->
+    <g text-anchor="middle">
+      <rect x="366" y="372" width="150" height="64" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="441" y="394" font-weight="bold" font-size="13" fill="#3730a3">evcs 充电</text>
+      <text x="441" y="412" font-size="11.5" fill="#1f2937">定价 / 会话状态机</text>
+      <text x="441" y="428" font-size="11.5" fill="#1f2937">枪收益 / 监控</text>
+
+      <rect x="536" y="372" width="150" height="64" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="611" y="394" font-weight="bold" font-size="13" fill="#3730a3">vpp 虚拟电厂</text>
+      <text x="611" y="412" font-size="11.5" fill="#1f2937">签约 / 调度 / 结算</text>
+      <text x="611" y="428" font-size="11.5" fill="#1f2937">更正版本链</text>
+
+      <rect x="706" y="372" width="156" height="64" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="784" y="394" font-weight="bold" font-size="13" fill="#3730a3">ai 预测 / 策略</text>
+      <text x="784" y="412" font-size="11.5" fill="#1f2937">负荷/光伏预测 · 回测</text>
+      <text x="784" y="428" font-size="11.5" fill="#1f2937">灰度发布 · LLM 诊断</text>
+
+      <rect x="880" y="262" width="256" height="174" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="1008" y="286" font-weight="bold" font-size="13" fill="#3730a3">其余 8 个支线域</text>
+      <text x="1008" y="308" font-size="11.5" fill="#1f2937">workorder 工单（状态机+告警转单）</text>
+      <text x="1008" y="326" font-size="11.5" fill="#1f2937">carbon 碳排因子与月度核算</text>
+      <text x="1008" y="344" font-size="11.5" fill="#1f2937">demand 需量序列/月度汇总</text>
+      <text x="1008" y="362" font-size="11.5" fill="#1f2937">compute 虚拟计算点位（公式）</text>
+      <text x="1008" y="380" font-size="11.5" fill="#1f2937">oneline 一次图设计器/运行态</text>
+      <text x="1008" y="398" font-size="11.5" fill="#1f2937">report 自定义报表 / Excel</text>
+      <text x="1008" y="416" font-size="11.5" fill="#1f2937">dashboard 大屏聚合与看板</text>
+      <text x="1008" y="434" font-size="11.5" fill="#1f2937">platform 平台运营概览</text>
+    </g>
+
+    <text x="22" y="466" font-size="11" fill="#92400e">注：紫色旁支域全部「从主链路读数据、叠加自己的价值」——坏掉不影响出账（详见下方旁支链路图）。虚线语义：ai/evcs 从 device 读遥测、billing 从 tariff 读快照，均为 Service 调用。</text>
+
+    <g stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="580" y1="482" x2="580" y2="506"/>
+    </g>
+    <text x="592" y="498" font-size="11" fill="#6b7280">全部 20 域依赖 common（203 处 import）</text>
+
+    <!-- common -->
+    <rect x="8" y="508" width="1144" height="56" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+    <text x="22" y="530" font-size="13" font-weight="bold" fill="#334155">common/（12 个公共设施——地基层）</text>
+    <text x="22" y="552" font-size="12" fill="#1f2937">TenantContext 租户上下文（隔离总闸） · Result/错误码语义 · BusinessMetrics 指标(20 项) · SPI 接口 · SSRF 守卫 · 会话撤销(afterCommit) · SSE 推送 · Excel · MyBatis/拦截器</text>
+
+    <g stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="580" y1="564" x2="580" y2="586"/>
+    </g>
+    <text x="592" y="580" font-size="11" fill="#6b7280">JDBC / Redis 客户端读写</text>
+
+    <!-- 数据层 -->
+    <rect x="8" y="588" width="1144" height="74" rx="10" fill="#f8fafc" stroke="#64748b"/>
+    <text x="22" y="610" font-size="13" font-weight="bold" fill="#334155">数据与中间件层</text>
+    <g font-size="12.5" text-anchor="middle">
+      <rect x="28" y="616" width="300" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="178" y="633" fill="#1f2937">PostgreSQL / TimescaleDB</text>
+      <text x="178" y="648" font-size="11" fill="#6b7280">账单溯源 + 遥测时序（压缩/保留）</text>
+      <rect x="352" y="616" width="240" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="472" y="633" fill="#1f2937">Redis</text>
+      <text x="472" y="648" font-size="11" fill="#6b7280">会话 + 实时状态（断路器保护）</text>
+      <rect x="616" y="616" width="170" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="701" y="640" fill="#1f2937">EMQX（MQTT broker）</text>
+      <rect x="810" y="616" width="150" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="885" y="640" fill="#1f2937">Kafka 总线（可选）</text>
+      <rect x="984" y="616" width="150" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="1059" y="640" fill="#1f2937">Prometheus 监控</text>
+    </g>
+  </svg>
+  </div>
+
+  <div class="why"><b>为什么分四层且箭头单向</b>：客户端只能从接入层进入（无绕过）；业务包之间只经 Service 接口互调（import 扫描核实，见下方依赖证据）；common 被全部域依赖而自己不依赖业务。这样「未来要拆微服务」时，每个包边界就是天然拆分线。</div>
+</section>
+
+<!-- ==================== 二、目录定义 ==================== -->
+<section id="s2">
+  <h2>二、每个文件夹的定义（对照上图）</h2>
+  <p class="sub">根目录 12 项 + 后端 20 包，全部标注「是什么 / 为什么单独存在」</p>
+
+  <h3>根目录</h3>
+  <table>
+    <tr><th>目录</th><th>定义</th><th>为什么单独存在</th></tr>
+    <tr><td><code>backend/</code></td><td>Spring Boot 单体，全部业务逻辑（20 域 + common），一个 jar</td><td>单体内聚：运维成本≈0，包边界=未来拆分线</td></tr>
+    <tr><td><code>frontend/</code></td><td>Vue3 管理后台（44 页面/50 路由/54 单测/43 e2e）</td><td>独立 npm 工程：与后端并行开发，构建产物给 nginx 挂载</td></tr>
+    <tr><td><code>mobile/</code></td><td>uni-app 移动端（H5+小程序，7 组页面）</td><td>一套代码两端发布；与后台功能面不同（轻查询+策略下发）</td></tr>
+    <tr><td><code>deploy/</code></td><td>部署配套：emqx 认证 HOCON / monitoring 监控 / nginx.conf / sql 首管模板</td><td>「配置与代码分离」：换环境只改这里，不动 Java</td></tr>
+    <tr><td><code>k8s/</code></td><td>K8s 全套清单（PG/Redis/EMQX/Kafka/admin/web/secret）</td><td>容器编排部署入口；compose 是本地等价物</td></tr>
+    <tr><td><code>docs/</code></td><td>文档中心（本页、入门教程、架构总览、协议 SPI、运维手册）</td><td>设计决策可追溯；新人唯一阅读入口</td></tr>
+    <tr><td><code>logs/</code></td><td>本地运行日志 + 走查探针（已 gitignore）</td><td>本地产物，不进仓库</td></tr>
+    <tr><td><code>.github/</code></td><td>CI 工作流（后端 verify/前端/mobile/监控规则校验/报告上传）</td><td>质量门禁自动化：红了不能合</td></tr>
+    <tr><td><code>.env(.example)</code></td><td>本地凭据（DB/Redis/EMQX/E2E 密码）</td><td>密码不进代码不进 git；example 是模板</td></tr>
+    <tr><td><code>docker-compose.yml</code></td><td>一键全栈（PG/Redis/EMQX/Kafka/admin/web + monitoring profile）</td><td>本地体验 5 分钟跑起来；也是 vm 部署的等价环境</td></tr>
+    <tr><td><code>TECH-DEBT.md</code></td><td>技术债账本（每项含推迟理由/决策时点/证据）</td><td>「这为什么没做」的唯一权威答案</td></tr>
+    <tr><td><code>README.md</code></td><td>项目门面（13 章：亮点/架构/快速开始/功能/FAQ）</td><td>对外第一印象，与实态同步维护</td></tr>
+  </table>
+
+  <h3>backend/src/main/java/com/energy/ 的 20 个业务包（按依赖梯队）</h3>
+  <table>
+    <tr><th>梯队</th><th>包</th><th>定义（一句话）</th><th>依赖（import 扫描核实）</th></tr>
+    <tr><td rowspan="3">地基（不依赖业务包）</td><td><code>common/</code></td><td>12 个公共设施（上下文/信封/指标/SPI/守卫）</td><td>仅框架层</td></tr>
+    <tr><td><code>site/</code></td><td>站点档案与用户绑定——<b>数据隔离锚点</b></td><td>common, system</td></tr>
+    <tr><td><code>tariff/</code></td><td>费率方案/分时/阶梯 + 快照建版（纯 POJO 引擎）</td><td>common</td></tr>
+    <tr><td rowspan="5">主链路核心</td><td><code>device/</code></td><td>设备台账/物模型/命令 ACK/生命周期/<b>遥测缓冲</b>/模拟器</td><td>common, alert(engine)</td></tr>
+    <tr><td><code>iot/</code></td><td>接入通道：MQTT/Modbus/104 编解码、EMQX 回调、API-Key、Kafka 消费</td><td>device(30), common</td></tr>
+    <tr><td><code>alert/</code></td><td>告警责任链 + 静默 + webhook 渠道 + 超时恢复</td><td>common, system</td></tr>
+    <tr><td><code>billing/</code></td><td>日/月账单 + 账期锁 + 幂等任务引擎 + 导出</td><td>tariff(24), common, device, site, revenue</td></tr>
+    <tr><td><code>revenue/</code></td><td>收益装配：套利/需量节省/充电/回收期</td><td>common, tariff, device, dashboard</td></tr>
+    <tr><td rowspan="8">业务支线</td><td><code>evcs/</code></td><td>充电定价/会话状态机/枪收益</td><td>common, system, site</td></tr>
+    <tr><td><code>vpp/</code></td><td>虚拟电厂签约/调度/结算/更正版本链</td><td>common, system</td></tr>
+    <tr><td><code>ai/</code></td><td>预测/回测/调度建议/LLM 诊断/策略灰度引擎</td><td>device(14), tariff(6), common, site</td></tr>
+    <tr><td><code>workorder/</code></td><td>工单状态机 + 告警一键转单</td><td>common</td></tr>
+    <tr><td><code>carbon/</code></td><td>碳排因子 + 月度核算</td><td>common</td></tr>
+    <tr><td><code>demand/</code></td><td>需量序列/月度汇总</td><td>common</td></tr>
+    <tr><td><code>compute/</code></td><td>虚拟计算点位（{引用} 公式预解析）</td><td>common</td></tr>
+    <tr><td><code>oneline/ report/ dashboard/ platform/</code></td><td>一次图 / 自定义报表 / 大屏与聚合 / 平台运营</td><td>common（+site/dashboard）</td></tr>
+    <tr><td>账号权限</td><td><code>system/</code></td><td>用户/角色/菜单/租户/白标/授权/日志</td><td>common（被 alert/evcs/vpp/site 引用）</td></tr>
+  </table>
+
+  <div class="why"><b>怎么读这张表</b>：「依赖」列就是架构图的箭头。新加功能时先在这张表里找归属域；要跨域取数，沿「被依赖域的 Service 接口」走，不要直接查别人的表——这条纪律是包边界可拆分的前提。</div>
+</section>
+
+<!-- ==================== 三、主链路 ==================== -->
+<section id="s3">
+  <h2>三、主链路图：一帧遥测变成一笔钱（6 站）</h2>
+  <p class="sub">橙色站全部串联——任何一站拒绝（422 守卫），钱就不出账。这是系统的存在意义，读代码优先沿它走。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 1160 250" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+    <defs>
+      <marker id="arM" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+      </marker>
+    </defs>
+    <g text-anchor="middle">
+      <!-- 6 nodes -->
+      <g>
+        <rect x="16" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="102" y="58" font-weight="bold" font-size="14" fill="#9a3412">① 设备帧到达</text>
+        <text x="102" y="80" font-size="11.5" fill="#1f2937">MQTT Handler</text>
+        <text x="102" y="97" font-size="11.5" fill="#1f2937">ProtocolRegistry(SPI)</text>
+        <text x="102" y="114" font-size="11.5" fill="#1f2937">HTTP Controller</text>
+        <text x="102" y="131" font-size="11.5" fill="#1f2937">模拟器（dev）</text>
+      </g>
+      <g>
+        <rect x="206" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="292" y="58" font-weight="bold" font-size="14" fill="#9a3412">② 校验 + 入队</text>
+        <text x="292" y="80" font-size="11.5" fill="#1f2937">SN 注册校验+负缓存</text>
+        <text x="292" y="97" font-size="11.5" fill="#1f2937">schema 边界校验</text>
+        <text x="292" y="114" font-size="11.5" fill="#1f2937">Buffer.offer（满丢最旧）</text>
+        <text x="292" y="131" font-size="11.5" fill="#1f2937">Redis 状态（断路器）</text>
+      </g>
+      <g>
+        <rect x="396" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="482" y="58" font-weight="bold" font-size="14" fill="#9a3412">③ 批量落库 + 心跳</text>
+        <text x="482" y="80" font-size="11.5" fill="#1f2937">500ms 批量 INSERT</text>
+        <text x="482" y="97" font-size="11.5" fill="#1f2937">心跳合并 10s 节流</text>
+        <text x="482" y="114" font-size="11.5" fill="#1f2937">事务内一致提交</text>
+        <text x="482" y="131" font-size="11.5" fill="#1f2937">停机排空 @PreDestroy</text>
+      </g>
+      <g>
+        <rect x="586" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="672" y="58" font-weight="bold" font-size="14" fill="#9a3412">④ 告警链评估</text>
+        <text x="672" y="80" font-size="11.5" fill="#1f2937">Threshold（60s 缓存）</text>
+        <text x="672" y="97" font-size="11.5" fill="#1f2937">Dedup（30min 去重）</text>
+        <text x="672" y="114" font-size="11.5" fill="#1f2937">Notify（落库+推送）</text>
+        <text x="672" y="131" font-size="11.5" fill="#1f2937">失败不阻断落库</text>
+      </g>
+      <g>
+        <rect x="776" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="862" y="58" font-weight="bold" font-size="14" fill="#9a3412">⑤ 日账单聚合</text>
+        <text x="862" y="80" font-size="11.5" fill="#1f2937">幂等 claim（CAS）</text>
+        <text x="862" y="97" font-size="11.5" fill="#1f2937">逐时电量 × 费率快照</text>
+        <text x="862" y="114" font-size="11.5" fill="#1f2937">bill_daily + bill_item</text>
+        <text x="862" y="131" font-size="11.5" fill="#1f2937">billVersion 版本链</text>
+      </g>
+      <g>
+        <rect x="966" y="34" width="178" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="1055" y="58" font-weight="bold" font-size="14" fill="#9a3412">⑥ 月汇总 + 收益</text>
+        <text x="1055" y="80" font-size="11.5" fill="#1f2937">完整月守卫（缺日拒绝）</text>
+        <text x="1055" y="97" font-size="11.5" fill="#1f2937">套利/需量/充电装配</text>
+        <text x="1055" y="114" font-size="11.5" fill="#1f2937">投资回收期</text>
+        <text x="1055" y="131" font-size="11.5" fill="#1f2937">大屏/报表/移动端</text>
+      </g>
+    </g>
+    <g stroke="#b45309" stroke-width="2.2" marker-end="url(#arM)">
+      <line x1="188" y1="94" x2="204" y2="94"/>
+      <line x1="378" y1="94" x2="394" y2="94"/>
+      <line x1="568" y1="94" x2="584" y2="94"/>
+      <line x1="758" y1="94" x2="774" y2="94"/>
+      <line x1="948" y1="94" x2="964" y2="94"/>
+    </g>
+
+    <!-- 红线 -->
+    <rect x="16" y="176" width="1128" height="52" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+    <text x="32" y="198" font-size="13" font-weight="bold" fill="#991b1b">🚫 主链路三条红线（改代码前必读）</text>
+    <text x="32" y="218" font-size="12.5" fill="#7f1d1d">① 队列丢弃 = 计费原始数据损失，任何改动不得降低 offer 成功率　② 账单金额必须可溯源（遥测 × 费率快照），禁止拍脑袋系数　③ 「宁可不算，不可算错」——守卫拒绝（422）是设计行为不是故障</text>
+  </svg>
+  </div>
+
+  <div class="tip"><b>读代码顺序建议</b>：② → ③ → ⑤ 是钱的最短路（先读这三站），④ 是运维价值，①⑥ 是出入口。每站主方法都在 50 行内，分支逻辑下沉为私有方法且有对应测试。</div>
+</section>
+
+<!-- ==================== 四、旁支 ==================== -->
+<section id="s4">
+  <h2>四、旁支链路图：五条可独立开关的支线</h2>
+  <p class="sub">旁支从主链路「取」数据叠加价值——灰色节点是它在主链路上的取数锚点；旁支坏掉，出账不受影响。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 1160 330" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+    <defs>
+      <marker id="arS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#6366f1"/>
+      </marker>
+    </defs>
+    <g font-size="12.5">
+      <!-- 每条 lane: y = 14 + i*62 -->
+      <!-- A -->
+      <text x="10" y="46" font-weight="bold" font-size="14" fill="#3730a3">A</text>
+      <text x="34" y="46" font-size="13" fill="#1f2937">实时推送</text>
+      <g text-anchor="middle">
+        <rect x="150" y="20" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="45">③ 落库 / 告警触发</text>
+        <rect x="360" y="20" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="45">common/RealtimePushService</text>
+        <rect x="600" y="20" width="170" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="685" y="45">SSE /api/realtime/stream</text>
+        <rect x="810" y="20" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="910" y="45">大屏 / 告警页即时刷新</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="40" x2="358" y2="40"/><line x1="560" y1="40" x2="598" y2="40"/><line x1="800" y1="40" x2="808" y2="40"/>
+      </g>
+
+      <!-- B -->
+      <text x="10" y="108" font-weight="bold" font-size="14" fill="#3730a3">B</text>
+      <text x="34" y="108" font-size="13" fill="#1f2937">AI 预测 / 策略</text>
+      <g text-anchor="middle">
+        <rect x="150" y="82" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="107">历史遥测（dailySeries）</text>
+        <rect x="360" y="82" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="107">预测 / 回测 MAPE / 建议</text>
+        <rect x="600" y="82" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="700" y="107">策略灰度引擎（评估去重）</text>
+        <rect x="840" y="82" width="220" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="950" y="107">dry-run 命令日志（默认关）</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="102" x2="358" y2="102"/><line x1="560" y1="102" x2="598" y2="102"/><line x1="800" y1="102" x2="838" y2="102"/>
+      </g>
+
+      <!-- C -->
+      <text x="10" y="170" font-weight="bold" font-size="14" fill="#3730a3">C</text>
+      <text x="34" y="170" font-size="13" fill="#1f2937">VPP 虚拟电厂</text>
+      <g text-anchor="middle">
+        <rect x="150" y="144" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="169">签约（容量/电量单价）</text>
+        <rect x="360" y="144" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="169">调度登记（容量守卫）</text>
+        <rect x="600" y="144" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="700" y="169">月度结算（未完月 409）</text>
+        <rect x="840" y="144" width="220" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="950" y="169">更正链（指纹 + requestId）</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="164" x2="358" y2="164"/><line x1="560" y1="164" x2="598" y2="164"/><line x1="800" y1="164" x2="838" y2="164"/>
+      </g>
+
+      <!-- D -->
+      <text x="10" y="232" font-weight="bold" font-size="14" fill="#3730a3">D</text>
+      <text x="34" y="232" font-size="13" fill="#1f2937">充电业务</text>
+      <g text-anchor="middle">
+        <rect x="150" y="206" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="231">chargingPower 遥测</text>
+        <rect x="360" y="206" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="231">会话状态机（30s 扫描）</text>
+        <rect x="600" y="206" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="700" y="231">会话结算（功率×定价）</text>
+        <rect x="840" y="206" width="220" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="950" y="231">充电收益（日/月）</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="226" x2="358" y2="226"/><line x1="560" y1="226" x2="598" y2="226"/><line x1="800" y1="226" x2="838" y2="226"/>
+      </g>
+
+      <!-- E -->
+      <text x="10" y="294" font-weight="bold" font-size="14" fill="#3730a3">E</text>
+      <text x="34" y="294" font-size="13" fill="#1f2937">命令下行</text>
+      <g text-anchor="middle">
+        <rect x="150" y="268" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="293">管理端下发（在线校验）</text>
+        <rect x="360" y="268" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="293">协议编码 SPI（requestId）</text>
+        <rect x="600" y="268" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="700" y="293">命令日志 pending</text>
+        <rect x="840" y="268" width="220" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="950" y="293">设备 ACK → success/failed</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="288" x2="358" y2="288"/><line x1="560" y1="288" x2="598" y2="288"/><line x1="800" y1="288" x2="838" y2="288"/>
+      </g>
+    </g>
+    <text x="10" y="322" font-size="11" fill="#6b7280">灰色节点 = 旁支在主链路上的「取数锚点」；紫色节点 = 旁支自己的处理与产出。旁支互相不依赖，删除任何一条不影响其余四条与主链路。</text>
+  </svg>
+  </div>
+
+  <div class="why"><b>为什么旁支全部「挂在主链路旁边」而不是串在上面</b>：计费可用性优先级最高。旁支 A-E 任何一条停摆，日账单照常生成、金额照常溯源。这是「主链路红线 ③ 宁可不算不可算错」在架构上的体现——增强能力永远不阻塞钱的路。</div>
+</section>
+
+<!-- ==================== 五、依赖证据 ==================== -->
+<section id="s5">
+  <h2>五、依赖关系证据（import 扫描，非纸面宣称）</h2>
+  <p class="sub">上图每条箭头都有数字支撑；新人可用同样的扫描方法自行复核</p>
+
+  <table>
+    <tr><th>箭头</th><th>证据（import 计数）</th><th>含义</th></tr>
+    <tr><td>billing → tariff</td><td>24 处</td><td>账单计算全部经费率域（快照/引擎）</td></tr>
+    <tr><td>iot → device</td><td>30 处</td><td>接入层把解码后的帧交给设备域缓冲</td></tr>
+    <tr><td>ai → device / tariff</td><td>14 / 6 处</td><td>预测读历史遥测与电价，建议输出充放电计划</td></tr>
+    <tr><td>device → common</td><td>22 处</td><td>遥测缓冲用指标/上下文等公共设施</td></tr>
+    <tr><td>device → alert</td><td>1 处（ChainAlertEvaluator）</td><td>落库后同步触发告警链（同批强一致的有意设计）</td></tr>
+    <tr><td>全部域 → common</td><td>203 处</td><td>公共设施是唯一被全域依赖的地基</td></tr>
+    <tr><td>system → 其他业务域</td><td><b>0 处</b></td><td>账号权限域不反向依赖业务——权限是地基不是消费者</td></tr>
+  </table>
+
+  <p>扫描命令（可自行复核）：<code>grep -rh "import com.energy." src/main/java/com/energy/&lt;域&gt; --include=*.java | grep -v "com.energy.&lt;域&gt;" | sort | uniq -c</code></p>
+
+  <div class="tip"><b>延伸阅读</b>：<a href="architecture-map.html">architecture-map.html</a>（目录定义详解 + 设计决策 6 条 + 新人第一周路径）· <a href="getting-started.html">getting-started.html</a>（19 步跑起来教程）· <code>docs/ARCHITECTURE-OVERVIEW.md</code>（文字版架构）。</div>
+</section>
+
+<footer>
+  源枢能源管理平台 · 整体架构图 · 依赖证据采集于 2026-11-13（import 扫描）· 与 getting-started.html / architecture-map.html 配套
+</footer>
+
+</main>
+</body>
+</html>
