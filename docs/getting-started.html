@@ -186,6 +186,13 @@
     <li><a href="#s10">设备数据是怎么进来的</a></li>
     <li><a href="#s11">常见报错急救表</a></li>
     <li><a href="#s12">目录结构速查</a></li>
+    <li><a href="#s13">跑测试：验证你的环境</a></li>
+    <li><a href="#s14">接真实设备的完整流程</a></li>
+    <li><a href="#s15">告警推送到企微/钉钉/飞书</a></li>
+    <li><a href="#s16">监控怎么开（Prometheus/Grafana）</a></li>
+    <li><a href="#s17">部署到生产：与本地跑的 5 个不同</a></li>
+    <li><a href="#s18">改代码的标准循环</a></li>
+    <li><a href="#s19">想深入看架构？</a></li>
   </ol>
 </nav>
 
@@ -588,8 +595,202 @@ energy-ems-v2/
   <div class="tip"><b>跑测试验证环境</b>：<code class="inline">cd backend && mvn clean verify</code> 一键跑 500+ 个测试（免 Docker，自带内嵌数据库）。全绿说明环境没问题。</div>
 </section>
 
+<!-- ==================== S13 跑测试 ==================== -->
+<section class="step" id="s13">
+  <h2><span class="step-no">13</span>跑测试：验证你的环境</h2>
+  <p class="sub">500+ 个自动化测试一键全绿 = 你的环境没问题，代码也没被改坏</p>
+
+  <h3>后端（免 Docker：自带内嵌 PG，Redis 用本机）</h3>
+<pre><span class="p">cd</span> backend
+<span class="p">mvn</span> clean verify</pre>
+  <p>预期输出两行汇总：</p>
+<pre>Tests run: 373, Failures: 0, Errors: 0   <span class="c">← 单元测试（62 个类）</span>
+Tests run: 133, Failures: 0, Errors: 0   <span class="c">← 集成测试（46 个类，真启停 Spring）</span></pre>
+
+  <h3>前端</h3>
+<pre><span class="p">cd</span> frontend
+<span class="p">npm</span> test                 <span class="c"># 54 个 vitest 用例</span>
+<span class="p">npx</span> playwright test      <span class="c"># 43 个端到端场景（需后端+前端都在跑；密码读 .env）</span></pre>
+
+  <div class="tip"><b>测试都测了什么</b>：后端覆盖权限矩阵（跨租户 403/404）、计费一致性（锁账/幂等/补算）、Redis 断路器状态机、并发竞态；前端覆盖 40 条路由的页面健康（零白屏/零报错）+ 告警处理全流程。这些测试就是「改坏了能立刻知道」的保险。</div>
+
+  <div class="warn"><b>跑集成测试的前提</b>：本机 Redis 必须在运行（会话/告警/断路器测试用它）。PG 不用管——测试用内嵌数据库，不碰你的演示数据。</div>
+</section>
+
+<!-- ==================== S14 真实设备 ==================== -->
+<section class="step" id="s14">
+  <h2><span class="step-no">14</span>接真实设备的完整流程</h2>
+  <p class="sub">从「空站点」到「真实数据进账单」共 5 步，全程界面操作 + 一次设备侧配置</p>
+
+  <h3>① 建站点</h3>
+  <p>管理后台 → <b>站点管理</b> → 新建（名称/类型/容量）。站点是数据隔离的基本单位。</p>
+
+  <h3>② 配费率方案</h3>
+  <p>费率方案页 → 新建分时方案（峰/平/谷时段 + 单价）→ 设置生效日。<b>没有费率方案，账单会拒绝生成（422）</b>——这是「宁可不算，不可算错」的守卫行为。</p>
+
+  <h3>③ 建产品 + 设备</h3>
+  <p>产品目录已有 4 个内置模板（PCS 储能变流 / 光伏逆变器 / 电表 / 充电桩），选一个建设备实例，填 SN（设备唯一序列号）。也可以用「接入向导」一次走完站点+设备。</p>
+
+  <h3>④ 签发设备密钥</h3>
+  <p>设备详情 → 接入密钥 → <b>签发</b>。得到形如 <code class="inline">ak_Xxxx...</code> 的明文密钥——<b>只显示这一次</b>，立刻复制给设备侧。库里只存哈希，丢了就作废重签。</p>
+
+  <h3>⑤ 设备侧上报（三选一）</h3>
+  <table>
+    <tr><th>通道</th><th>设备侧配置</th><th>上报内容</th></tr>
+    <tr>
+      <td><b>MQTT</b>（推荐，需开启 mqtt.enabled 并部署 EMQX）</td>
+      <td>broker 地址；username = 设备 SN，password = API-Key</td>
+      <td>发布到 <code class="inline">energy/{自己的SN}/telemetry</code>，JSON：<code class="inline">{"metric":"importKwh","value":1024.5,"ts":"..."}</code></td>
+    </tr>
+    <tr>
+      <td><b>HTTP</b>（最简单，先跑通再上 MQTT）</td>
+      <td>无连接概念，直接 POST</td>
+      <td><code class="inline">POST /api/devices/telemetry</code>，请求头 <code class="inline">Authorization: Bearer ak_...</code>，body 同上</td>
+    </tr>
+    <tr>
+      <td><b>Modbus RTU / IEC-104</b></td>
+      <td>网关侧对接（协议 SPI 已内置编解码与寄存器/信息体映射）</td>
+      <td>平台侧轮询/监听，按物模型点位自动解码</td>
+    </tr>
+  </table>
+
+  <div class="check"><b>验证数据进来了</b>：设备详情页「实时状态」出现数值；能耗分析页出现曲线；次日日账单生成金额。三步都通 = 全链路打通。</div>
+
+  <div class="warn"><b>安全边界（自动生效，无需配置）</b>：设备只能发布自己的主题、订阅自己的命令主题；拿 A 设备的 Key 冒充 B 设备的 SN 会被拒绝；没有 Key 的连接在 EMQX 层直接断开（compose 部署时认证配置自动挂载）。</div>
+</section>
+
+<!-- ==================== S15 告警推送 ==================== -->
+<section class="step" id="s15">
+  <h2><span class="step-no">15</span>告警推送到企微/钉钉/飞书</h2>
+  <p class="sub">不用写代码：群机器人 webhook 地址填进来就行</p>
+
+  <h3>① 建渠道</h3>
+  <p>管理后台 → 告警规则页 → <b>通知渠道</b> → 新建：</p>
+  <table>
+    <tr><th>字段</th><th>填什么</th></tr>
+    <tr><td>名称</td><td>如「运维值班群」</td></tr>
+    <tr><td>Webhook URL</td><td>群机器人的 webhook 地址（企微/钉钉/飞书群里「添加机器人」即可获得）</td></tr>
+    <tr><td>Secret</td><td>可选。平台会随请求头 <code class="inline">X-Webhook-Secret</code> 发送，供接收侧校验来源；接口不回显</td></tr>
+    <tr><td>最低级别</td><td>info=全部推送 / important=重要以上 / urgent=仅紧急</td></tr>
+  </table>
+
+  <h3>② 点「测试发送」</h3>
+  <p>保存后点渠道上的<b>测试发送</b>按钮——群里应该立刻收到一条测试消息。收到即通。</p>
+
+  <h3>③ 之后发生什么</h3>
+  <p>任何新告警（级别 ≥ 渠道门槛）触发时自动 POST 到 webhook；告警恢复也会推。推送失败只计数不影响告警本身。</p>
+
+  <div class="tip"><b>同一告警不会轰炸</b>：同规则+同设备 30 分钟内只推一次（去重窗口）；值回落后再越限会重新触发。嫌吵就把渠道门槛设为 urgent。</div>
+  <div class="warn"><b>URL 安全</b>：webhook 地址保存和发送时都经过 SSRF 守卫——内网地址/云元数据端点会被拒绝，防止平台被诱导攻击内网。</div>
+</section>
+
+<!-- ==================== S16 监控 ==================== -->
+<section class="step" id="s16">
+  <h2><span class="step-no">16</span>监控怎么开（Prometheus/Grafana）</h2>
+  <p class="sub">可选能力。20 项业务指标已在代码里埋好，开个开关就能抓</p>
+
+  <h3>本地/单机三步</h3>
+<pre><span class="c"># ① .env 里放开指标暴露面（默认只露 health，这是安全的默认值）</span>
+MANAGEMENT_EXPOSE=health,info,metrics,prometheus
+
+<span class="c"># ② 起监控 profile（Prometheus 在内网抓后端，不经公网）</span>
+<span class="p">docker</span> compose --profile monitoring up -d prometheus
+
+<span class="c"># ③ 验证抓取</span>
+<span class="p">curl</span> http://localhost:8081/actuator/prometheus | findstr energy_   <span class="c"># Windows</span></pre>
+
+  <p>能看到 <code class="inline">energy_telemetry_received_total</code>、<code class="inline">energy_billing_job_total</code>、<code class="inline">energy_telemetry_buffer_usage</code> 等序列就成功了。</p>
+
+  <h3>自带的东西</h3>
+  <table>
+    <tr><th>文件（deploy/monitoring/）</th><th>作用</th></tr>
+    <tr><td>alerts.yml</td><td>8 条告警规则：遥测丢弃/缓冲水位/Redis 降级/总线死信/<b>计费失败</b>/策略停摆/实例不可达/MQTT 断连</td></tr>
+    <tr><td>rules-test.yml</td><td>每条规则的触发/不触发用例（含「无流量零误报」），CI 自动校验</td></tr>
+    <tr><td>grafana-dashboard.json</td><td>Grafana 面板，导入即用（遥测/计费/策略/告警四组图）</td></tr>
+  </table>
+
+  <div class="warn"><b>两个默认值别乱动</b>：① 生产 profile 的暴露面默认只有 health（管理端点不经 nginx，公网访问 /actuator 直接 404）；② 告警阈值按 dev/试点量级设定，上生产前按真实流量复核（尤其缓冲水位 15000 的阈值，队列容量 20000）。</div>
+</section>
+
+<!-- ==================== S17 生产部署 ==================== -->
+<section class="step" id="s17">
+  <h2><span class="step-no">17</span>部署到生产：与本地跑的 5 个不同</h2>
+  <p class="sub">代码不用改，改的是配置和流程</p>
+
+  <table>
+    <tr><th>#</th><th>不同点</th><th>怎么做</th></tr>
+    <tr>
+      <td>1</td>
+      <td><b>演示数据自动清除</b></td>
+      <td>prod profile 的 V73 迁移自动停用 admin/admin123、精确删除演示站点/设备/曲线。无需手工清库，也<b>不要</b>去改迁移文件</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td><b>首个管理员受控产生</b></td>
+      <td>默认账号已被停用——按 <code class="inline">deploy/sql/bootstrap-admin.sql.example</code> 模板：生成 BCrypt 密文 → 替换占位 → 授权流程内执行 → 清除口令痕迹</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td><b>模拟器必须关闭</b></td>
+      <td>prod 已默认 <code class="inline">ENERGY_SIMULATOR_ENABLED=false</code>（伪造遥测会毒化真实计费）。确认 compose 环境变量未被覆盖</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td><b>API 文档关闭</b></td>
+      <td>prod 已禁用 springdoc/knife4j，<code class="inline">/doc.html</code> 与 <code class="inline">/v3/api-docs</code> 返回 404——部署后抽验一次</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td><b>凭据全部走环境变量</b></td>
+      <td>DB/Redis/EMQX/MQTT 密码均在 .env（服务器上）填写；备份脚本同样读环境变量。K8s 部署用 <code class="inline">k8s/secret.yaml</code></td>
+    </tr>
+  </table>
+
+  <div class="danger"><b>上生产前必查清单</b>在 <code class="inline">docs/platform-ops.md</code>：数据库账号非 owner、V13 索引生产改 CONCURRENTLY、nginx 安全头抽验、备份任务 + 首次恢复演练、告警路由接 Alertmanager。逐项打勾再放流量。</div>
+</section>
+
+<!-- ==================== S18 改代码循环 ==================== -->
+<section class="step" id="s18">
+  <h2><span class="step-no">18</span>改代码的标准循环</h2>
+  <p class="sub">保证「改坏了立刻知道」的四步</p>
+
+<pre><span class="c"># ① 改后端 → 全量测试（500+ 用例，约几分钟）</span>
+<span class="p">cd</span> backend &amp;&amp; <span class="p">mvn</span> clean verify
+
+<span class="c"># ② 改前端 → 构建（含类型检查）+ 单测</span>
+<span class="p">cd</span> frontend &amp;&amp; <span class="p">npm</span> run build &amp;&amp; <span class="p">npm</span> test
+
+<span class="c"># ③ 起 dev 全栈 → 手工过一遍改动页面</span>
+<span class="c">#    （后端 jar + npm run dev + npm run dev:h5）</span>
+
+<span class="c"># ④ 端到端回归（43 场景，含 40 路由页面健康巡检）</span>
+<span class="p">npx</span> playwright test</pre>
+
+  <div class="tip"><b>新增一个业务功能要动哪里</b>：后端域包加端点（抛 BusinessException 走统一守卫）→ 写 UT/IT → 前端 api/ 加函数 → views/ 加页面 → router 加路由 →（新菜单需 ModuleCatalog 登记）→ e2e 补场景。领域分包下这些改动都集中在同一批目录里。</div>
+  <div class="warn"><b>CI 会替你把关</b>：推到 GitHub 后自动跑后端 verify（含真实 Redis service）、前端 vitest+build、mobile 构建、监控规则校验——任何一项红了都不能合。</div>
+</section>
+
+<!-- ==================== S19 深入 ==================== -->
+<section class="step" id="s19">
+  <h2><span class="step-no">19</span>想深入看架构？</h2>
+  <p class="sub">本教程教「跑起来」；架构地图教「为什么这么设计」</p>
+
+  <p>打开同目录的 <a href="architecture-map.html" style="color:var(--brand);font-weight:600"><b>architecture-map.html（架构地图）</b></a>，里面有：</p>
+  <ul>
+    <li>完整分层架构图（客户端 → 接入层 → 20 业务包 → 数据层，主链路橙色标注）</li>
+    <li><b>每个文件夹/每个业务包的定义、依赖关系与存在理由</b></li>
+    <li>6 个关键设计决策的「为什么」（单体 vs 微服务、纯 POJO 计费引擎、遥测缓冲队列、幂等账单引擎、错误码语义、环境分层）</li>
+    <li><b>主链路</b>：一帧遥测变成一笔钱的 6 站详解（含每站代码入口与三条红线）</li>
+    <li><b>旁支链路</b>：实时推送 / AI 策略 / VPP / 充电 / 命令下行五条可独立开关的支线</li>
+    <li>新人第一周上手路径（跑起来 → 读主链路 → 摸清防线 → 改一个功能）</li>
+  </ul>
+
+  <div class="tip"><b>阅读顺序建议</b>：本教程（会跑）→ 架构地图（懂为什么）→ docs/ARCHITECTURE-OVERVIEW.md（细节）→ TECH-DEBT.md（已知取舍，避免「这为什么没做」式惊讶）。</div>
+</section>
+
 <footer>
-  源枢能源管理平台 · 入门教程 · 与 README.md 同步维护 · 更新日期 2026-11-13
+
+  源枢能源管理平台 · 入门教程 · 与 README.md / architecture-map.html 同步维护 · 更新日期 2026-11-13
 </footer>
 
 </main>
