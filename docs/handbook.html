@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>源枢能源管理平台 · 完整手册（快速上手 + 架构图解 + 架构地图）</title>
+<style>
+  :root {
+    --brand: #1a7f5a; --brand-deep: #14532d; --brand-light: #e8f5ef;
+    --main: #b45309; --main-light: #fff7ed;
+    --side: #6366f1; --side-light: #eef2ff;
+    --infra: #475569;
+    --text: #1f2937; --text-2: #6b7280;
+    --bg: #f6f8f7; --card: #ffffff; --border: #e5e7eb;
+    --warn-bg: #fff7ed; --warn-border: #fdba74;
+    --info-bg: #eff6ff; --info-border: #93c5fd;
+    --danger-bg: #fef2f2; --danger-border: #fca5a5;
+    --code-bg: #0f172a; --code-text: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", -apple-system, sans-serif;
+         background: var(--bg); color: var(--text); line-height: 1.75; }
+  header { background: linear-gradient(135deg, #0f172a, var(--brand-deep)); color: #fff;
+           padding: 44px 24px 34px; text-align: center; }
+  header h1 { margin: 0 0 10px; font-size: 30px; }
+  header p { margin: 6px auto; opacity: .92; font-size: 15px; max-width: 940px; }
+  .badges { margin-top: 14px; }
+  .badge { display: inline-block; background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.35);
+           border-radius: 999px; padding: 4px 14px; margin: 3px; font-size: 13px; }
+  .legend { display: inline-flex; gap: 16px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
+                 background: rgba(255,255,255,.12); border-radius: 999px; padding: 4px 12px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .tabbar { display: flex; gap: 10px; margin-bottom: 24px; position: sticky; top: 0;
+            z-index: 10; background: var(--bg); padding: 12px 0; }
+  .tabbar button { flex: 1; max-width: 300px; margin: 0 auto; padding: 12px; border-radius: 10px;
+                   border: 1.5px solid var(--border); background: var(--card); font-size: 15px;
+                   font-weight: 600; cursor: pointer; color: var(--text-2); }
+  .tabbar button.active { border-color: var(--brand); color: var(--brand-deep); background: var(--brand-light); }
+  .tab { display: none; }
+  .tab.active { display: block; }
+  main { max-width: 1140px; margin: 0 auto; padding: 4px 14px 80px; }
+  nav.toc { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+            padding: 16px 22px; margin-bottom: 26px; }
+  nav.toc h2 { margin: 0 0 10px; font-size: 17px; }
+  nav.toc ol { margin: 0; padding-left: 22px; columns: 2; }
+  nav.toc a { color: var(--brand); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  section, section.step { background: var(--card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 24px 26px; margin-bottom: 26px; }
+  section > h2, section.step > h2 { display: flex; align-items: center; gap: 12px;
+            margin: 0 0 12px; font-size: 21px; }
+  section > h2::before { content: ""; width: 6px; height: 22px; border-radius: 3px; background: var(--brand); }
+  section.step > h2::before { display: none; }
+  .step-no { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; background: var(--brand);
+             color: #fff; display: inline-flex; align-items: center; justify-content: center;
+             font-size: 17px; font-weight: 700; }
+  .sub { color: var(--text-2); margin: -8px 0 16px; font-size: 14px; }
+  h3 { font-size: 17px; margin: 22px 0 8px; }
+  p { margin: 10px 0; }
+  code.inline { background: var(--brand-light); color: #14532d; border-radius: 5px;
+                padding: 1px 7px; font-family: Consolas, "Courier New", monospace; font-size: 13.5px; }
+  pre { background: var(--code-bg); color: var(--code-text); border-radius: 10px;
+        padding: 16px 18px; overflow-x: auto; font-size: 13.5px; line-height: 1.65; margin: 12px 0; }
+  pre .c { color: #94a3b8; }
+  pre .p { color: #7dd3fc; }
+  pre.arch { background: var(--code-bg); color: var(--code-text); }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13.5px; }
+  th, td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: var(--brand-light); color: var(--brand-deep); }
+  tr:nth-child(even) td { background: #fafcfa; }
+  code { background: var(--brand-light); color: var(--brand-deep); border-radius: 4px;
+         padding: 1px 6px; font-family: Consolas, monospace; font-size: 12.5px; }
+  .tip, .warn, .danger, .why { border-radius: 10px; padding: 12px 16px; margin: 14px 0; font-size: 14px; }
+  .tip { background: #eef2ff; border-left: 4px solid var(--side); }
+  .warn { background: var(--warn-bg); border-left: 4px solid var(--warn-border); }
+  .danger { background: var(--danger-bg); border-left: 4px solid var(--danger-border); }
+  .why { background: var(--brand-light); border-left: 4px solid var(--brand); }
+  .tip b::before { content: "💡 "; }
+  .warn b::before { content: "⚠️ "; }
+  .danger b::before { content: "🚫 "; }
+  .why b::before { content: "🏗️ "; }
+  .check { background: var(--brand-light); border: 1px dashed var(--brand); border-radius: 10px;
+           padding: 12px 16px; margin: 14px 0; font-size: 14px; }
+  .check b::before { content: "✅ "; }
+  .svgwrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: #fdfdfd; }
+  svg { display: block; min-width: 1000px; width: 100%; height: auto; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .lane { border-radius: 10px; padding: 16px 18px; margin: 12px 0; }
+  .lane.main { background: var(--main-light); border: 1.5px solid var(--main); }
+  .lane.side { background: var(--side-light); border: 1.5px solid var(--side); }
+  .lane h4 { margin: 0 0 8px; font-size: 16px; }
+  .lane.main h4 { color: var(--main); }
+  .lane.side h4 { color: var(--side); }
+  .lane .flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .lane .node { background: #fff; border: 1.5px solid currentColor; border-radius: 7px;
+                padding: 4px 10px; font-size: 12.5px; font-weight: 600; }
+  .lane.main .node { color: var(--main); }
+  .lane.side .node { color: var(--side); }
+  .lane .arrow { color: var(--text-2); font-weight: 700; }
+  .lane-note { font-size: 13px; color: var(--text-2); margin: 6px 0 0; }
+  a { color: var(--brand); }
+  footer { text-align: center; color: var(--text-2); font-size: 13px; padding: 26px 0 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🔋 源枢能源管理平台 · 完整手册</h1>
+  <p>储能 / 光储充电站的一站式运营管理平台：设备接入 → 遥测采集 → 计费账单 → 收益分析 → 告警运维 → 虚拟电厂</p>
+  <p>本手册三个标签页：<b>快速上手</b>（19 步跑起来）· <b>架构图解</b>（三张 SVG 手绘图）· <b>架构地图</b>（每个文件夹的定义与设计理由）</p>
+  <div class="badges">
+    <span class="badge">Java 21</span><span class="badge">Spring Boot 3.3</span>
+    <span class="badge">PostgreSQL/TimescaleDB</span><span class="badge">Redis</span>
+    <span class="badge">EMQX (MQTT)</span><span class="badge">Kafka</span>
+    <span class="badge">Vue 3</span><span class="badge">uni-app</span><span class="badge">Docker Compose</span>
+  </div>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--main)"></i>主链路（计费与数据必经）</span>
+    <span><i class="dot" style="background:var(--side)"></i>旁支/业务域（可独立开关）</span>
+    <span><i class="dot" style="background:var(--infra)"></i>接入层与公共设施</span>
+    <span><i class="dot" style="background:#94a3b8"></i>数据与中间件</span>
+  </div>
+</header>
+
+<main>
+
+  <div class="tabbar">
+    <button id="btn-start" class="active" onclick="showTab('start')">🚀 快速上手（19 步跑起来）</button>
+    <button id="btn-diagram" onclick="showTab('diagram')">🗺️ 架构图解（SVG 三图）</button>
+    <button id="btn-map" onclick="showTab('map')">📚 架构地图（定义与设计理由）</button>
+  </div>
+
+<div class="tab active" id="tab-start">
+<nav class="toc">
+  <h2>📖 目录</h2>
+  <ol>
+    <li><a href="#s0">开始之前：这个平台是干嘛的</a></li>
+    <li><a href="#s1">第 1 步：装好三样工具</a></li>
+    <li><a href="#s2">第 2 步：准备密码文件</a></li>
+    <li><a href="#s3">第 3 步：启动数据库和缓存</a></li>
+    <li><a href="#s4">第 4 步：启动后端</a></li>
+    <li><a href="#s5">第 5 步：登录看看（第一次）</a></li>
+    <li><a href="#s6">第 6 步：启动前端界面</a></li>
+    <li><a href="#s7">第 7 步：启动手机版</a></li>
+    <li><a href="#s8">偷懒方式：Docker 一键全起</a></li>
+    <li><a href="#s9">平台怎么赚钱：计费与收益</a></li>
+    <li><a href="#s10">设备数据是怎么进来的</a></li>
+    <li><a href="#s11">常见报错急救表</a></li>
+    <li><a href="#s12">目录结构速查</a></li>
+    <li><a href="#s13">跑测试：验证你的环境</a></li>
+    <li><a href="#s14">接真实设备的完整流程</a></li>
+    <li><a href="#s15">告警推送到企微/钉钉/飞书</a></li>
+    <li><a href="#s16">监控怎么开（Prometheus/Grafana）</a></li>
+    <li><a href="#s17">部署到生产：与本地跑的 5 个不同</a></li>
+    <li><a href="#s18">改代码的标准循环</a></li>
+  </ol>
+</nav>
+
+<!-- ==================== S0 ==================== -->
+<section class="step" id="s0">
+  <h2><span class="step-no">?</span>开始之前：这个平台是干嘛的</h2>
+  <p class="sub">用 1 分钟搞懂你要启动的东西是什么</p>
+
+  <p>想象你有一座装了<b>电池（储能）+ 光伏板 + 充电桩</b>的工厂/园区。这个平台就是它的「大脑 + 记账本」：</p>
+
+  <div class="flow">
+    <span class="node">设备上报数据</span><span class="arrow">→</span>
+    <span class="node">平台存起来</span><span class="arrow">→</span>
+    <span class="node">算电费/账单</span><span class="arrow">→</span>
+    <span class="node">算赚了多少钱</span><span class="arrow">→</span>
+    <span class="node">出问题发告警</span><span class="arrow">→</span>
+    <span class="node">大屏看板展示</span>
+  </div>
+
+  <h3>它包含三部分</h3>
+  <table>
+    <tr><th>部分</th><th>目录</th><th>作用</th><th>技术</th></tr>
+    <tr><td><b>后端</b></td><td><code class="inline">backend/</code></td><td>所有业务逻辑：设备、计费、账单、告警、虚拟电厂等 20 个业务模块</td><td>Java 21 + Spring Boot</td></tr>
+    <tr><td><b>前端</b></td><td><code class="inline">frontend/</code></td><td>电脑上用的管理界面（44 个页面）</td><td>Vue 3 + Element Plus</td></tr>
+    <tr><td><b>移动端</b></td><td><code class="inline">mobile/</code></td><td>手机上用的 H5/小程序（看收益、切策略）</td><td>uni-app</td></tr>
+  </table>
+
+  <h3>后端还依赖两样「基础设施」</h3>
+  <table>
+    <tr><th>依赖</th><th>干什么用</th><th>默认地址</th></tr>
+    <tr><td><b>PostgreSQL</b> 数据库</td><td>存所有业务数据（账单要溯源，用 TimescaleDB 存遥测时序）</td><td>localhost:5432</td></tr>
+    <tr><td><b>Redis</b> 缓存</td><td>存登录会话、设备实时状态（离线了就没有实时数据）</td><td>localhost:6379</td></tr>
+  </table>
+
+  <div class="tip"><b>好消息</b>：项目自带「模拟器」——没有真实设备也能跑！启动后自动生成 3 个演示站点、12 台设备、近 7 天的电量曲线和账单，打开界面就有数据看。</div>
+</section>
+
+<!-- ==================== S1 ==================== -->
+<section class="step" id="s1">
+  <h2><span class="step-no">1</span>第 1 步：装好三样工具</h2>
+  <p class="sub">一次性准备，之后都不用再装</p>
+
+  <table>
+    <tr><th>工具</th><th>版本要求</th><th>怎么验证装好了</th><th>哪里下载</th></tr>
+    <tr>
+      <td><b>JDK</b>（Java 运行环境）</td>
+      <td><b>21</b>（必须，17 不行）</td>
+      <td>终端执行 <code class="inline">java -version</code>，输出包含 <code class="inline">21</code></td>
+      <td>Eclipse Temurin 官网（选 JDK 21 LTS）</td>
+    </tr>
+    <tr>
+      <td><b>Maven</b>（Java 打包工具）</td>
+      <td>3.9+</td>
+      <td><code class="inline">mvn -version</code> 有输出</td>
+      <td>maven.apache.org</td>
+    </tr>
+    <tr>
+      <td><b>Node.js</b>（前端运行环境）</td>
+      <td>20+</td>
+      <td><code class="inline">node -v</code> 输出 v20 以上</td>
+      <td>nodejs.org（装 LTS 版）</td>
+    </tr>
+  </table>
+
+  <div class="warn"><b>Windows 用户注意</b>：装完 JDK 后要设置 <code class="inline">JAVA_HOME</code> 环境变量指向 JDK 21 目录（搜索「编辑系统环境变量」→ 环境变量 → 新建系统变量），并把 <code class="inline">%JAVA_HOME%\bin</code> 加进 Path。Maven 会读这个变量。</div>
+
+  <div class="tip"><b>PostgreSQL 和 Redis 怎么办？</b>两种选择：① 本机安装（PG 15+、Redis 6+，Windows 下 Redis 可用 Memurain/WSL）；② 用 Docker 起（见第 3 步，推荐）。本项目自带了一份本地 PG 到 <code class="inline">.local-pg/</code>（已初始化演示库）。</div>
+</section>
+
+<!-- ==================== S2 ==================== -->
+<section class="step" id="s2">
+  <h2><span class="step-no">2</span>第 2 步：准备密码文件</h2>
+  <p class="sub">项目不再内置真实密码，密码放在 .env 文件里（这个文件不进 git，安全）</p>
+
+  <p>在项目根目录（就是有 <code class="inline">README.md</code> 的那个目录）打开终端：</p>
+
+<pre><span class="p">cp</span> .env.example .env      <span class="c"># Windows 用 copy .env.example .env</span></pre>
+
+  <p>然后用记事本/VSCode 打开 <code class="inline">.env</code>，把里面的 <code class="inline">change-me</code> 都改成你自己的密码（随便什么强密码都行，本地跑不用太复杂）：</p>
+
+<pre><span class="c"># 这些都要改：</span>
+DB_PASSWORD=你的数据库密码
+REDIS_PASSWORD=你的Redis密码
+EMQX_DASHBOARD_PASSWORD=你的EMQX密码
+E2E_ADMIN_PASSWORD=你的测试密码   <span class="c"># 跑自动化测试时用</span></pre>
+
+  <div class="danger"><b>千万不要</b>把 <code class="inline">.env</code> 提交到 git——它已在 .gitignore 里，保持这样。</div>
+</section>
+
+<!-- ==================== S3 ==================== -->
+<section class="step" id="s3">
+  <h2><span class="step-no">3</span>第 3 步：启动数据库和缓存</h2>
+  <p class="sub">PostgreSQL + Redis 必须先跑起来，后端才能启动</p>
+
+  <h3>方式 A：用 Docker（推荐，最省事）</h3>
+  <p>装好 Docker Desktop 后，在项目根目录：</p>
+<pre><span class="c"># 只起数据库和缓存。三个参数必须与后端期望一致：库名 energy_ems、用户 energy、密码 = .env 里的 DB_PASSWORD（替换下面两处「改成你的×」）</span>
+<span class="p">docker</span> run -d --name ems-pg -p 5432:5432 \
+  -e POSTGRES_USER=energy \
+  -e POSTGRES_PASSWORD=改成你的DB_PASSWORD \
+  -e POSTGRES_DB=energy_ems timescale/timescaledb:2.17.2-pg16
+
+<span class="p">docker</span> run -d --name ems-redis -p 6379:6379 redis:7 --requirepass 改成你的REDIS_PASSWORD</pre>
+
+
+  <div class="tip"><b>更省事</b>：直接 <code class="inline">docker compose up -d postgres redis</code>——参数自动从 .env 读取（compose 里 PG 用的就是 TimescaleDB 镜像），不用手抄命令。</div>
+
+  <h3>方式 B：本机已装</h3>
+  <p>确保服务在运行即可（Windows 服务管理器里 PostgreSQL 和 Redis 都是「正在运行」状态）。</p>
+
+  <div class="check"><b>检查点</b>：终端执行 <code class="inline">docker ps</code>（或服务管理器），能看到 PG 和 Redis 两个实例在跑就 OK。</div>
+</section>
+
+<!-- ==================== S4 ==================== -->
+<section class="step" id="s4">
+  <h2><span class="step-no">4</span>第 4 步：启动后端</h2>
+  <p class="sub">第一次启动会自动建全部 73 张表的迁移 + 灌入演示数据</p>
+
+<pre><span class="p">cd</span> backend
+<span class="p">mvn</span> -DskipTests package      <span class="c"># 打包（第一次要下依赖，几分钟）</span>
+<span class="p">java</span> -jar target/energy-admin.jar</pre>
+
+  <p>看到类似这样的日志就是成功了：</p>
+<pre>Started EmsApplication in X.XXX seconds
+Flyway: Successfully applied N migrations   <span class="c"># V1→V73 全部执行</span></pre>
+
+  <div class="check"><b>检查点</b>：浏览器打开 <code class="inline">http://localhost:8081/actuator/health</code>，看到 <code class="inline">{"status":"UP"}</code>。</div>
+
+  <h3>它自动做了什么</h3>
+  <ul>
+    <li>Flyway 执行 <code class="inline">V1→V73</code> 数据库迁移（建表 + 种子）</li>
+    <li>写入演示池：<b>3 站点 / 12 设备 / 近 7 天遥测曲线 / 日账单 / 告警 / VPP 签约结算</b></li>
+    <li>创建超管账号 <code class="inline">admin / admin123</code>（dev 环境；生产库会自动停用它，见安全模型）</li>
+    <li>启动模拟器：每 30 秒合成一次真实格式上报（走完整计费/告警管道）</li>
+  </ul>
+
+  <div class="tip"><b>想改端口/连远程库？</b>全部支持环境变量覆盖：<code class="inline">DB_URL</code> <code class="inline">DB_USER</code> <code class="inline">DB_PASSWORD</code> <code class="inline">REDIS_HOST</code> <code class="inline">REDIS_PORT</code> <code class="inline">REDIS_PASSWORD</code>。API 文档（dev）在 <code class="inline">http://localhost:8081/doc.html</code>，所有接口都能在里面试。</div>
+</section>
+
+<!-- ==================== S5 ==================== -->
+<section class="step" id="s5">
+  <h2><span class="step-no">5</span>第 5 步：登录看看（第一次）</h2>
+  <p class="sub">先不启动前端，直接用接口感受一下</p>
+
+  <p>后端起来后，你已经有完整的 REST API 了。用浏览器打开 API 文档：<code class="inline">http://localhost:8081/doc.html</code></p>
+
+  <p>或者用命令行试登录：</p>
+<pre><span class="c"># Windows PowerShell：</span>
+<span class="p">Invoke-RestMethod</span> -Uri http://localhost:8081/api/auth/login -Method Post `
+  -ContentType "application/json" -Body '{"username":"admin","password":"admin123"}'
+
+<span class="c"># macOS / Linux：</span>
+<span class="p">curl</span> -X POST http://localhost:8081/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"admin123"}'</pre>
+
+  <p>返回 <code class="inline">{"code":0,"data":{"token":"..."}}</code> 就是成功，这个 token 就是你的「通行证」。</p>
+
+  <div class="warn"><b>生产环境密码不一样</b>：生产库的 V73 迁移会<b>自动停用</b> admin/admin123（防止默认凭据泄露），首管密码要走受控流程生成（见 <code class="inline">deploy/sql/bootstrap-admin.sql.example</code>）。本地 dev 不受影响。</div>
+</section>
+
+<!-- ==================== S6 ==================== -->
+<section class="step" id="s6">
+  <h2><span class="step-no">6</span>第 6 步：启动前端界面</h2>
+  <p class="sub">有 44 个页面的管理后台</p>
+
+<pre><span class="p">cd</span> frontend
+<span class="p">npm</span> install        <span class="c"># 第一次要下依赖</span>
+<span class="p">npm</span> run dev</pre>
+
+  <p>看到 <code class="inline">Local: http://localhost:5173/</code> 后，浏览器打开它：</p>
+
+  <table>
+    <tr><th>想看什么</th><th>去哪个页面</th></tr>
+    <tr><td>平台总览（站点/设备/告警数）</td><td>登录后首页「平台运营概览」</td></tr>
+    <tr><td>演示站点和设备</td><td>站点管理 / 设备台账</td></tr>
+    <tr><td>电量曲线和账单</td><td>能耗分析 / 日账单</td></tr>
+    <tr><td>赚了多少钱</td><td>收益报表（套利/需量节省/充电收入）</td></tr>
+    <tr><td>告警处理</td><td>告警中心（确认/恢复/静默）</td></tr>
+    <tr><td>电池策略（充放电时段）</td><td>储能策略（下发即发布新版本）</td></tr>
+    <tr><td>拖拽搭大屏</td><td>大屏设计器</td></tr>
+  </table>
+
+  <div class="tip"><b>登录页</b>：账号 admin 密码 admin123（dev）。登录后会自动跳到平台概览。</div>
+</section>
+
+<!-- ==================== S7 ==================== -->
+<section class="step" id="s7">
+  <h2><span class="step-no">7</span>第 7 步：启动手机版</h2>
+  <p class="sub">可选。uni-app 一套代码出 H5 和小程序</p>
+
+<pre><span class="p">cd</span> mobile
+<span class="p">npm</span> install
+<span class="p">npm</span> run dev:h5</pre>
+
+  <p>打开 <code class="inline">http://localhost:5174</code>（浏览器切手机模拟器视图更直观，F12 → 设备模拟）：</p>
+  <ul>
+    <li>首页：我的站点概览</li>
+    <li>设备：查设备状态、下发运行策略（有二次确认，明确告知是演练模式）</li>
+    <li>收益：<b>可切换站点</b>查看近 31 天收益合计/月账单</li>
+    <li>告警：看告警列表</li>
+  </ul>
+</section>
+
+<!-- ==================== S8 ==================== -->
+<section class="step" id="s8">
+  <h2><span class="step-no">8</span>偷懒方式：Docker 一键全起</h2>
+  <p class="sub">上面 3~6 步合成一条命令（适合体验，不适合开发调试）</p>
+
+<pre><span class="c"># 0) 前端要提前构建好（nginx 静态挂载 dist 目录）</span>
+<span class="p">cd</span> frontend && npm ci && npm run build && <span class="p">cd</span> ..
+
+<span class="c"># 1) 一键起全部（数据库/缓存/MQTT/Kafka/后端/前端）</span>
+<span class="p">docker</span> compose up -d
+
+<span class="c"># 2) 可选：顺手起监控（Prometheus + 告警规则）</span>
+<span class="c">#    先在 .env 里加一行 MANAGEMENT_EXPOSE=health,info,metrics,prometheus</span>
+<span class="p">docker</span> compose --profile monitoring up -d prometheus</pre>
+
+  <table>
+    <tr><th>服务</th><th>地址</th></tr>
+    <tr><td>管理后台</td><td>http://localhost</td></tr>
+    <tr><td>后端 API</td><td>http://localhost:8082</td></tr>
+    <tr><td>EMQX 管理台</td><td>http://localhost:18083（admin / .env 里的 EMQX_DASHBOARD_PASSWORD）</td></tr>
+  </table>
+
+  <div class="warn"><b>compose 模式的 MQTT</b>：EMQX 的设备认证配置（<code class="inline">deploy/emqx/</code>）已自动挂载生效——没有 API-Key 的设备连不上、发不了数据。真实设备接入见 README「安全模型」。</div>
+</section>
+
+<!-- ==================== S9 ==================== -->
+<section class="step" id="s9">
+  <h2><span class="step-no">9</span>平台怎么赚钱：计费与收益</h2>
+  <p class="sub">理解这个，你就懂了核心业务</p>
+
+  <h3>钱从哪里来（四种收入）</h3>
+  <table>
+    <tr><th>收入类型</th><th>原理（小白版）</th><th>在哪看</th></tr>
+    <tr>
+      <td><b>峰谷套利</b></td>
+      <td>电价便宜时（谷段）给电池充电，电价贵时（峰段）把电卖出去/自用，赚差价</td>
+      <td>收益报表 → 峰谷套利</td>
+    </tr>
+    <tr>
+      <td><b>需量节省</b></td>
+      <td>工厂按「最大瞬时功率」交一笔需量电费；电池在用电高峰放电，把峰值「削平」，少交钱</td>
+      <td>收益报表 → 需量节省</td>
+    </tr>
+    <tr>
+      <td><b>充电服务费</b></td>
+      <td>充电桩收服务费（每度电加收几毛）</td>
+      <td>充电概览 / 充电收益</td>
+    </tr>
+    <tr>
+      <td><b>VPP 补偿</b></td>
+      <td>加入「虚拟电厂」，电网紧急时帮你放电，给你容量补偿</td>
+      <td>VPP 签约 → 结算</td>
+    </tr>
+  </table>
+
+  <h3>账单是怎么算出来的（真实口径，不是拍脑袋）</h3>
+  <div class="flow">
+    <span class="node">电表每小时上报电量</span><span class="arrow">→</span>
+    <span class="node">查当时的费率方案快照</span><span class="arrow">→</span>
+    <span class="node">逐小时 电量×单价 累加</span><span class="arrow">→</span>
+    <span class="node">生成日账单（带溯源）</span><span class="arrow">→</span>
+    <span class="node">月末汇总成月账单</span>
+  </div>
+
+  <div class="danger"><b>宁可不算，不可算错</b>：如果发现遥测缺失、费率没配置、账期已锁定，系统会<b>直接拒绝出账单</b>（返回 422 并说明原因），绝不静默补 0。所以看到 422 先按提示检查数据，不是 bug。</div>
+</section>
+
+<!-- ==================== S10 ==================== -->
+<section class="step" id="s10">
+  <h2><span class="step-no">10</span>设备数据是怎么进来的</h2>
+  <p class="sub">四种通道，殊途同归</p>
+
+  <div class="flow">
+    <span class="node">MQTT（EMQX）</span>
+    <span class="node">Modbus RTU</span>
+    <span class="node">IEC-104</span>
+    <span class="node">HTTP 直报</span>
+    <span class="arrow">→</span>
+    <span class="node">协议解码 SPI</span>
+    <span class="arrow">→</span>
+    <span class="node">TelemetryBuffer 缓冲队列</span>
+    <span class="arrow">→</span>
+    <span class="node">500ms 批量入库</span>
+    <span class="arrow">→</span>
+    <span class="node">同时触发告警链 + 心跳</span>
+  </div>
+
+  <h3>演示环境：什么都不用接</h3>
+  <p>模拟器每 30 秒自动「假装」是设备上报（走完全相同的管道，所以计费/告警全部真实联动）。<b>真实设备一旦接入，模拟器会自动退让 10 分钟</b>，避免两路数据打架。</p>
+
+  <h3>接真实设备（三步）</h3>
+  <ol>
+    <li>管理后台「设备 → 接入密钥」给设备签发 API-Key（<code class="inline">ak_</code> 开头，只显示一次）</li>
+    <li>设备用 <b>SN 作用户名、API-Key 作密码</b> 连 EMQX，发布到 <code class="inline">energy/{自己的SN}/telemetry</code></li>
+    <li>完事。它只能发自己的主题、订阅自己的命令主题，伪造别人 SN 会被 EMQX 直接断连</li>
+  </ol>
+  <p>HTTP 方式则是在请求头带 <code class="inline">Authorization: Bearer ak_xxx</code> 调 <code class="inline">POST /api/devices/telemetry</code>。</p>
+</section>
+
+<!-- ==================== S11 ==================== -->
+<section class="step" id="s11">
+  <h2><span class="step-no">11</span>常见报错急救表</h2>
+  <p class="sub">对着症状找药方</p>
+
+  <table>
+    <tr><th>症状</th><th>原因</th><th>解决</th></tr>
+    <tr>
+      <td>后端启动报 <code class="inline">Connection refused ... :5432</code></td>
+      <td>PostgreSQL 没起来</td>
+      <td>回到第 3 步，先起数据库</td>
+    </tr>
+    <tr>
+      <td>启动卡在 Flyway / 报迁移失败</td>
+      <td>.env 密码和数据库实际密码不一致</td>
+      <td>检查 .env 的 DB_PASSWORD 是否与建库时一致；实在乱了可删库重建（本地演示库无所谓）</td>
+    </tr>
+    <tr>
+      <td><code class="inline">mvn package</code> 报 JDK 版本错误</td>
+      <td>JAVA_HOME 指向了 JDK 17 或更老</td>
+      <td>改 JAVA_HOME 指向 JDK 21，重开终端再试</td>
+    </tr>
+    <tr>
+      <td>登录报「用户名或密码错误」</td>
+      <td>dev 库首启才有 admin/admin123；密码被改过</td>
+      <td>查 sys_user 表，或重置；生产库该账号被 V73 自动停用属正常</td>
+    </tr>
+    <tr>
+      <td>页面打开但所有数字是 0 / 账单 422</td>
+      <td>对应站点没有遥测或没配费率方案</td>
+      <td>确认模拟器在跑（后端日志每 30s 一次上报）；接入向导里配费率方案</td>
+    </tr>
+    <tr>
+      <td>前端启动报端口占用</td>
+      <td>5173 被别的 Vite 项目占了</td>
+      <td>前端会自动换端口（注意终端里打印的新地址）；或 <code class="inline">npm run dev -- --port 5175</code></td>
+    </tr>
+    <tr>
+      <td>e2e 测试报「未提供登录密码」</td>
+      <td>没设 E2E_ADMIN_PASSWORD</td>
+      <td>在 .env 里填好（第 2 步），Playwright 会自动读取</td>
+    </tr>
+    <tr>
+      <td>Redis 相关 503「缓存服务暂不可用」</td>
+      <td>Redis 挂了/密码不对</td>
+      <td>检查 Redis 进程和 .env 的 REDIS_PASSWORD；平台会降级运行但实时状态不可用</td>
+    </tr>
+  </table>
+</section>
+
+<!-- ==================== S12 ==================== -->
+<section class="step" id="s12">
+  <h2><span class="step-no">12</span>目录结构速查</h2>
+  <p class="sub">想改代码 / 看实现时用</p>
+
+<pre>
+energy-ems-v2/
+├── backend/                    <span class="c"># 后端（一个 jar 包含全部业务）</span>
+│   ├── src/main/java/com/energy/
+│   │   ├── system/             <span class="c"># 用户/角色/租户/白标/操作日志</span>
+│   │   ├── site/               <span class="c"># 站点（数据隔离的锚点）</span>
+│   │   ├── device/             <span class="c"># 设备台账/物模型/遥测缓冲/命令</span>
+│   │   ├── iot/                <span class="c"># MQTT/Modbus/IEC104 协议 + 设备密钥</span>
+│   │   ├── tariff/             <span class="c"># 电价方案/分时/阶梯/快照</span>
+│   │   ├── billing/            <span class="c"># 日/月账单/账期锁/幂等引擎</span>
+│   │   ├── revenue/            <span class="c"># 套利/需量节省/投资回收</span>
+│   │   ├── alert/              <span class="c"># 告警责任链/静默/webhook</span>
+│   │   ├── evcs/               <span class="c"># 充电桩/会话</span>
+│   │   ├── vpp/                <span class="c"># 虚拟电厂</span>
+│   │   ├── ai/                 <span class="c"># 预测/策略/LLM 诊断</span>
+│   │   └── ...共 20 个业务包
+│   ├── src/main/resources/db/migration/  <span class="c"># 数据库迁移 V1→V73</span>
+│   └── src/test/               <span class="c"># 373 个单元测试 + 133 个集成测试</span>
+├── frontend/                   <span class="c"># 管理后台（Vue3，44 个页面）</span>
+│   └── e2e/                    <span class="c"># Playwright 端到端测试（43 个场景）</span>
+├── mobile/                     <span class="c"># 手机版（uni-app，H5+小程序）</span>
+├── deploy/
+│   ├── emqx/                   <span class="c"># MQTT 认证配置</span>
+│   ├── monitoring/             <span class="c"># 监控：告警规则/面板</span>
+│   ├── nginx.conf              <span class="c"># 公网入口配置</span>
+│   └── sql/                    <span class="c"># 生产首个管理员模板</span>
+├── k8s/                        <span class="c"># Kubernetes 部署清单</span>
+├── docs/                       <span class="c"># 更多文档（本教程也在里面）</span>
+├── docker-compose.yml          <span class="c"># 一键起全部容器</span>
+└── .env                        <span class="c"># 你的密码（不进 git！）</span>
+</pre>
+
+  <h3>想深入？按这个顺序读</h3>
+  <ol>
+    <li>根目录 <code class="inline">README.md</code> —— 全景图</li>
+    <li><code class="inline">docs/ARCHITECTURE-OVERVIEW.md</code> —— 架构细节</li>
+    <li><code class="inline">docs/protocol-spi.md</code> —— 想接新协议的设备看这里</li>
+    <li><code class="inline">docs/platform-ops.md</code> —— 运维/上线清单</li>
+    <li><code class="inline">TECH-DEBT.md</code> —— 已知取舍（避免「这为什么没做」式惊讶）</li>
+  </ol>
+
+  <div class="tip"><b>跑测试验证环境</b>：<code class="inline">cd backend && mvn clean verify</code> 一键跑 500+ 个测试（免 Docker，自带内嵌数据库）。全绿说明环境没问题。</div>
+</section>
+
+<!-- ==================== S13 跑测试 ==================== -->
+<section class="step" id="s13">
+  <h2><span class="step-no">13</span>跑测试：验证你的环境</h2>
+  <p class="sub">500+ 个自动化测试一键全绿 = 你的环境没问题，代码也没被改坏</p>
+
+  <h3>后端（免 Docker：自带内嵌 PG，Redis 用本机）</h3>
+<pre><span class="p">cd</span> backend
+<span class="p">mvn</span> clean verify</pre>
+  <p>预期输出两行汇总：</p>
+<pre>Tests run: 373, Failures: 0, Errors: 0   <span class="c">← 单元测试（62 个类）</span>
+Tests run: 133, Failures: 0, Errors: 0   <span class="c">← 集成测试（46 个类，真启停 Spring）</span></pre>
+
+  <h3>前端</h3>
+<pre><span class="p">cd</span> frontend
+<span class="p">npm</span> test                 <span class="c"># 54 个 vitest 用例</span>
+<span class="p">npx</span> playwright test      <span class="c"># 43 个端到端场景（需后端+前端都在跑；密码读 .env）</span></pre>
+
+  <div class="tip"><b>测试都测了什么</b>：后端覆盖权限矩阵（跨租户 403/404）、计费一致性（锁账/幂等/补算）、Redis 断路器状态机、并发竞态；前端覆盖 40 条路由的页面健康（零白屏/零报错）+ 告警处理全流程。这些测试就是「改坏了能立刻知道」的保险。</div>
+
+  <div class="warn"><b>跑集成测试的前提</b>：本机 Redis 必须在运行（会话/告警/断路器测试用它）。PG 不用管——测试用内嵌数据库，不碰你的演示数据。</div>
+</section>
+
+<!-- ==================== S14 真实设备 ==================== -->
+<section class="step" id="s14">
+  <h2><span class="step-no">14</span>接真实设备的完整流程</h2>
+  <p class="sub">从「空站点」到「真实数据进账单」共 5 步，全程界面操作 + 一次设备侧配置</p>
+
+  <h3>① 建站点</h3>
+  <p>管理后台 → <b>站点管理</b> → 新建（名称/类型/容量）。站点是数据隔离的基本单位。</p>
+
+  <h3>② 配费率方案</h3>
+  <p>费率方案页 → 新建分时方案（峰/平/谷时段 + 单价）→ 设置生效日。<b>没有费率方案，账单会拒绝生成（422）</b>——这是「宁可不算，不可算错」的守卫行为。</p>
+
+  <h3>③ 建产品 + 设备</h3>
+  <p>产品目录已有 4 个内置模板（PCS 储能变流 / 光伏逆变器 / 电表 / 充电桩），选一个建设备实例，填 SN（设备唯一序列号）。也可以用「接入向导」一次走完站点+设备。</p>
+
+  <h3>④ 签发设备密钥</h3>
+  <p>设备详情 → 接入密钥 → <b>签发</b>。得到形如 <code class="inline">ak_Xxxx...</code> 的明文密钥——<b>只显示这一次</b>，立刻复制给设备侧。库里只存哈希，丢了就作废重签。</p>
+
+  <h3>⑤ 设备侧上报（三选一）</h3>
+  <table>
+    <tr><th>通道</th><th>设备侧配置</th><th>上报内容</th></tr>
+    <tr>
+      <td><b>MQTT</b>（推荐，需开启 mqtt.enabled 并部署 EMQX）</td>
+      <td>broker 地址；username = 设备 SN，password = API-Key</td>
+      <td>发布到 <code class="inline">energy/{自己的SN}/telemetry</code>，JSON：<code class="inline">{"metric":"importKwh","value":1024.5,"ts":"..."}</code></td>
+    </tr>
+    <tr>
+      <td><b>HTTP</b>（最简单，先跑通再上 MQTT）</td>
+      <td>无连接概念，直接 POST</td>
+      <td><code class="inline">POST /api/devices/telemetry</code>，请求头 <code class="inline">Authorization: Bearer ak_...</code>，body 同上</td>
+    </tr>
+    <tr>
+      <td><b>Modbus RTU / IEC-104</b></td>
+      <td>网关侧对接（协议 SPI 已内置编解码与寄存器/信息体映射）</td>
+      <td>平台侧轮询/监听，按物模型点位自动解码</td>
+    </tr>
+  </table>
+
+  <div class="check"><b>验证数据进来了</b>：设备详情页「实时状态」出现数值；能耗分析页出现曲线；次日日账单生成金额。三步都通 = 全链路打通。</div>
+
+  <div class="warn"><b>安全边界（自动生效，无需配置）</b>：设备只能发布自己的主题、订阅自己的命令主题；拿 A 设备的 Key 冒充 B 设备的 SN 会被拒绝；没有 Key 的连接在 EMQX 层直接断开（compose 部署时认证配置自动挂载）。</div>
+</section>
+
+<!-- ==================== S15 告警推送 ==================== -->
+<section class="step" id="s15">
+  <h2><span class="step-no">15</span>告警推送到企微/钉钉/飞书</h2>
+  <p class="sub">不用写代码：群机器人 webhook 地址填进来就行</p>
+
+  <h3>① 建渠道</h3>
+  <p>管理后台 → 告警规则页 → <b>通知渠道</b> → 新建：</p>
+  <table>
+    <tr><th>字段</th><th>填什么</th></tr>
+    <tr><td>名称</td><td>如「运维值班群」</td></tr>
+    <tr><td>Webhook URL</td><td>群机器人的 webhook 地址（企微/钉钉/飞书群里「添加机器人」即可获得）</td></tr>
+    <tr><td>Secret</td><td>可选。平台会随请求头 <code class="inline">X-Webhook-Secret</code> 发送，供接收侧校验来源；接口不回显</td></tr>
+    <tr><td>最低级别</td><td>info=全部推送 / important=重要以上 / urgent=仅紧急</td></tr>
+  </table>
+
+  <h3>② 点「测试发送」</h3>
+  <p>保存后点渠道上的<b>测试发送</b>按钮——群里应该立刻收到一条测试消息。收到即通。</p>
+
+  <h3>③ 之后发生什么</h3>
+  <p>任何新告警（级别 ≥ 渠道门槛）触发时自动 POST 到 webhook；告警恢复也会推。推送失败只计数不影响告警本身。</p>
+
+  <div class="tip"><b>同一告警不会轰炸</b>：同规则+同设备 30 分钟内只推一次（去重窗口）；值回落后再越限会重新触发。嫌吵就把渠道门槛设为 urgent。</div>
+  <div class="warn"><b>URL 安全</b>：webhook 地址保存和发送时都经过 SSRF 守卫——内网地址/云元数据端点会被拒绝，防止平台被诱导攻击内网。</div>
+</section>
+
+<!-- ==================== S16 监控 ==================== -->
+<section class="step" id="s16">
+  <h2><span class="step-no">16</span>监控怎么开（Prometheus/Grafana）</h2>
+  <p class="sub">可选能力。20 项业务指标已在代码里埋好，开个开关就能抓</p>
+
+  <h3>本地/单机三步</h3>
+<pre><span class="c"># ① .env 里放开指标暴露面（默认只露 health，这是安全的默认值）</span>
+MANAGEMENT_EXPOSE=health,info,metrics,prometheus
+
+<span class="c"># ② 起监控 profile（Prometheus 在内网抓后端，不经公网）</span>
+<span class="p">docker</span> compose --profile monitoring up -d prometheus
+
+<span class="c"># ③ 验证抓取</span>
+<span class="p">curl</span> http://localhost:8081/actuator/prometheus | findstr energy_   <span class="c"># Windows</span></pre>
+
+  <p>能看到 <code class="inline">energy_telemetry_received_total</code>、<code class="inline">energy_billing_job_total</code>、<code class="inline">energy_telemetry_buffer_usage</code> 等序列就成功了。</p>
+
+  <h3>自带的东西</h3>
+  <table>
+    <tr><th>文件（deploy/monitoring/）</th><th>作用</th></tr>
+    <tr><td>alerts.yml</td><td>8 条告警规则：遥测丢弃/缓冲水位/Redis 降级/总线死信/<b>计费失败</b>/策略停摆/实例不可达/MQTT 断连</td></tr>
+    <tr><td>rules-test.yml</td><td>每条规则的触发/不触发用例（含「无流量零误报」），CI 自动校验</td></tr>
+    <tr><td>grafana-dashboard.json</td><td>Grafana 面板，导入即用（遥测/计费/策略/告警四组图）</td></tr>
+  </table>
+
+  <div class="warn"><b>两个默认值别乱动</b>：① 生产 profile 的暴露面默认只有 health（管理端点不经 nginx，公网访问 /actuator 直接 404）；② 告警阈值按 dev/试点量级设定，上生产前按真实流量复核（尤其缓冲水位 15000 的阈值，队列容量 20000）。</div>
+</section>
+
+<!-- ==================== S17 生产部署 ==================== -->
+<section class="step" id="s17">
+  <h2><span class="step-no">17</span>部署到生产：与本地跑的 5 个不同</h2>
+  <p class="sub">代码不用改，改的是配置和流程</p>
+
+  <table>
+    <tr><th>#</th><th>不同点</th><th>怎么做</th></tr>
+    <tr>
+      <td>1</td>
+      <td><b>演示数据自动清除</b></td>
+      <td>prod profile 的 V73 迁移自动停用 admin/admin123、精确删除演示站点/设备/曲线。无需手工清库，也<b>不要</b>去改迁移文件</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td><b>首个管理员受控产生</b></td>
+      <td>默认账号已被停用——按 <code class="inline">deploy/sql/bootstrap-admin.sql.example</code> 模板：生成 BCrypt 密文 → 替换占位 → 授权流程内执行 → 清除口令痕迹</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td><b>模拟器必须关闭</b></td>
+      <td>prod 已默认 <code class="inline">ENERGY_SIMULATOR_ENABLED=false</code>（伪造遥测会毒化真实计费）。确认 compose 环境变量未被覆盖</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td><b>API 文档关闭</b></td>
+      <td>prod 已禁用 springdoc/knife4j，<code class="inline">/doc.html</code> 与 <code class="inline">/v3/api-docs</code> 返回 404——部署后抽验一次</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td><b>凭据全部走环境变量</b></td>
+      <td>DB/Redis/EMQX/MQTT 密码均在 .env（服务器上）填写；备份脚本同样读环境变量。K8s 部署用 <code class="inline">k8s/secret.yaml</code></td>
+    </tr>
+  </table>
+
+  <div class="danger"><b>上生产前必查清单</b>在 <code class="inline">docs/platform-ops.md</code>：数据库账号非 owner、V13 索引生产改 CONCURRENTLY、nginx 安全头抽验、备份任务 + 首次恢复演练、告警路由接 Alertmanager。逐项打勾再放流量。</div>
+</section>
+
+<!-- ==================== S18 改代码循环 ==================== -->
+<section class="step" id="s18">
+  <h2><span class="step-no">18</span>改代码的标准循环</h2>
+  <p class="sub">保证「改坏了立刻知道」的四步</p>
+
+<pre><span class="c"># ① 改后端 → 全量测试（500+ 用例，约几分钟）</span>
+<span class="p">cd</span> backend &amp;&amp; <span class="p">mvn</span> clean verify
+
+<span class="c"># ② 改前端 → 构建（含类型检查）+ 单测</span>
+<span class="p">cd</span> frontend &amp;&amp; <span class="p">npm</span> run build &amp;&amp; <span class="p">npm</span> test
+
+<span class="c"># ③ 起 dev 全栈 → 手工过一遍改动页面</span>
+<span class="c">#    （后端 jar + npm run dev + npm run dev:h5）</span>
+
+<span class="c"># ④ 端到端回归（43 场景，含 40 路由页面健康巡检）</span>
+<span class="p">npx</span> playwright test</pre>
+
+  <div class="tip"><b>新增一个业务功能要动哪里</b>：后端域包加端点（抛 BusinessException 走统一守卫）→ 写 UT/IT → 前端 api/ 加函数 → views/ 加页面 → router 加路由 →（新菜单需 ModuleCatalog 登记）→ e2e 补场景。领域分包下这些改动都集中在同一批目录里。</div>
+  <div class="warn"><b>CI 会替你把关</b>：推到 GitHub 后自动跑后端 verify（含真实 Redis service）、前端 vitest+build、mobile 构建、监控规则校验——任何一项红了都不能合。</div>
+</section>
+
+<!-- ==================== S19 深入 ==================== -->
+
+</div>
+<div class="tab" id="tab-diagram">
+<!-- ==================== 一、分层总览 ==================== -->
+<section id="d1">
+  <h2>一、分层总览图（每个包都标注了定义）</h2>
+  <p class="sub">从上到下四层：客户端 → 接入层 → 业务层（20 域，含主链路）→ common 公共设施 → 数据与中间件。橙色 = 主链路节点；紫色 = 旁支/业务域；灰蓝 = 接入与公共设施。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 1160 670" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+    <defs>
+      <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
+      </marker>
+      <marker id="arO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+      </marker>
+    </defs>
+
+    <!-- 客户端层 -->
+    <rect x="8" y="12" width="1144" height="78" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-dasharray="6 4"/>
+    <text x="22" y="34" font-size="13" font-weight="bold" fill="#166534">客户端层（3 种入口）</text>
+    <g font-size="13" text-anchor="middle">
+      <rect x="30" y="42" width="320" height="38" rx="8" fill="#fff" stroke="#22c55e"/>
+      <text x="190" y="66" fill="#1f2937">管理后台 Vue3 · 44 页面（5173 / 80）</text>
+      <rect x="420" y="42" width="300" height="38" rx="8" fill="#fff" stroke="#22c55e"/>
+      <text x="570" y="66" fill="#1f2937">移动端 uni-app（5174 · H5/小程序）</text>
+      <rect x="790" y="42" width="342" height="38" rx="8" fill="#fff" stroke="#22c55e"/>
+      <text x="961" y="60" fill="#1f2937">真实设备：充电桩 / PCS / 逆变器 / 电表</text>
+      <text x="961" y="75" font-size="11" fill="#6b7280">MQTT · Modbus RTU · IEC-104 · HTTP+API-Key</text>
+    </g>
+    <g stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="190" y1="80" x2="190" y2="120"/>
+      <line x1="570" y1="80" x2="570" y2="120"/>
+      <line x1="961" y1="80" x2="961" y2="120"/>
+    </g>
+    <g font-size="11" fill="#6b7280">
+      <text x="200" y="108">REST + SSE 实时推送</text>
+      <text x="580" y="108">REST</text>
+      <text x="971" y="108">遥测上报 / 接收命令</text>
+    </g>
+
+    <!-- 接入层 -->
+    <rect x="8" y="122" width="1144" height="76" rx="10" fill="#eff6ff" stroke="#60a5fa"/>
+    <text x="22" y="144" font-size="13" font-weight="bold" fill="#1d4ed8">接入层（进入业务层的唯一入口）</text>
+    <g font-size="12.5" text-anchor="middle">
+      <rect x="28" y="152" width="210" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="133" y="171">44 个 Controller · 225 端点</text>
+      <rect x="252" y="152" width="130" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="317" y="171">SSE 实时推送</text>
+      <rect x="396" y="152" width="150" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="471" y="171">EMQX 认证回调</text>
+      <rect x="560" y="152" width="150" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="635" y="171">Kafka 总线消费</text>
+      <rect x="724" y="152" width="200" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="824" y="171">Sa-Token 会话 + 租户拦截器</text>
+      <rect x="938" y="152" width="194" height="30" rx="6" fill="#fff" stroke="#93c5fd"/>
+      <text x="1035" y="171">模拟器（仅 dev profile）</text>
+    </g>
+
+    <g stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="580" y1="198" x2="580" y2="226"/>
+    </g>
+    <text x="592" y="216" font-size="11" fill="#6b7280">参数校验后按域分发</text>
+
+    <!-- 业务层 -->
+    <rect x="8" y="228" width="1144" height="252" rx="10" fill="#fffbeb" stroke="#f59e0b"/>
+    <text x="22" y="250" font-size="13" font-weight="bold" fill="#92400e">业务层（20 个域包 · 依赖箭头单向：只经 Service 接口互调，不跨包直查表）</text>
+
+    <!-- 左列：system / site -->
+    <g text-anchor="middle">
+      <rect x="26" y="262" width="150" height="84" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="101" y="284" font-weight="bold" font-size="13" fill="#3730a3">system</text>
+      <text x="101" y="302" font-size="11.5" fill="#1f2937">用户 / 角色 / 菜单</text>
+      <text x="101" y="318" font-size="11.5" fill="#1f2937">租户 / 白标 / 模块授权</text>
+      <text x="101" y="334" font-size="11.5" fill="#1f2937">操作日志 / 登录限流</text>
+      <rect x="26" y="362" width="150" height="84" rx="8" fill="#fff7ed" stroke="#f59e0b"/>
+      <text x="101" y="384" font-weight="bold" font-size="13" fill="#92400e">site</text>
+      <text x="101" y="402" font-size="11.5" fill="#1f2937">站点档案（隔离锚点）</text>
+      <text x="101" y="418" font-size="11.5" fill="#1f2937">用户-站点绑定</text>
+      <text x="101" y="434" font-size="11.5" fill="#1f2937">assertSiteVisible</text>
+    </g>
+
+    <!-- 主链路 4 节点 -->
+    <g text-anchor="middle">
+      <rect x="196" y="262" width="140" height="84" rx="8" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+      <text x="266" y="284" font-weight="bold" font-size="13" fill="#9a3412">① device 设备</text>
+      <text x="266" y="302" font-size="11.5" fill="#1f2937">物模型 / 台账 / 命令</text>
+      <text x="266" y="318" font-size="11.5" fill="#1f2937">TelemetryBuffer 缓冲</text>
+      <text x="266" y="334" font-size="11.5" fill="#1f2937">离线扫描 / 模拟器</text>
+
+      <rect x="384" y="262" width="140" height="84" rx="8" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+      <text x="454" y="284" font-weight="bold" font-size="13" fill="#9a3412">② tariff 费率</text>
+      <text x="454" y="302" font-size="11.5" fill="#1f2937">分时 / 阶梯 / 需量</text>
+      <text x="454" y="318" font-size="11.5" fill="#1f2937">快照建版（禁改价）</text>
+      <text x="454" y="334" font-size="11.5" fill="#1f2937">纯 POJO 引擎</text>
+
+      <rect x="572" y="262" width="140" height="84" rx="8" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+      <text x="642" y="284" font-weight="bold" font-size="13" fill="#9a3412">③ billing 账单</text>
+      <text x="642" y="302" font-size="11.5" fill="#1f2937">日账单（遥测×快照）</text>
+      <text x="642" y="318" font-size="11.5" fill="#1f2937">账期锁 / 幂等引擎</text>
+      <text x="642" y="334" font-size="11.5" fill="#1f2937">月汇总守卫 / 导出</text>
+
+      <rect x="760" y="262" width="140" height="84" rx="8" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+      <text x="830" y="284" font-weight="bold" font-size="13" fill="#9a3412">④ revenue 收益</text>
+      <text x="830" y="302" font-size="11.5" fill="#1f2937">峰谷套利 / 需量节省</text>
+      <text x="830" y="318" font-size="11.5" fill="#1f2937">充电收入 / 回收期</text>
+      <text x="830" y="334" font-size="11.5" fill="#1f2937">收益构成占比</text>
+    </g>
+    <g stroke="#b45309" stroke-width="2" fill="none" marker-end="url(#arO)">
+      <line x1="524" y1="290" x2="568" y2="290"/>
+      <path d="M336,290 C360,290 350,290 568,290" opacity="0"/>
+      <path d="M266,346 L266,352 L638,352 L638,348"/>
+      <line x1="712" y1="304" x2="756" y2="304"/>
+    </g>
+    <text x="548" y="278" font-size="10.5" fill="#92400e" text-anchor="middle">快照</text>
+    <text x="452" y="366" font-size="10.5" fill="#92400e" text-anchor="middle">遥测数据</text>
+    <text x="735" y="296" font-size="10.5" fill="#92400e" text-anchor="middle">金额</text>
+
+    <!-- alert -->
+    <g text-anchor="middle">
+      <rect x="196" y="372" width="140" height="64" rx="8" fill="#fee2e2" stroke="#ef4444"/>
+      <text x="274" y="394" font-weight="bold" font-size="13" fill="#991b1b">alert 告警链</text>
+      <text x="274" y="412" font-size="11.5" fill="#1f2937">阈值 → 去重 → 通知</text>
+      <text x="274" y="428" font-size="11.5" fill="#1f2937">webhook / 静默 / 恢复</text>
+    </g>
+    <g stroke="#ef4444" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="266" y1="346" x2="266" y2="370"/>
+    </g>
+    <text x="274" y="364" font-size="10.5" fill="#991b1b">落库后触发</text>
+
+    <!-- 旁支行 -->
+    <g text-anchor="middle">
+      <rect x="384" y="372" width="140" height="64" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="454" y="394" font-weight="bold" font-size="13" fill="#3730a3">evcs 充电</text>
+      <text x="454" y="412" font-size="11.5" fill="#1f2937">定价 / 会话状态机</text>
+      <text x="454" y="428" font-size="11.5" fill="#1f2937">枪收益 / 监控</text>
+
+      <rect x="572" y="372" width="140" height="64" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="642" y="394" font-weight="bold" font-size="13" fill="#3730a3">vpp 虚拟电厂</text>
+      <text x="642" y="412" font-size="11.5" fill="#1f2937">签约 / 调度 / 结算</text>
+      <text x="642" y="428" font-size="11.5" fill="#1f2937">更正版本链</text>
+
+      <rect x="760" y="372" width="140" height="64" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="830" y="394" font-weight="bold" font-size="13" fill="#3730a3">ai 预测 / 策略</text>
+      <text x="830" y="412" font-size="11.5" fill="#1f2937">负荷/光伏预测 · 回测</text>
+      <text x="830" y="428" font-size="11.5" fill="#1f2937">灰度发布 · LLM 诊断</text>
+
+      <rect x="920" y="262" width="224" height="174" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="1032" y="286" font-weight="bold" font-size="13" fill="#3730a3">其余 8 个支线域</text>
+      <text x="1032" y="308" font-size="11.5" fill="#1f2937">workorder 工单（状态机+告警转单）</text>
+      <text x="1032" y="326" font-size="11.5" fill="#1f2937">carbon 碳排因子与月度核算</text>
+      <text x="1032" y="344" font-size="11.5" fill="#1f2937">demand 需量序列/月度汇总</text>
+      <text x="1032" y="362" font-size="11.5" fill="#1f2937">compute 虚拟计算点位（公式）</text>
+      <text x="1032" y="380" font-size="11.5" fill="#1f2937">oneline 一次图设计器/运行态</text>
+      <text x="1032" y="398" font-size="11.5" fill="#1f2937">report 自定义报表 / Excel</text>
+      <text x="1032" y="416" font-size="11.5" fill="#1f2937">dashboard 大屏聚合与看板</text>
+      <text x="1032" y="434" font-size="11.5" fill="#1f2937">platform 平台运营概览</text>
+    </g>
+
+    <text x="22" y="466" font-size="11" fill="#92400e">注：箭头 = 数据/依赖流向——billing 依赖 tariff 的费率快照与 device 的遥测（汇合出账），revenue 消费 billing 金额。旁支域全部「从主链路读数据、叠加价值」——坏掉不影响出账（详见下方旁支链路图）。</text>
+
+    <g stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="580" y1="482" x2="580" y2="506"/>
+    </g>
+    <text x="592" y="498" font-size="11" fill="#6b7280">全部 20 域依赖 common（203 处 import）</text>
+
+    <!-- common -->
+    <rect x="8" y="508" width="1144" height="56" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+    <text x="22" y="530" font-size="13" font-weight="bold" fill="#334155">common/（12 个公共设施——地基层）</text>
+    <text x="22" y="552" font-size="12" fill="#1f2937">TenantContext 租户上下文（隔离总闸） · Result/错误码语义 · BusinessMetrics 指标(20 项) · SPI 接口 · SSRF 守卫 · 会话撤销(afterCommit) · SSE 推送 · Excel · MyBatis/拦截器</text>
+
+    <g stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)">
+      <line x1="580" y1="564" x2="580" y2="586"/>
+    </g>
+    <text x="592" y="580" font-size="11" fill="#6b7280">JDBC / Redis 客户端读写</text>
+
+    <!-- 数据层 -->
+    <rect x="8" y="588" width="1144" height="74" rx="10" fill="#f8fafc" stroke="#64748b"/>
+    <text x="22" y="610" font-size="13" font-weight="bold" fill="#334155">数据与中间件层</text>
+    <g font-size="12.5" text-anchor="middle">
+      <rect x="28" y="616" width="300" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="178" y="633" fill="#1f2937">PostgreSQL / TimescaleDB</text>
+      <text x="178" y="648" font-size="11" fill="#6b7280">账单溯源 + 遥测时序（压缩/保留）</text>
+      <rect x="352" y="616" width="240" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="472" y="633" fill="#1f2937">Redis</text>
+      <text x="472" y="648" font-size="11" fill="#6b7280">会话 + 实时状态（断路器保护）</text>
+      <rect x="616" y="616" width="170" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="701" y="640" fill="#1f2937">EMQX（MQTT broker）</text>
+      <rect x="810" y="616" width="150" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="885" y="640" fill="#1f2937">Kafka 总线（可选）</text>
+      <rect x="984" y="616" width="150" height="38" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="1059" y="640" fill="#1f2937">Prometheus 监控</text>
+    </g>
+  </svg>
+  </div>
+
+  <div class="why"><b>为什么分四层且箭头单向</b>：客户端只能从接入层进入（无绕过）；业务包之间只经 Service 接口互调（import 扫描核实，见下方依赖证据）；common 被全部域依赖而自己不依赖业务。这样「未来要拆微服务」时，每个包边界就是天然拆分线。</div>
+</section>
+
+
+<!-- ==================== 三、主链路 ==================== -->
+<section id="d3">
+  <h2>三、主链路图：一帧遥测变成一笔钱（6 站）</h2>
+  <p class="sub">橙色站全部串联——任何一站拒绝（422 守卫），钱就不出账。这是系统的存在意义，读代码优先沿它走。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 1160 250" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+    <defs>
+      <marker id="arM" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+      </marker>
+    </defs>
+    <g text-anchor="middle">
+      <!-- 6 nodes -->
+      <g>
+        <rect x="16" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="102" y="58" font-weight="bold" font-size="14" fill="#9a3412">① 设备帧到达</text>
+        <text x="102" y="80" font-size="11.5" fill="#1f2937">MQTT Handler</text>
+        <text x="102" y="97" font-size="11.5" fill="#1f2937">ProtocolRegistry(SPI)</text>
+        <text x="102" y="114" font-size="11.5" fill="#1f2937">HTTP Controller</text>
+        <text x="102" y="131" font-size="11.5" fill="#1f2937">模拟器（dev）</text>
+      </g>
+      <g>
+        <rect x="206" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="292" y="58" font-weight="bold" font-size="14" fill="#9a3412">② 校验 + 入队</text>
+        <text x="292" y="80" font-size="11.5" fill="#1f2937">SN 注册校验+负缓存</text>
+        <text x="292" y="97" font-size="11.5" fill="#1f2937">schema 边界校验</text>
+        <text x="292" y="114" font-size="11.5" fill="#1f2937">Buffer.offer（满丢最旧）</text>
+        <text x="292" y="131" font-size="11.5" fill="#1f2937">Redis 状态（断路器）</text>
+      </g>
+      <g>
+        <rect x="396" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="482" y="58" font-weight="bold" font-size="14" fill="#9a3412">③ 批量落库 + 心跳</text>
+        <text x="482" y="80" font-size="11.5" fill="#1f2937">500ms 批量 INSERT</text>
+        <text x="482" y="97" font-size="11.5" fill="#1f2937">心跳合并 10s 节流</text>
+        <text x="482" y="114" font-size="11.5" fill="#1f2937">事务内一致提交</text>
+        <text x="482" y="131" font-size="11.5" fill="#1f2937">停机排空 @PreDestroy</text>
+      </g>
+      <g>
+        <rect x="586" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="672" y="58" font-weight="bold" font-size="14" fill="#9a3412">④ 告警链评估</text>
+        <text x="672" y="80" font-size="11.5" fill="#1f2937">Threshold（60s 缓存）</text>
+        <text x="672" y="97" font-size="11.5" fill="#1f2937">Dedup（30min 去重）</text>
+        <text x="672" y="114" font-size="11.5" fill="#1f2937">Notify（落库+推送）</text>
+        <text x="672" y="131" font-size="11.5" fill="#1f2937">失败不阻断落库</text>
+      </g>
+      <g>
+        <rect x="776" y="34" width="172" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="862" y="58" font-weight="bold" font-size="14" fill="#9a3412">⑤ 日账单聚合</text>
+        <text x="862" y="80" font-size="11.5" fill="#1f2937">幂等 claim（CAS）</text>
+        <text x="862" y="97" font-size="11.5" fill="#1f2937">逐时电量 × 费率快照</text>
+        <text x="862" y="114" font-size="11.5" fill="#1f2937">bill_daily + bill_item</text>
+        <text x="862" y="131" font-size="11.5" fill="#1f2937">billVersion 版本链</text>
+      </g>
+      <g>
+        <rect x="966" y="34" width="178" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+        <text x="1055" y="58" font-weight="bold" font-size="14" fill="#9a3412">⑥ 月汇总 + 收益</text>
+        <text x="1055" y="80" font-size="11.5" fill="#1f2937">完整月守卫（缺日拒绝）</text>
+        <text x="1055" y="97" font-size="11.5" fill="#1f2937">套利/需量/充电装配</text>
+        <text x="1055" y="114" font-size="11.5" fill="#1f2937">投资回收期</text>
+        <text x="1055" y="131" font-size="11.5" fill="#1f2937">大屏/报表/移动端</text>
+      </g>
+    </g>
+    <g stroke="#b45309" stroke-width="2.2" marker-end="url(#arM)">
+      <line x1="188" y1="94" x2="204" y2="94"/>
+      <line x1="378" y1="94" x2="394" y2="94"/>
+      <line x1="568" y1="94" x2="584" y2="94"/>
+      <line x1="758" y1="94" x2="774" y2="94"/>
+      <line x1="948" y1="94" x2="964" y2="94"/>
+    </g>
+
+    <!-- 红线 -->
+    <rect x="16" y="176" width="1128" height="52" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+    <text x="32" y="198" font-size="13" font-weight="bold" fill="#991b1b">🚫 主链路三条红线（改代码前必读）</text>
+    <text x="32" y="218" font-size="12.5" fill="#7f1d1d">① 队列丢弃 = 计费原始数据损失，任何改动不得降低 offer 成功率　② 账单金额必须可溯源（遥测 × 费率快照），禁止拍脑袋系数　③ 「宁可不算，不可算错」——守卫拒绝（422）是设计行为不是故障</text>
+  </svg>
+  </div>
+
+  <div class="tip"><b>读代码顺序建议</b>：② → ③ → ⑤ 是钱的最短路（先读这三站），④ 是运维价值，①⑥ 是出入口。每站主方法都在 50 行内，分支逻辑下沉为私有方法且有对应测试。</div>
+</section>
+
+<!-- ==================== 四、旁支 ==================== -->
+<section id="d4">
+  <h2>四、旁支链路图：五条可独立开关的支线</h2>
+  <p class="sub">旁支从主链路「取」数据叠加价值——灰色节点是它在主链路上的取数锚点；旁支坏掉，出账不受影响。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 1160 330" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+    <defs>
+      <marker id="arS" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#6366f1"/>
+      </marker>
+    </defs>
+    <g font-size="12.5">
+      <!-- 每条 lane: y = 14 + i*62 -->
+      <!-- A -->
+      <text x="10" y="46" font-weight="bold" font-size="14" fill="#3730a3">A</text>
+      <text x="34" y="46" font-size="13" fill="#1f2937">实时推送</text>
+      <g text-anchor="middle">
+        <rect x="150" y="20" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="45">③ 落库 / 告警触发</text>
+        <rect x="360" y="20" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="45">common/RealtimePushService</text>
+        <rect x="600" y="20" width="170" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="685" y="45">SSE /api/realtime/stream</text>
+        <rect x="810" y="20" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="910" y="45">大屏 / 告警页即时刷新</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="40" x2="358" y2="40"/><line x1="560" y1="40" x2="598" y2="40"/><line x1="800" y1="40" x2="808" y2="40"/>
+      </g>
+
+      <!-- B -->
+      <text x="10" y="108" font-weight="bold" font-size="14" fill="#3730a3">B</text>
+      <text x="34" y="108" font-size="13" fill="#1f2937">AI 预测 / 策略</text>
+      <g text-anchor="middle">
+        <rect x="150" y="82" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="107">历史遥测（dailySeries）</text>
+        <rect x="360" y="82" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="107">预测 / 回测 MAPE / 建议</text>
+        <rect x="600" y="82" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="700" y="107">策略灰度引擎（评估去重）</text>
+        <rect x="840" y="82" width="220" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="950" y="107">dry-run 命令日志（默认关）</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="102" x2="358" y2="102"/><line x1="560" y1="102" x2="598" y2="102"/><line x1="800" y1="102" x2="838" y2="102"/>
+      </g>
+
+      <!-- C -->
+      <text x="10" y="170" font-weight="bold" font-size="14" fill="#3730a3">C</text>
+      <text x="34" y="170" font-size="13" fill="#1f2937">VPP 虚拟电厂</text>
+      <g text-anchor="middle">
+        <rect x="150" y="144" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="169">签约（容量/电量单价）</text>
+        <rect x="360" y="144" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="169">调度登记（容量守卫）</text>
+        <rect x="600" y="144" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="700" y="169">月度结算（未完月 409）</text>
+        <rect x="840" y="144" width="220" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="950" y="169">更正链（指纹 + requestId）</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="164" x2="358" y2="164"/><line x1="560" y1="164" x2="598" y2="164"/><line x1="800" y1="164" x2="838" y2="164"/>
+      </g>
+
+      <!-- D -->
+      <text x="10" y="232" font-weight="bold" font-size="14" fill="#3730a3">D</text>
+      <text x="34" y="232" font-size="13" fill="#1f2937">充电业务</text>
+      <g text-anchor="middle">
+        <rect x="150" y="206" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="231">chargingPower 遥测</text>
+        <rect x="360" y="206" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="231">会话状态机（30s 扫描）</text>
+        <rect x="600" y="206" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="700" y="231">会话结算（功率×定价）</text>
+        <rect x="840" y="206" width="220" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="950" y="231">充电收益（日/月）</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="226" x2="358" y2="226"/><line x1="560" y1="226" x2="598" y2="226"/><line x1="800" y1="226" x2="838" y2="226"/>
+      </g>
+
+      <!-- E -->
+      <text x="10" y="294" font-weight="bold" font-size="14" fill="#3730a3">E</text>
+      <text x="34" y="294" font-size="13" fill="#1f2937">命令下行</text>
+      <g text-anchor="middle">
+        <rect x="150" y="268" width="170" height="40" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+        <text x="235" y="293">管理端下发（在线校验）</text>
+        <rect x="360" y="268" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="460" y="293">协议编码 SPI（requestId）</text>
+        <rect x="600" y="268" width="200" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="700" y="293">命令日志 pending</text>
+        <rect x="840" y="268" width="220" height="40" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+        <text x="950" y="293">设备 ACK → success/failed</text>
+      </g>
+      <g stroke="#6366f1" stroke-width="1.8" marker-end="url(#arS)">
+        <line x1="320" y1="288" x2="358" y2="288"/><line x1="560" y1="288" x2="598" y2="288"/><line x1="800" y1="288" x2="838" y2="288"/>
+      </g>
+    </g>
+    <text x="10" y="322" font-size="11" fill="#6b7280">灰色节点 = 旁支在主链路上的「取数锚点」；紫色节点 = 旁支自己的处理与产出。旁支互相不依赖，删除任何一条不影响其余四条与主链路。</text>
+  </svg>
+  </div>
+
+  <div class="why"><b>为什么旁支全部「挂在主链路旁边」而不是串在上面</b>：计费可用性优先级最高。旁支 A-E 任何一条停摆，日账单照常生成、金额照常溯源。这是「主链路红线 ③ 宁可不算不可算错」在架构上的体现——增强能力永远不阻塞钱的路。</div>
+</section>
+
+<!-- ==================== 五、依赖证据 ==================== -->
+<section id="d5">
+  <h2>五、依赖关系证据（import 扫描，非纸面宣称）</h2>
+  <p class="sub">上图每条箭头都有数字支撑；新人可用同样的扫描方法自行复核</p>
+
+  <table>
+    <tr><th>箭头</th><th>证据（import 计数）</th><th>含义</th></tr>
+    <tr><td>billing → tariff</td><td>24 处</td><td>账单计算全部经费率域（快照/引擎）</td></tr>
+    <tr><td>iot → device</td><td>30 处</td><td>接入层把解码后的帧交给设备域缓冲</td></tr>
+    <tr><td>ai → device / tariff</td><td>14 / 6 处</td><td>预测读历史遥测与电价，建议输出充放电计划</td></tr>
+    <tr><td>device → common</td><td>22 处</td><td>遥测缓冲用指标/上下文等公共设施</td></tr>
+    <tr><td>device → alert</td><td>1 处（ChainAlertEvaluator）</td><td>落库后同步触发告警链（同批强一致的有意设计）</td></tr>
+    <tr><td>全部域 → common</td><td>203 处</td><td>公共设施是唯一被全域依赖的地基</td></tr>
+    <tr><td>system → 其他业务域</td><td><b>0 处</b></td><td>账号权限域不反向依赖业务——权限是地基不是消费者</td></tr>
+  </table>
+
+  <p>扫描命令（可自行复核）：<code>grep -rh "import com.energy." src/main/java/com/energy/&lt;域&gt; --include=*.java | grep -v "com.energy.&lt;域&gt;" | sort | uniq -c</code></p>
+
+  <div class="tip"><b>延伸阅读</b>：<a href="#" onclick="showTab('map');return false">架构地图标签</a>（目录定义详解 + 设计决策 6 条 + 新人第一周路径）· <a href="#" onclick="showTab('start');return false">快速上手标签</a>（19 步）· <code>docs/ARCHITECTURE-OVERVIEW.md</code>（文字版架构）。</div>
+</section>
+</div>
+<div class="tab" id="tab-map">
+<nav class="toc">
+  <h2>📖 目录</h2>
+  <ol>
+    <li><a href="#m1">一张图看懂整体架构</a></li>
+    <li><a href="#m2">根目录：每个文件夹的定义</a></li>
+    <li><a href="#m3">后端 20 个业务包：定义与依赖关系</a></li>
+    <li><a href="#m4">common/：12 个公共设施</a></li>
+    <li><a href="#m5">为什么这么设计（6 个关键决策）</a></li>
+    <li><a href="#m6">主链路：一帧遥测变成一笔钱</a></li>
+    <li><a href="#m7">旁支链路：五条可独立开关的支线</a></li>
+    <li><a href="#m8">前端/移动端结构</a></li>
+    <li><a href="#m9">新人上手路径（第一周看什么）</a></li>
+  </ol>
+</nav>
+
+
+<!-- ==================== S2 根目录 ==================== -->
+<section id="m2">
+  <h2>二、根目录：每个文件夹的定义</h2>
+  <p class="sub">接手第一天先知道「东西都在哪」</p>
+
+  <table>
+    <tr><th>目录/文件</th><th>是什么</th><th>为什么存在 / 什么时候动它</th></tr>
+    <tr>
+      <td><code>backend/</code></td>
+      <td>Spring Boot 单体后端，<b>全部业务逻辑</b>都在这里（20 个业务包 + common），打成一个 jar</td>
+      <td>改任何业务行为都进这里；<code>mvn package</code> 出 <code>energy-admin.jar</code></td>
+    </tr>
+    <tr>
+      <td><code>frontend/</code></td>
+      <td>Vue3 管理后台（44 页面 / 50 路由），<code>vite.config.ts</code> 代理 API 到后端</td>
+      <td>改界面/加页面进这里；dev 5173，构建产物 <code>dist/</code> 给 nginx 挂载</td>
+    </tr>
+    <tr>
+      <td><code>mobile/</code></td>
+      <td>uni-app 移动端（H5 + 微信小程序一套代码）：首页/设备/策略下发/收益/告警</td>
+      <td>改手机端进这里；<code>npm run dev:h5</code> 起本地，<code>build:h5</code> 出产物</td>
+    </tr>
+    <tr>
+      <td><code>deploy/</code></td>
+      <td>部署配套四件套：<code>emqx/</code>（MQTT 认证 HOCON）、<code>monitoring/</code>（Prometheus 抓取+8 条告警规则+Grafana 面板）、<code>nginx.conf</code>（公网入口：CSP/SSE 透传/actuator 404）、<code>sql/</code>（生产首管受控模板）</td>
+      <td>改部署/网络边界/监控阈值才动；<b>application yml 不放生产凭据，全走环境变量</b></td>
+    </tr>
+    <tr>
+      <td><code>k8s/</code></td>
+      <td>Kubernetes 全套清单：namespace / PG(Timescale) StatefulSet / Redis / EMQX / Kafka / admin Deployment / web / configmap / secret</td>
+      <td>容器编排部署时用；单体一副本即可跑（多副本前提见 TECH-DEBT）</td>
+    </tr>
+    <tr>
+      <td><code>docs/</code></td>
+      <td>文档中心：架构总览 / 协议 SPI 指南 / 运维手册 / <b>handbook.html（本手册）</b></td>
+      <td>新人从这里读起；改了设计就同步改文档（TECH-DEBT 有登记义务）</td>
+    </tr>
+    <tr>
+      <td><code>logs/</code></td>
+      <td>本地运行日志 + 走查探针脚本（Python/JDBC 均为开发期产物，已 gitignore）</td>
+      <td>不用管；<b>不进仓库</b></td>
+    </tr>
+    <tr>
+      <td><code>.github/workflows/</code></td>
+      <td>CI：后端 clean verify（UT+IT+真实 Redis service）/ 前端 vitest+build / mobile 构建 / promtool 规则校验 / 双报告上传</td>
+      <td>加新测试类型或新客户端时补对应 job；无全局 paths 过滤（改哪都触发）</td>
+    </tr>
+    <tr>
+      <td><code>docker-compose.yml</code></td>
+      <td>一键全栈：PG(Timescale)+Redis+EMQX+Kafka+admin+web nginx；<code>--profile monitoring</code> 加 Prometheus</td>
+      <td>本地体验/演示用；改服务拓扑才动它</td>
+    </tr>
+    <tr>
+      <td><code>.env / .env.example</code></td>
+      <td>本地凭据（DB/Redis/EMQX 密码、E2E 密码）。<code>.env</code> 不进 git，example 是模板</td>
+      <td>新环境第一步：<code>cp .env.example .env</code> 再填值</td>
+    </tr>
+    <tr>
+      <td><code>TECH-DEBT.md</code></td>
+      <td>技术债账本：每项「是什么/为什么推迟/决策时点」三列，含证据与核验时间</td>
+      <td>发现「这为什么没做」先查这里——多半是有意推迟不是遗漏</td>
+    </tr>
+    <tr>
+      <td><code>README.md</code> / <code>docs/handbook.html</code></td>
+      <td>项目门面 + 小白教程</td>
+      <td>能力变化时同步更新（口径：文档描述必须与实态一致）</td>
+    </tr>
+  </table>
+</section>
+
+<!-- ==================== S3 后端 20 包 ==================== -->
+<section id="m3">
+  <h2>三、后端 20 个业务包：定义与依赖关系</h2>
+  <p class="sub">依赖方向已用 import 扫描核实——「设备/计费往下游依赖，system 被上游依赖」的层次是真实存在的</p>
+
+  <h3>第一梯队：地基（被所有人依赖，不依赖业务包）</h3>
+  <table>
+    <tr><th>包</th><th>定义</th><th>依赖</th><th>谁依赖它</th></tr>
+    <tr>
+      <td><code>common/</code></td>
+      <td>12 个公共设施：租户上下文、Result/错误码、业务指标、SPI 接口、SSRF 守卫、会话撤销、实时推送</td>
+      <td>（框架层）</td>
+      <td>全部 20 个包（合计 180+ 处 import）</td>
+    </tr>
+    <tr>
+      <td><code>site/</code></td>
+      <td>站点档案 + 用户-站点绑定。<b>数据隔离的锚点</b>：可见站点集合在这里定，所有域按 siteId 收口</td>
+      <td>common, system</td>
+      <td>billing/revenue/evcs/ai/device…（几乎所有业务域）</td>
+    </tr>
+    <tr>
+      <td><code>tariff/</code></td>
+      <td>费率方案（分时/阶梯/需量）+ 费率快照建版。<b>纯 POJO 引擎</b>（tariff/engine）可脱离 Spring 单测</td>
+      <td>common</td>
+      <td>billing(24 处)、revenue(4)、ai(6)</td>
+    </tr>
+  </table>
+
+  <h3>第二梯队：主链路核心（数据进来的路）</h3>
+  <table>
+    <tr><th>包</th><th>定义</th><th>依赖</th><th>被谁依赖</th></tr>
+    <tr>
+      <td><code>device/</code></td>
+      <td>设备台账、物模型、生命周期（安装→报废终态）、命令下发（ACK 闭环）、<b>TelemetryBuffer 遥测缓冲</b>（500ms 批量落库+心跳+告警触发）、离线扫描、模拟器</td>
+      <td>common, alert(engine)</td>
+      <td>iot(30 处)、ai(14)、billing(4)、revenue(4)</td>
+    </tr>
+    <tr>
+      <td><code>iot/</code></td>
+      <td>设备<b>接入通道</b>：MQTT（EMQX 认证回调/主题 ACL）、Modbus RTU、IEC-104 编解码（ProtocolRegistry SPI）、设备 API-Key、Kafka 总线消费</td>
+      <td>device(30), common</td>
+      <td>（入口层，无人依赖它——依赖箭头到此为止）</td>
+    </tr>
+    <tr>
+      <td><code>alert/</code></td>
+      <td>三级告警：责任链（阈值→去重→通知，60s 规则缓存）、静默（Redis TTL）、webhook 渠道、超时自动恢复 Job</td>
+      <td>common, system</td>
+      <td>device（TelemetryBuffer 落库后触发链）</td>
+    </tr>
+    <tr>
+      <td><code>billing/</code></td>
+      <td>日/月账单、账期锁定、幂等任务引擎（lock_version CAS）、手动抄表、Excel 导出。<b>金额全部可溯源</b>（遥测×费率快照）</td>
+      <td>tariff(24), common, device, site, revenue</td>
+      <td>dashboard / 前端账单页</td>
+    </tr>
+    <tr>
+      <td><code>revenue/</code></td>
+      <td>收益装配：峰谷套利（充放电曲线）、需量节省（15 分钟窗口）、充电收入、投资回收期</td>
+      <td>common, tariff, device, dashboard</td>
+      <td>billing（1 处，日收益联动）</td>
+    </tr>
+  </table>
+
+  <h3>第三梯队：业务支线（在主链路上叠加能力）</h3>
+  <table>
+    <tr><th>包</th><th>定义</th><th>依赖</th></tr>
+    <tr><td><code>evcs/</code></td><td>充电桩定价（电费+服务费）、充电会话状态机（遥测驱动 charging→finished、30s 扫描结算）</td><td>common, system, site</td></tr>
+    <tr><td><code>vpp/</code></td><td>虚拟电厂：签约（容量/电量单价）→ 调度登记 → 周期结算 → 指纹更正（requestId 幂等）→ 版本链</td><td>common, system</td></tr>
+    <tr><td><code>ai/</code></td><td>次日负荷/光伏预测、回测 MAPE、TOU 充放电建议、LLM 运营诊断、策略引擎（draft→canary→active 灰度 + 离线评估指纹去重）</td><td>device(14), tariff(6), common, site</td></tr>
+    <tr><td><code>workorder/</code></td><td>工单状态机（open→processing→resolved→closed，条件更新防并发迁移）+ 告警一键转单</td><td>common</td></tr>
+    <tr><td><code>carbon/</code></td><td>碳排因子 CRUD + 月度核算（因子 × 电量）</td><td>common</td></tr>
+    <tr><td><code>demand/</code></td><td>需量序列/月度汇总（为需量节省提供口径）</td><td>common</td></tr>
+    <tr><td><code>compute/</code></td><td>虚拟计算点位：{引用} 公式语法，保存时预解析（FormulaParser），求值时变量表代入</td><td>common</td></tr>
+    <tr><td><code>oneline/</code></td><td>一次图设计器（拓扑白名单/连线校验/画布边界）+ 运行态（published 两态）</td><td>common, site</td></tr>
+    <tr><td><code>report/</code></td><td>自定义报表模板（行指标 SUM/AVG/DELTA，366 天窗口上限）+ EasyExcel 导出</td><td>common, dashboard</td></tr>
+    <tr><td><code>dashboard/</code></td><td>大屏聚合端点（收益排行/能耗构成/充电概览）+ 看板配置（卡片白名单/发布两态）+ 站点就绪度检查</td><td>common</td></tr>
+    <tr><td><code>platform/</code></td><td>平台运营概览（统计卡/授权到期提醒）</td><td>common, system</td></tr>
+  </table>
+
+  <h3>顶层：账号与权限</h3>
+  <table>
+    <tr><th>包</th><th>定义</th><th>被谁依赖</th></tr>
+    <tr>
+      <td><code>system/</code></td>
+      <td>用户/角色（SUPER_ADMIN/admin 保留码全视角保护）/菜单（ModuleCatalog 登记守卫）/租户（开通/停用/白标）/模块授权（激活码）/操作日志/登录限流</td>
+      <td>site(7), alert(3), evcs(1), vpp(3)——各域做归属/权限校验时引用</td>
+    </tr>
+  </table>
+
+  <div class="why"><b>为什么依赖是「device → alert」而不是反过来</b>：告警链是遥测落库后的<b>下游消费者</b>。TelemetryBuffer 落库完成才触发 ChainAlertEvaluator——失败不影响落库（链内部捕获）。若反向（alert 拉 device），告警系统就要自己管采集节奏，耦合立刻变重。</div>
+
+  <div class="why"><b>为什么 device→iot 用 SPI 倒置</b>：设备密钥的「校验/管理」能力实现在 iot/auth，但 device 的报废流程要「吊销该设备全部密钥」。直接依赖会造成 device→iot→device 循环。解法：接口放 <code>common/spi/</code>（DeviceKeyAdmin/DeviceKeyVerifier），device 只依赖接口，iot 实现它——依赖箭头仍然单向向下。</div>
+
+  <div class="warn"><b>唯一一处「例外」要认识</b>：<code>device/service/TelemetryBuffer</code> 直接 import 了 <code>alert/engine/ChainAlertEvaluator</code>（非 SPI）。这是有意为之的同步调用——告警评估要求与落库<b>同批强一致</b>（落库成功才评估，失败不重放），走异步事件会引入「事件丢了告警就没了」的 QoS 问题。TECH-DEBT 已记录多实例时的改造前提。</div>
+</section>
+
+<!-- ==================== S4 common ==================== -->
+<section id="m4">
+  <h2>四、common/：12 个公共设施（先认识再读业务）</h2>
+  <p class="sub">全部业务包的地基，180+ 处 import。读业务代码遇到不懂的机制，多半在这</p>
+
+  <table>
+    <tr><th>子包</th><th>定义</th><th>新人最需要知道的</th></tr>
+    <tr><td><code>context/</code></td><td><b>TenantContext / TenantContextHolder</b>：当前租户、用户 id、可见站点集合（ThreadLocal）</td><td>所有站点越权判断都是 <code>TenantContext.assertSiteVisible(siteId)</code> 一行；拦截器每请求恢复、请求结束清理</td></tr>
+    <tr><td><code>result/</code></td><td><code>Result&lt;T&gt;</code> 统一信封：<code>{code, message, data}</code>，HTTP 恒 200，业务码在 body</td><td>code=0 成功；400 输入错 / 401 未登录 / 403 越权 / 404 不存在或防探测 / 409 冲突 / 422 计费守卫拒绝 / 429 限流 / 500 真内部错误——<b>错误码语义经过全库清扫，不是随手写的</b></td></tr>
+    <tr><td><code>exception/</code></td><td>BusinessException(可预期业务错) + GlobalExceptionHandler(15 类异常映射)</td><td>抛 BusinessException(400, "原因") 即可，前端会拿到友好文案</td></tr>
+    <tr><td><code>observability/</code></td><td>BusinessMetrics：20 项业务指标（遥测收/弃/水位、计费任务结果、告警触发、MQTT/SSE 连接…）</td><td>加新指标就加常量+方法；Prometheus 名 = 点转下划线，Counter 加 _total</td></tr>
+    <tr><td><code>spi/</code></td><td>4 个接口：DeviceKeyVerifier/DeviceKeyAdmin（设备密钥）、TenantModuleProvider（模块授权）、VisibleSitesProvider（可见站点）</td><td>跨域能力用 SPI 解耦的模式样板</td></tr>
+    <tr><td><code>security/</code></td><td>SessionRevocationService（改密/停用/删号 afterCommit 踢下线）、OutboundUrlGuard（webhook SSRF 守卫）</td><td>会话撤销必须在<b>事务提交后</b>执行，回滚不误踢</td></tr>
+    <tr><td><code>realtime/</code></td><td>SSE 实时推送（connected/告警事件，30s 心跳）</td><td>前端 subscribeRealtime() 对接；进程内注册表，多实例需改 Redis pub/sub（TECH-DEBT）</td></tr>
+    <tr><td><code>excel/</code></td><td>ExcelExport 辅助：先取数再写头、RFC 5987 文件名</td><td>新导出端点直接复用，别手拼 Content-Disposition</td></tr>
+    <tr><td><code>mybatis/</code> <code>config/</code> <code>filter/</code> <code>support/</code></td><td>MyBatis-Plus 配置、Web 配置、租户拦截器、工具</td><td>TenantContextInterceptor 是隔离的「总闸」，看懂它就看懂了鉴权流向</td></tr>
+  </table>
+</section>
+
+<!-- ==================== S5 设计理由 ==================== -->
+<section id="m5">
+  <h2>五、为什么这么设计（6 个关键决策）</h2>
+  <p class="sub">每条都能在代码里找到对应实现，不是纸面原则</p>
+
+  <h3>1️⃣ 按领域分包，不按技术分包</h3>
+  <p>没有 controller/service/mapper 顶层目录——每个业务包里自带三层。原因：改一个业务功能只涉及<b>一个包</b>；按技术分包则每次改功能要横跨五个目录。代价是「跨域复用 mapper」变难，但那本来就该走 Service 接口。</p>
+
+  <h3>2️⃣ 计费引擎纯 POJO，计费输入真实遥测</h3>
+  <p><code>tariff/engine/</code> 不依赖 Spring，输入输出都是值对象，单测毫秒级跑完。而<b>接线</b>（谁提供电量、谁提供费率）单独放在 <code>TelemetryTariffComputeServiceImpl</code>。原因：计费规则复杂且易变，测试必须便宜；数据来源则会随接入方式演进，两者解耦后互不拖累。</p>
+
+  <h3>3️⃣ 遥测先入队、异步批量落库（TelemetryBuffer）</h3>
+  <p>上报线程只做「校验 + offer 进有界队列」就返回（O(1)），单线程调度器 500ms 批量冲刷。原因：设备上报是高频热路径，逐帧 INSERT 会打爆 DB；队列有界（默认 20000）+ 满时丢最旧并计数，保证内存不涨。<b>代价是 QoS0</b>（断电丢最后 ≤500ms），这是如实声明过的取舍，不是缺陷。</p>
+
+  <h3>4️⃣ 账单幂等引擎：claim → 执行 → CAS 终态</h3>
+  <p>计费任务用 <code>{jobId 唯一键 + lock_version 乐观锁 + pre/post 指纹比对}</code> 三件套：同参数重触发幂等命中直接复用；执行者崩溃 15 分钟后被接管；日账单在汇总期间变化则自动 version+1 重跑。原因：账单是钱，重复出账/漏出账都是事故。</p>
+
+  <h3>5️⃣ 错误码语义全库统一</h3>
+  <p>BusinessException 单参构造默认 400（输入/规则拒绝），409 状态冲突、422 守卫拒绝、429 限流、500 显式内部错误——全库 117 处清扫过。原因：前端要按码做差异化提示，「什么都 500」会让用户以为系统坏了。</p>
+
+  <h3>6️⃣ 环境分层：dev 有演示数据，prod 有基线守卫</h3>
+  <p>同一套迁移，<code>prodBaseline</code> 占位符区分：dev 首启灌入演示池（3 站点/12 设备/近 7 天曲线）；prod 的 V73 迁移自动停用默认凭据超管 + 精确清除演示数据。原因：演示要开箱有数据，生产要默认安全——两者用一份迁移兼容，靠 Flyway 占位符而非两套脚本（checksum 一致，存量库升级不炸）。</p>
+</section>
+
+<!-- ==================== S6 主链路 ==================== -->
+<section id="m6">
+  <h2>六、主链路：一帧遥测变成一笔钱</h2>
+  <p class="sub">这是系统存在的意义。读代码优先沿这条线走，其他都是它的配套</p>
+
+  <div class="lane main">
+    <h4>主链路 · 数据与资金流（6 站）</h4>
+    <div class="flow">
+      <span class="node">① 设备帧到达</span><span class="arrow">→</span>
+      <span class="node">② 校验+入队</span><span class="arrow">→</span>
+      <span class="node">③ 批量落库+心跳</span><span class="arrow">→</span>
+      <span class="node">④ 告警链评估</span><span class="arrow">→</span>
+      <span class="node">⑤ 日账单聚合</span><span class="arrow">→</span>
+      <span class="node">⑥ 月汇总+收益</span>
+    </div>
+    <p>每一站对应的代码入口见下表。<b>读法：先通读这 6 个类的主方法，再看分支细节</b>。</p>
+  </div>
+
+  <table>
+    <tr><th>站</th><th>发生什么</th><th>代码入口（从这类的主方法读起）</th></tr>
+    <tr>
+      <td><b>① 帧到达</b></td>
+      <td>四条通道之一收帧：MQTT（EMQX 已用 SN+API-Key 鉴权）、Modbus RTU / IEC-104（SPI 解码出 TelemetryFrame）、HTTP 直报（Bearer ak_xxx）、模拟器合成</td>
+      <td><code>iot/mqtt/TelemetryInboundHandler</code> · <code>iot/protocol/ProtocolRegistry</code> · <code>DeviceTelemetryController.report()</code> · <code>iot/simulator/TelemetrySimulator</code></td>
+    </tr>
+    <tr>
+      <td><b>② 校验+入队</b></td>
+      <td>SN 注册校验（未知 SN 拒绝+负缓存）→ 帧级 schema 校验（长度/数值位宽）→ offer 进有界队列（满则丢最旧+计数）→ 写 Redis 实时状态（断路器保护）→ 让位窗口登记</td>
+      <td><code>device/service/TelemetryService.doReport()</code> → <code>TelemetryBuffer.offer()</code> → <code>DeviceStateWriter.writeState()</code></td>
+    </tr>
+    <tr>
+      <td><b>③ 批量落库</b></td>
+      <td>500ms 批量冲刷：batch INSERT 时序表（设备侧时间戳优先）→ 同 SN 心跳合并（10s 节流，<b>提交后推进</b>）→ 更新 device_instance 在线状态</td>
+      <td><code>TelemetryBuffer.flush() → persistBatch()</code>（事务内 INSERT+心跳，@PreDestroy 停机排空）</td>
+    </tr>
+    <tr>
+      <td><b>④ 告警评估</b></td>
+      <td>同批逐帧进责任链：Threshold（60s 规则缓存，MATCH_ORDER 稳定排序）→ Dedup（同规则+设备 30min 去重，静默 fail-open）→ Notify（落 alert_record + webhook 推送 + SSE 推前端）</td>
+      <td><code>alert/engine/ChainAlertEvaluator</code> → <code>alert/lf/ThresholdNode → DedupNode → NotifyNode</code></td>
+    </tr>
+    <tr>
+      <td><b>⑤ 日账单</b></td>
+      <td>定时（次日凌晨）/手动触发：账期锁校验 → 站点授权 → 幂等 claim → <b>逐时电量 × 当日生效费率快照</b> → 写 bill_daily（billVersion 版本链）+ bill_item 明细</td>
+      <td><code>billing/engine/BillingJobService.runDailyBill()</code> → <code>BillDailyService.generate()</code> → <code>tariff/TelemetryTariffComputeServiceImpl</code></td>
+    </tr>
+    <tr>
+      <td><b>⑥ 月汇总+收益</b></td>
+      <td>完整月汇总（缺日/重复/零电量守卫，可补日但逐日查锁）→ 月账单落表 → 收益装配（套利=充放曲线差价、需量节省=削峰×单价、充电=会话口径）</td>
+      <td><code>BillMonthlyService.generate()</code> · <code>revenue/service/TelemetryRevenueInputAssembler</code></td>
+    </tr>
+  </table>
+
+  <div class="tip"><b>读主链路的推荐顺序</b>：② → ③ → ⑤ 是钱的最短路（先读这三个），④ 是运维价值，① 和 ⑥ 是入口/出口。<b>每个类的主方法都在 50 行以内</b>，分支逻辑全部下沉到私有方法并有对应测试。</div>
+
+  <div class="warn"><b>主链路的三条「红线」</b>（改代码前必读）：
+    ① 队列满丢弃 = 计费原始数据损失，任何改动不得降低 offer 成功率；
+    ② 账单金额必须可溯源（遥测×快照），禁止引入拍脑袋系数；
+    ③ 「宁可不算，不可算错」——守卫拒绝（422）是设计行为，不是异常。</div>
+</section>
+
+
+<!-- ==================== S8 前端 ==================== -->
+<section id="m8">
+  <h2>八、前端 / 移动端结构</h2>
+  <p class="sub">同样的「领域分包」思想</p>
+
+  <h3>frontend/（管理后台，Vue3 + Element Plus）</h3>
+  <table>
+    <tr><th>目录</th><th>定义</th></tr>
+    <tr><td><code>src/views/</code></td><td>21 个业务目录 × 页面（44 个 .vue），目录名 = 后端域一一对应（alert/billing/evcs/vpp/…）</td></tr>
+    <tr><td><code>src/api/</code></td><td>25+ 个 API 模块，一个后端域一个文件；<code>request.ts</code> 是 axios 实例（自动带 token、401 跳登录、信封 code 解包）</td></tr>
+    <tr><td><code>src/router/</code></td><td>50 条路由；菜单树由后端下发（ModuleCatalog 登记守卫，防止未授权页面出现）</td></tr>
+    <tr><td><code>src/stores/</code></td><td>Pinia：user（token/角色/可见站点）等</td></tr>
+    <tr><td><code>src/composables/</code> <code>src/components/</code></td><td>复用逻辑（首选站点记忆 usePreferredSite 等）与通用组件（StatusTag/PageContainer/告警渠道对话框等）</td></tr>
+    <tr><td><code>e2e/</code></td><td>Playwright：43 场景（含 40 路由页面健康巡检——零白屏/零 console 异常/零 5xx）</td></tr>
+  </table>
+
+  <h3>mobile/（uni-app，H5 + 微信小程序）</h3>
+  <table>
+    <tr><th>目录</th><th>定义</th></tr>
+    <tr><td><code>src/pages/</code></td><td>6 组页面：home(概览)/device(设备+策略下发)/revenue(收益，多站点切换)/alert/user/login</td></tr>
+    <tr><td><code>src/api/</code></td><td>request.ts（uni.request 封装：token 注入/401 处理）+ 按域拆的 api 文件</td></tr>
+    <tr><td><code>src/components/</code></td><td>StrategySwitch 等（下发带二次确认，文案明确「演练模式不直接操作电池」）</td></tr>
+  </table>
+
+  <div class="tip"><b>前后端联调约定</b>：前端永远消费 <code>{code,message,data}</code> 信封；code≠0 时拦截器统一 toast。新加页面 = 后端加端点 → api/ 加一个函数 → views/ 加页面 → router 加路由 →（若新菜单）ModuleCatalog 登记。</div>
+</section>
+
+<!-- ==================== S9 上手路径 ==================== -->
+<section id="m9">
+  <h2>九、新人上手路径（第一周看什么）</h2>
+  <p class="sub">从能跑到能改，四步进阶</p>
+
+  <table>
+    <tr><th>阶段</th><th>目标</th><th>做什么</th></tr>
+    <tr>
+      <td><b>Day 1-2<br>跑起来</b></td>
+      <td>本地全栈运行 + 测试全绿</td>
+      <td>照上方「快速上手」标签走 19 步；然后 <code>mvn clean verify</code>（373 UT + 133 IT）与前端 <code>npm test</code> 全绿——环境即验证通过</td>
+    </tr>
+    <tr>
+      <td><b>Day 3-4<br>读懂主链路</b></td>
+      <td>能画出「一帧遥测变成一笔钱」的 6 站</td>
+      <td>按第六章表格顺序读 6 个入口类的主方法；对照 <code>TelemetryBuffer.persistBatch</code> 与 <code>BillingJobService.runDailyBill</code> 打断点走一遍（dev 库有演示数据）</td>
+    </tr>
+    <tr>
+      <td><b>Day 5<br>摸清防线</b></td>
+      <td>知道越权为什么进不来、账单为什么拒绝</td>
+      <td>读 <code>TenantContext.assertSiteVisible</code> 的全部调用点（IDE Find Usages）；故意用受限账号跨站访问观察 403；制造缺费率场景观察 422 守卫文案</td>
+    </tr>
+    <tr>
+      <td><b>Week 2<br>改一个功能</b></td>
+      <td>完成一次带测试的完整交付</td>
+      <td>挑一个 label 级需求：后端加端点（抛 BusinessException 走守卫）→ 写 UT/IT → 前端加页面 → e2e 补场景 → <code>mvn clean verify</code> + CI 全绿后提 PR</td>
+    </tr>
+  </table>
+
+  <div class="tip"><b>三个高频问答</b>：①「这个功能为什么没做？」→ 先查 TECH-DEBT.md（每项有推迟理由与决策时点）；②「账单怎么是 0/拒绝？」→ 主链路守卫行为，按 422 文案检查数据；③「模拟器数据可信吗？」→ 走真实管道可用于演示与联调，但 QoS0 边界内断电会丢最后 ≤500ms（如实声明）。</div>
+</section>
+</div>
+
+<footer>
+  源枢能源管理平台 · 完整手册（快速上手 + 架构图解 + 架构地图）· 与 README.md 同步维护 · 更新日期 2026-11-13
+</footer>
+
+</main>
+
+  <script>
+    function showTab(id) {
+      ['start', 'diagram', 'map'].forEach(function (t) {
+        document.getElementById('tab-' + t).style.display = (t === id ? 'block' : 'none');
+        document.getElementById('btn-' + t).classList.toggle('active', t === id);
+      });
+      window.scrollTo({ top: 0 });
+    }
+  </script>
+
+</body>
+</html>

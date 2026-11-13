@@ -103,7 +103,7 @@ energy-ems-v2/
 │   ├── nginx.conf              # 公网入口（CSP/SSE 透传/actuator 404）
 │   └── sql/                    # bootstrap-admin.sql.example（生产首管受控模板）
 ├── k8s/                        # K8s 清单（namespace/stateful/deploy/configmap/secret 全套）
-├── docs/                       # 架构说明/协议 SPI/运维手册/getting-started.html（小白教程）
+├── docs/                       # 架构说明/协议 SPI/运维手册/handbook.html（完整手册：上手+架构）
 ├── docker-compose.yml          # PG/Redis/EMQX/Kafka/admin/web 一键起（--profile monitoring 加监控）
 ├── .env.example                # 凭据模板（复制为 .env 填写）
 └── TECH-DEBT.md                # 技术债账本（含证据与核验时间）
@@ -207,7 +207,7 @@ npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
 | `/vpp/signing` | VPP 签约/结算 | `/oneline-view` | 一次图运行态 |
 | `/bigscreen/designer` | 大屏设计器 | `/admin/licenses` | 模块授权 |
 
-> 小白学习教程：双击打开 **[docs/getting-started.html](docs/getting-started.html)**（无需联网，手把手从 0 跑起来）。
+> 小白学习：双击打开 **[docs/handbook.html](docs/handbook.html)**（无需联网，三标签：快速上手 / 架构图解 / 架构地图）。
 
 ## 🔐 安全模型
 
@@ -238,9 +238,7 @@ npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
 
 | 文档 | 内容 |
 |---|---|
-| [docs/getting-started.html](docs/getting-started.html) | 小白图文教程（从 0 到跑起来，19 步） |
-| [docs/architecture-diagram.html](docs/architecture-diagram.html) | 整体架构图（分层 SVG + 主链路 6 站 + 五条旁支，每包标注定义与依赖证据） |
-| [docs/architecture-map.html](docs/architecture-map.html) | 架构地图（目录定义详解 + 6 个设计决策 + 新人第一周路径） |
+| [docs/handbook.html](docs/handbook.html) | **完整手册（单文件，三标签）**：🚀 快速上手 19 步 · 🗺️ 架构图解（分层总览/主链路 6 站/五条旁支 SVG）· 📚 架构地图（目录定义/设计决策/新人第一周） |
 | [docs/ARCHITECTURE-OVERVIEW.md](docs/ARCHITECTURE-OVERVIEW.md) | 架构总览 |
 | [docs/platform-ops.md](docs/platform-ops.md) | 运维手册（部署清单/积木授权运营） |
 | [docs/protocol-spi.md](docs/protocol-spi.md) | 设备协议 SPI 扩展指南 |
