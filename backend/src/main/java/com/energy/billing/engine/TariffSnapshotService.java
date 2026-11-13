@@ -184,7 +184,7 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
                     ? null : new BigDecimal(demand.path("pricePerKw").asText());
             return new TariffSnapshotView(mode, periods, steps, demandPrice);
         } catch (Exception e) {
-            throw new BusinessException("费率快照解析失败: " + e.getMessage());
+            throw new BusinessException(500, "费率快照解析失败: " + e.getMessage());
         }
     }
 
@@ -253,7 +253,7 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
             }
             return objectMapper.writeValueAsString(root);
         } catch (Exception e) {
-            throw new BusinessException("费率快照序列化失败: " + e.getMessage());
+            throw new BusinessException(500, "费率快照序列化失败: " + e.getMessage());
         }
     }
 }

@@ -60,7 +60,9 @@ class ReportServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ReportService(mapper, dashboardQuery, new ObjectMapper());
+        com.energy.site.mapper.SiteMapper siteMapper = org.mockito.Mockito.mock(com.energy.site.mapper.SiteMapper.class);
+        org.mockito.Mockito.when(siteMapper.selectById(org.mockito.ArgumentMatchers.any())).thenReturn(new com.energy.site.entity.Site());
+        service = new ReportService(mapper, siteMapper, dashboardQuery, new ObjectMapper());
         TenantContext.setTenantId(1L);
         TenantContext.setVisibleSiteIds(null);
     }

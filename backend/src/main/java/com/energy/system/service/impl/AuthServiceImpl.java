@@ -86,7 +86,7 @@ public class AuthServiceImpl implements IAuthService {
             throw new BusinessException("用户名或密码错误");
         }
         if (user.getStatus() != null && user.getStatus() == 0) {
-            throw new BusinessException("账号已停用，请联系管理员");
+            throw new BusinessException(403, "账号已停用，请联系管理员");
         }
         // 租户停用 = 拒绝新登录（账号状态之外的第二道闸；停用提交后本实例缓存立即失效，
         // 多实例最长一个短 TTL 后生效）。校验放在签发 token 之前，不产生可用的半登录会话。

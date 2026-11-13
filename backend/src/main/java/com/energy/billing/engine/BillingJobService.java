@@ -60,7 +60,7 @@ public class BillingJobService {
      */
     public BillingJobRecord runDailyBill(Long siteId, LocalDate date, int billVersion) {
         if (periodService.isLocked(siteId, date)) {
-            throw new BusinessException("账期已锁定, 禁止补算: site=" + siteId + " date=" + date);
+            throw new BusinessException(409, "账期已锁定, 禁止补算: site=" + siteId + " date=" + date);
         }
         String jobId = "daily_bill:" + siteId + ":" + date + ":" + billVersion;
         var trace = new com.energy.billing.service.BillTrace(jobId, billVersion,
@@ -121,7 +121,7 @@ public class BillingJobService {
                         .set(BillingJobRecord::getUpdateTime, LocalDateTime.now())));
         if (updated == null || updated == 0) {
             log.warn("billing job result discarded (已被 stale 接管): {}", jobId);
-            throw new BusinessException("任务已被其他执行者接管, 本轮结果丢弃: " + jobId);
+            throw new BusinessException(409, "任务已被其他执行者接管, 本轮结果丢弃: " + jobId);
         }
         if ("failed".equals(claimed.getStatus())) {
             // 422（可预期的业务拒绝）：无生效费率方案、计量不完整等是数据/配置状态问题，
@@ -148,7 +148,7 @@ public class BillingJobService {
                 boolean stale = existing.getUpdateTime() == null
                         || existing.getUpdateTime().isBefore(LocalDateTime.now().minusMinutes(STALE_RUNNING_MINUTES));
                 if (!stale) {
-                    throw new BusinessException("任务执行中: " + jobId);
+                    throw new BusinessException(409, "任务执行中: " + jobId);
                 }
                 // 崩溃残留（>15min 未更新）→ 乐观锁抢占接管：直接置 running 并刷新
                 // updateTime（复审 P1-1：不落 pending——中间态会绕过 running 防重入闸，
@@ -161,7 +161,7 @@ public class BillingJobService {
                         .set(BillingJobRecord::getUpdateTime, LocalDateTime.now())
                         .set(BillingJobRecord::getLockVersion, existing.getLockVersion() + 1)) > 0;
                 if (!took) {
-                    throw new BusinessException("任务执行中: " + jobId);
+                    throw new BusinessException(409, "任务执行中: " + jobId);
                 }
                 existing.setStatus("running");
                 existing.setUpdateTime(LocalDateTime.now());
@@ -198,7 +198,7 @@ public class BillingJobService {
             } catch (org.springframework.dao.DuplicateKeyException e) {
                 // 并发插入竞争：PG 约束冲突后本事务已 aborted，无法再读，
                 // 直接判并发冲突；对方完成后重试会走幂等命中路径
-                throw new BusinessException("并发触发，任务已被其他执行者占用: " + jobId);
+                throw new BusinessException(409, "并发触发，任务已被其他执行者占用: " + jobId);
             }
         }
 
@@ -215,7 +215,7 @@ public class BillingJobService {
                     .set(BillingJobRecord::getLockVersion, job.getLockVersion())
                     .set(BillingJobRecord::getRetryCount, job.getRetryCount())) > 0;
             if (!took) {
-                throw new BusinessException("任务执行中: " + jobId);
+                throw new BusinessException(409, "任务执行中: " + jobId);
             }
         } else {
             jobMapper.updateById(job);

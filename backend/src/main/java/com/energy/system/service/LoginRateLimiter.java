@@ -52,7 +52,7 @@ public class LoginRateLimiter {
         }
         Long fails = getFailCount(username);
         if (fails != null && fails >= MAX_FAILS) {
-            throw new BusinessException("尝试过于频繁，请稍后再试");
+            throw new BusinessException(429, "尝试过于频繁，请稍后再试");
         }
     }
 

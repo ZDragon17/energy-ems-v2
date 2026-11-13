@@ -34,6 +34,7 @@ import java.util.TreeMap;
 public class ReportService {
 
     private final ReportTemplateMapper mapper;
+    private final com.energy.site.mapper.SiteMapper siteMapper;
     private final DashboardQueryService dashboardQuery;
     private final ObjectMapper objectMapper;
 
@@ -52,6 +53,11 @@ public class ReportService {
     @Transactional
     public ReportTemplate create(ReportTemplate req) {
         validate(req);
+        // 站点不存在时写入会产生孤儿模板（delete 特意不验站点可见性正是为清理孤儿留的口，
+        // create 端不能再制造新孤儿）：与 OneLineDiagramService/EvcsPricingService 同口径
+        if (siteMapper.selectById(req.getSiteId()) == null) {
+            throw new BusinessException(404, "站点不存在");
+        }
         TenantContext.assertSiteVisible(req.getSiteId());
         parseRows(req.getRowsJson());
         req.setId(null);

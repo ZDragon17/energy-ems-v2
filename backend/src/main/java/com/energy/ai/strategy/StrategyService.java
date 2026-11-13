@@ -111,7 +111,7 @@ public class StrategyService {
     public DispatchStrategy toCanary(Long strategyId, int canaryPct) {
         DispatchStrategy s = mustGet(strategyId);
         if (!"draft".equals(s.getStatus()) && !"canary".equals(s.getStatus())) {
-            throw new BusinessException("仅 draft/canary 可调灰度, 当前: " + s.getStatus());
+            throw new BusinessException(409, "仅 draft/canary 可调灰度, 当前: " + s.getStatus());
         }
         if (canaryPct < 1 || canaryPct > 99) {
             throw new BusinessException("灰度比例须在 1-99");
@@ -133,7 +133,7 @@ public class StrategyService {
     public DispatchStrategy activate(Long strategyId) {
         DispatchStrategy s = mustGet(strategyId);
         if (!"canary".equals(s.getStatus()) && !"active".equals(s.getStatus())) {
-            throw new BusinessException("仅 canary 可全量发布, 当前: " + s.getStatus());
+            throw new BusinessException(409, "仅 canary 可全量发布, 当前: " + s.getStatus());
         }
         // 旧 active 退位
         strategyMapper.selectList(new LambdaQueryWrapper<DispatchStrategy>()

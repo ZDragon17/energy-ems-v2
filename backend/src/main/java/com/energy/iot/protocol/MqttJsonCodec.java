@@ -67,7 +67,7 @@ public class MqttJsonCodec implements ProtocolCodec {
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            throw new BusinessException("MQTT 报文解析失败: " + e.getMessage());
+            throw new BusinessException(500, "MQTT 报文解析失败: " + e.getMessage());
         }
     }
 
@@ -83,7 +83,7 @@ public class MqttJsonCodec implements ProtocolCodec {
             }
             return objectMapper.writeValueAsBytes(payload);
         } catch (Exception e) {
-            throw new BusinessException("MQTT 命令编码失败: " + e.getMessage());
+            throw new BusinessException(500, "MQTT 命令编码失败: " + e.getMessage());
         }
     }
 
@@ -122,7 +122,7 @@ public class MqttJsonCodec implements ProtocolCodec {
         String metric = str(node.get("metric"));
         Object rawValue = node.get("value");
         if (sn == null || sn.isEmpty() || metric == null || metric.isEmpty() || rawValue == null) {
-            throw new BusinessException("MQTT 报文缺少 sn/metric/value");
+            throw new BusinessException(500, "MQTT 报文缺少 sn/metric/value");
         }
         return new TelemetryFrame(sn, metric, new BigDecimal(String.valueOf(rawValue)), parseTs(node.get("ts")));
     }

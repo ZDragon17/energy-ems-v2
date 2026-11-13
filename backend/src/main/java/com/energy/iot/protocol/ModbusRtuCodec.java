@@ -68,19 +68,19 @@ public class ModbusRtuCodec implements ProtocolCodec {
     @Override
     public List<TelemetryFrame> decode(byte[] payload, DeviceContext ctx) {
         if (!validate(payload)) {
-            throw new BusinessException("Modbus CRC 校验失败");
+            throw new BusinessException(500, "Modbus CRC 校验失败");
         }
         ByteBuffer buf = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN);
         int slave = buf.get() & 0xFF;
         int function = buf.get() & 0xFF;
         // 功能码 0x03 读保持寄存器响应：[字节数(1B)][寄存器值...（大端 2B/个）]
         if (function != 0x03) {
-            throw new BusinessException("不支持的 Modbus 功能码: 0x" + Integer.toHexString(function));
+            throw new BusinessException(500, "不支持的 Modbus 功能码: 0x" + Integer.toHexString(function));
         }
         int byteCount = buf.get() & 0xFF;
         int registerCount = byteCount / 2;
         if (payload.length < 3 + byteCount + 2) {
-            throw new BusinessException("Modbus 帧声明长度与实际载荷不一致");
+            throw new BusinessException(500, "Modbus 帧声明长度与实际载荷不一致");
         }
         // 从站地址映射占位：地址 1 → ctx.sn（单设备一帧的场景）；多从站网关后续扩展
         String sn = ctx.sn() != null && !ctx.sn().isEmpty() ? ctx.sn() : "modbus-" + slave;
@@ -246,7 +246,7 @@ public class ModbusRtuCodec implements ProtocolCodec {
     private static int toPduAddress(int addr) {
         int pdu = addr >= HOLDING_ADDR_BASE && addr <= HOLDING_ADDR_MAX ? addr - HOLDING_ADDR_BASE : addr;
         if (pdu < 0 || pdu > 0xFFFF) {
-            throw new BusinessException("Modbus 寄存器地址越界: " + addr);
+            throw new BusinessException(500, "Modbus 寄存器地址越界: " + addr);
         }
         return pdu;
     }

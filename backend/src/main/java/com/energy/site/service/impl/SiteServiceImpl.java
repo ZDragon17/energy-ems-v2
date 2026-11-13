@@ -206,7 +206,7 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         Long deviceCount = deviceInstanceMapper.selectCount(
                 new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSiteId, id));
         if (deviceCount != null && deviceCount > 0) {
-            throw new BusinessException("站点下仍有 " + deviceCount + " 台设备，请先移除设备后再删除站点");
+            throw new BusinessException(409, "站点下仍有 " + deviceCount + " 台设备，请先移除设备后再删除站点");
         }
         baseMapper.deleteById(id);
     }

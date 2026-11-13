@@ -128,7 +128,7 @@ public class DeviceInstanceService {
         Long cnt = deviceInstanceMapper.selectCount(
                 new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, req.getSn()));
         if (cnt != null && cnt > 0) {
-            throw new BusinessException("SN 已存在: " + req.getSn());
+            throw new BusinessException(409, "SN 已存在: " + req.getSn());
         }
         DeviceInstance entity = new DeviceInstance();
         BeanUtils.copyProperties(req, entity);
@@ -180,7 +180,7 @@ public class DeviceInstanceService {
             Long cnt = deviceInstanceMapper.selectCount(
                     new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, req.getSn()));
             if (cnt != null && cnt > 0) {
-                throw new BusinessException("SN 已存在: " + req.getSn());
+                throw new BusinessException(409, "SN 已存在: " + req.getSn());
             }
         }
         if (!Objects.equals(req.getSiteId(), entity.getSiteId())) {

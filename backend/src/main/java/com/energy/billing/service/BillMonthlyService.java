@@ -180,7 +180,7 @@ public class BillMonthlyService {
      */
     private void assertDailyCoverage(Long siteId, YearMonth ym, List<BillDaily> dailies) {
         if (dailies.isEmpty()) {
-            throw new BusinessException("月账单汇总拒绝: 站点 " + siteId + " 在 " + ym + " 无任何日账单");
+            throw new BusinessException(409, "月账单汇总拒绝: 站点 " + siteId + " 在 " + ym + " 无任何日账单");
         }
         LocalDate monthStart = ym.atDay(1);
         LocalDate monthEnd = ym.atEndOfMonth();
@@ -190,23 +190,23 @@ public class BillMonthlyService {
         LocalDate last = dates.get(dates.size() - 1);
 
         if (first.isAfter(monthStart)) {
-            throw new BusinessException("月账单汇总拒绝: " + ym + " 缺 " + monthStart
+            throw new BusinessException(409, "月账单汇总拒绝: " + ym + " 缺 " + monthStart
                     + " 起的日账单（首张为 " + first + "），请先补齐日账单");
         }
         // 逐日连续性检查（含重复检测）
         LocalDate expect = first;
         for (LocalDate d : dates) {
             if (d.isBefore(expect)) {
-                throw new BusinessException("月账单汇总拒绝: " + ym + " 存在重复日账单 " + d);
+                throw new BusinessException(409, "月账单汇总拒绝: " + ym + " 存在重复日账单 " + d);
             }
             if (d.isAfter(expect)) {
-                throw new BusinessException("月账单汇总拒绝: " + ym + " 日账单存在缺口（" + expect
+                throw new BusinessException(409, "月账单汇总拒绝: " + ym + " 日账单存在缺口（" + expect
                         + " 缺失，发现 " + d + "），请先补齐日账单");
             }
             expect = d.plusDays(1);
         }
         if (last.isBefore(monthEnd)) {
-            throw new BusinessException("月账单汇总拒绝: " + ym + " 日账单只到 " + last
+            throw new BusinessException(409, "月账单汇总拒绝: " + ym + " 日账单只到 " + last
                     + "，未覆盖到 " + monthEnd);
         }
     }

@@ -337,7 +337,7 @@ public class TariffSchemeService {
             boolean overlap = req.getStartTime().isBefore(exist.getEndTime())
                     && exist.getStartTime().isBefore(req.getEndTime());
             if (overlap) {
-                throw new BusinessException("时段与已有时段重叠: "
+                throw new BusinessException(409, "时段与已有时段重叠: "
                         + exist.getStartTime() + "-" + exist.getEndTime());
             }
         }

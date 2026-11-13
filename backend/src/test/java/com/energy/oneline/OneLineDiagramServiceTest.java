@@ -42,9 +42,14 @@ class OneLineDiagramServiceTest {
                 OneLineDiagram.class);
     }
 
+    @Mock
+    com.energy.site.mapper.SiteMapper siteMapper;
+
     @BeforeEach
     void setUp() {
-        service = new OneLineDiagramService(mapper, new ObjectMapper());
+        org.mockito.Mockito.when(siteMapper.selectById(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new com.energy.site.entity.Site());
+        service = new OneLineDiagramService(mapper, siteMapper, new ObjectMapper());
         TenantContext.setTenantId(1L);
         TenantContext.setVisibleSiteIds(null);
         lenient().when(mapper.insert(any(OneLineDiagram.class))).thenAnswer(inv -> {

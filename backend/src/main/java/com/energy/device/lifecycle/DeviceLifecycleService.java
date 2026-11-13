@@ -59,7 +59,7 @@ public class DeviceLifecycleService {
         // 租户归属校验：仅本租户可操作
         TenantContext.assertSiteVisible(device.getSiteId());
         if ("scrapped".equals(device.getStatus())) {
-            throw new BusinessException("设备已报废, 不可重复操作: " + deviceId);
+            throw new BusinessException(409, "设备已报废, 不可重复操作: " + deviceId);
         }
         device.setStatus("scrapped");
         device.setUpdateTime(LocalDateTime.now());

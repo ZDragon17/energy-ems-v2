@@ -164,7 +164,7 @@ public class Iec104Codec implements ProtocolCodec {
     @Override
     public List<TelemetryFrame> decode(byte[] payload, DeviceContext ctx) {
         if (!validate(payload)) {
-            throw new BusinessException("iec104 报文不合法");
+            throw new BusinessException(500, "iec104 报文不合法");
         }
         int kind = frameKind(payload[2]);
         if (kind == 'U') {
