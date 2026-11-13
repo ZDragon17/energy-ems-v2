@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>源枢能源管理平台 · 小白入门教程</title>
+<style>
+  :root {
+    --brand: #1a7f5a;
+    --brand-light: #e8f5ef;
+    --text: #1f2937;
+    --text-2: #6b7280;
+    --bg: #f6f8f7;
+    --card: #ffffff;
+    --border: #e5e7eb;
+    --warn-bg: #fff7ed;
+    --warn-border: #fdba74;
+    --info-bg: #eff6ff;
+    --info-border: #93c5fd;
+    --danger-bg: #fef2f2;
+    --danger-border: #fca5a5;
+    --code-bg: #0f172a;
+    --code-text: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Microsoft YaHei", "PingFang SC", -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.75;
+  }
+  header {
+    background: linear-gradient(135deg, #14532d, var(--brand));
+    color: #fff;
+    padding: 48px 24px 40px;
+    text-align: center;
+  }
+  header h1 { margin: 0 0 12px; font-size: 32px; }
+  header p { margin: 6px 0; opacity: .92; font-size: 16px; }
+  header .badges { margin-top: 16px; }
+  header .badge {
+    display: inline-block;
+    background: rgba(255,255,255,.15);
+    border: 1px solid rgba(255,255,255,.35);
+    border-radius: 999px;
+    padding: 4px 14px;
+    margin: 3px;
+    font-size: 13px;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 80px; }
+  nav.toc {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 22px;
+    margin-bottom: 28px;
+  }
+  nav.toc h2 { margin: 0 0 10px; font-size: 17px; }
+  nav.toc ol { margin: 0; padding-left: 22px; columns: 2; }
+  nav.toc a { color: var(--brand); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  section.step {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 26px 28px;
+    margin-bottom: 26px;
+  }
+  section.step > h2 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 6px;
+    font-size: 22px;
+  }
+  .step-no {
+    flex: 0 0 auto;
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: var(--brand);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .sub { color: var(--text-2); margin: 0 0 16px; font-size: 14px; }
+  h3 { font-size: 17px; margin: 22px 0 8px; }
+  p { margin: 10px 0; }
+  code.inline {
+    background: var(--brand-light);
+    color: #14532d;
+    border-radius: 5px;
+    padding: 1px 7px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 13.5px;
+  }
+  pre {
+    background: var(--code-bg);
+    color: var(--code-text);
+    border-radius: 10px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-size: 13.5px;
+    line-height: 1.65;
+    margin: 12px 0;
+  }
+  pre .c { color: #94a3b8; }   /* 注释 */
+  pre .p { color: #7dd3fc; }   /* 提示符/命令 */
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 12px 0;
+    font-size: 14px;
+  }
+  th, td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; }
+  th { background: var(--brand-light); color: #14532d; }
+  tr:nth-child(even) td { background: #fafcfa; }
+  .tip, .warn, .danger {
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin: 14px 0;
+    font-size: 14px;
+  }
+  .tip   { background: var(--info-bg);   border-left: 4px solid var(--info-border); }
+  .warn  { background: var(--warn-bg);   border-left: 4px solid var(--warn-border); }
+  .danger{ background: var(--danger-bg); border-left: 4px solid var(--danger-border); }
+  .tip b::before { content: "💡 "; }
+  .warn b::before { content: "⚠️ "; }
+  .danger b::before { content: "🚫 "; }
+  .check {
+    background: var(--brand-light);
+    border: 1px dashed var(--brand);
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin: 14px 0;
+    font-size: 14px;
+  }
+  .check b::before { content: "✅ "; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } nav.toc ol { columns: 1; } }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+  .flow .node {
+    background: var(--brand-light);
+    border: 1px solid var(--brand);
+    color: #14532d;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .flow .arrow { color: var(--text-2); font-size: 16px; }
+  footer { text-align: center; color: var(--text-2); font-size: 13px; padding: 30px 0 10px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🔋 源枢能源管理平台 · 小白入门教程</h1>
+  <p>储能 / 光储充电站的一站式运营管理平台：设备接入 → 遥测采集 → 计费账单 → 收益分析 → 告警运维</p>
+  <div class="badges">
+    <span class="badge">Java 21</span><span class="badge">Spring Boot 3.3</span>
+    <span class="badge">PostgreSQL/TimescaleDB</span><span class="badge">Redis</span>
+    <span class="badge">EMQX (MQTT)</span><span class="badge">Vue 3</span>
+    <span class="badge">uni-app</span><span class="badge">Docker Compose</span>
+  </div>
+</header>
+
+<main>
+
+<nav class="toc">
+  <h2>📖 目录</h2>
+  <ol>
+    <li><a href="#s0">开始之前：这个平台是干嘛的</a></li>
+    <li><a href="#s1">第 1 步：装好三样工具</a></li>
+    <li><a href="#s2">第 2 步：准备密码文件</a></li>
+    <li><a href="#s3">第 3 步：启动数据库和缓存</a></li>
+    <li><a href="#s4">第 4 步：启动后端</a></li>
+    <li><a href="#s5">第 5 步：登录看看（第一次）</a></li>
+    <li><a href="#s6">第 6 步：启动前端界面</a></li>
+    <li><a href="#s7">第 7 步：启动手机版</a></li>
+    <li><a href="#s8">偷懒方式：Docker 一键全起</a></li>
+    <li><a href="#s9">平台怎么赚钱：计费与收益</a></li>
+    <li><a href="#s10">设备数据是怎么进来的</a></li>
+    <li><a href="#s11">常见报错急救表</a></li>
+    <li><a href="#s12">目录结构速查</a></li>
+  </ol>
+</nav>
+
+<!-- ==================== S0 ==================== -->
+<section class="step" id="s0">
+  <h2><span class="step-no">?</span>开始之前：这个平台是干嘛的</h2>
+  <p class="sub">用 1 分钟搞懂你要启动的东西是什么</p>
+
+  <p>想象你有一座装了<b>电池（储能）+ 光伏板 + 充电桩</b>的工厂/园区。这个平台就是它的「大脑 + 记账本」：</p>
+
+  <div class="flow">
+    <span class="node">设备上报数据</span><span class="arrow">→</span>
+    <span class="node">平台存起来</span><span class="arrow">→</span>
+    <span class="node">算电费/账单</span><span class="arrow">→</span>
+    <span class="node">算赚了多少钱</span><span class="arrow">→</span>
+    <span class="node">出问题发告警</span><span class="arrow">→</span>
+    <span class="node">大屏看板展示</span>
+  </div>
+
+  <h3>它包含三部分</h3>
+  <table>
+    <tr><th>部分</th><th>目录</th><th>作用</th><th>技术</th></tr>
+    <tr><td><b>后端</b></td><td><code class="inline">backend/</code></td><td>所有业务逻辑：设备、计费、账单、告警、虚拟电厂等 20 个业务模块</td><td>Java 21 + Spring Boot</td></tr>
+    <tr><td><b>前端</b></td><td><code class="inline">frontend/</code></td><td>电脑上用的管理界面（44 个页面）</td><td>Vue 3 + Element Plus</td></tr>
+    <tr><td><b>移动端</b></td><td><code class="inline">mobile/</code></td><td>手机上用的 H5/小程序（看收益、切策略）</td><td>uni-app</td></tr>
+  </table>
+
+  <h3>后端还依赖两样「基础设施」</h3>
+  <table>
+    <tr><th>依赖</th><th>干什么用</th><th>默认地址</th></tr>
+    <tr><td><b>PostgreSQL</b> 数据库</td><td>存所有业务数据（账单要溯源，用 TimescaleDB 存遥测时序）</td><td>localhost:5432</td></tr>
+    <tr><td><b>Redis</b> 缓存</td><td>存登录会话、设备实时状态（离线了就没有实时数据）</td><td>localhost:6379</td></tr>
+  </table>
+
+  <div class="tip"><b>好消息</b>：项目自带「模拟器」——没有真实设备也能跑！启动后自动生成 3 个演示站点、12 台设备、近 7 天的电量曲线和账单，打开界面就有数据看。</div>
+</section>
+
+<!-- ==================== S1 ==================== -->
+<section class="step" id="s1">
+  <h2><span class="step-no">1</span>第 1 步：装好三样工具</h2>
+  <p class="sub">一次性准备，之后都不用再装</p>
+
+  <table>
+    <tr><th>工具</th><th>版本要求</th><th>怎么验证装好了</th><th>哪里下载</th></tr>
+    <tr>
+      <td><b>JDK</b>（Java 运行环境）</td>
+      <td><b>21</b>（必须，17 不行）</td>
+      <td>终端执行 <code class="inline">java -version</code>，输出包含 <code class="inline">21</code></td>
+      <td>Eclipse Temurin 官网（选 JDK 21 LTS）</td>
+    </tr>
+    <tr>
+      <td><b>Maven</b>（Java 打包工具）</td>
+      <td>3.9+</td>
+      <td><code class="inline">mvn -version</code> 有输出</td>
+      <td>maven.apache.org</td>
+    </tr>
+    <tr>
+      <td><b>Node.js</b>（前端运行环境）</td>
+      <td>20+</td>
+      <td><code class="inline">node -v</code> 输出 v20 以上</td>
+      <td>nodejs.org（装 LTS 版）</td>
+    </tr>
+  </table>
+
+  <div class="warn"><b>Windows 用户注意</b>：装完 JDK 后要设置 <code class="inline">JAVA_HOME</code> 环境变量指向 JDK 21 目录（搜索「编辑系统环境变量」→ 环境变量 → 新建系统变量），并把 <code class="inline">%JAVA_HOME%\bin</code> 加进 Path。Maven 会读这个变量。</div>
+
+  <div class="tip"><b>PostgreSQL 和 Redis 怎么办？</b>两种选择：① 本机安装（PG 15+、Redis 6+，Windows 下 Redis 可用 Memurain/WSL）；② 用 Docker 起（见第 3 步，推荐）。本项目自带了一份本地 PG 到 <code class="inline">.local-pg/</code>（已初始化演示库）。</div>
+</section>
+
+<!-- ==================== S2 ==================== -->
+<section class="step" id="s2">
+  <h2><span class="step-no">2</span>第 2 步：准备密码文件</h2>
+  <p class="sub">项目不再内置真实密码，密码放在 .env 文件里（这个文件不进 git，安全）</p>
+
+  <p>在项目根目录（就是有 <code class="inline">README.md</code> 的那个目录）打开终端：</p>
+
+<pre><span class="p">cp</span> .env.example .env      <span class="c"># Windows 用 copy .env.example .env</span></pre>
+
+  <p>然后用记事本/VSCode 打开 <code class="inline">.env</code>，把里面的 <code class="inline">change-me</code> 都改成你自己的密码（随便什么强密码都行，本地跑不用太复杂）：</p>
+
+<pre><span class="c"># 这些都要改：</span>
+DB_PASSWORD=你的数据库密码
+REDIS_PASSWORD=你的Redis密码
+EMQX_DASHBOARD_PASSWORD=你的EMQX密码
+E2E_ADMIN_PASSWORD=你的测试密码   <span class="c"># 跑自动化测试时用</span></pre>
+
+  <div class="danger"><b>千万不要</b>把 <code class="inline">.env</code> 提交到 git——它已在 .gitignore 里，保持这样。</div>
+</section>
+
+<!-- ==================== S3 ==================== -->
+<section class="step" id="s3">
+  <h2><span class="step-no">3</span>第 3 步：启动数据库和缓存</h2>
+  <p class="sub">PostgreSQL + Redis 必须先跑起来，后端才能启动</p>
+
+  <h3>方式 A：用 Docker（推荐，最省事）</h3>
+  <p>装好 Docker Desktop 后，在项目根目录：</p>
+<pre><span class="c"># 只起数据库和缓存。三个参数必须与后端期望一致：库名 energy_ems、用户 energy、密码 = .env 里的 DB_PASSWORD（替换下面两处「改成你的×」）</span>
+<span class="p">docker</span> run -d --name ems-pg -p 5432:5432 \
+  -e POSTGRES_USER=energy \
+  -e POSTGRES_PASSWORD=改成你的DB_PASSWORD \
+  -e POSTGRES_DB=energy_ems timescale/timescaledb:2.17.2-pg16
+
+<span class="p">docker</span> run -d --name ems-redis -p 6379:6379 redis:7 --requirepass 改成你的REDIS_PASSWORD</pre>
+
+
+  <div class="tip"><b>更省事</b>：直接 <code class="inline">docker compose up -d postgres redis</code>——参数自动从 .env 读取（compose 里 PG 用的就是 TimescaleDB 镜像），不用手抄命令。</div>
+
+  <h3>方式 B：本机已装</h3>
+  <p>确保服务在运行即可（Windows 服务管理器里 PostgreSQL 和 Redis 都是「正在运行」状态）。</p>
+
+  <div class="check"><b>检查点</b>：终端执行 <code class="inline">docker ps</code>（或服务管理器），能看到 PG 和 Redis 两个实例在跑就 OK。</div>
+</section>
+
+<!-- ==================== S4 ==================== -->
+<section class="step" id="s4">
+  <h2><span class="step-no">4</span>第 4 步：启动后端</h2>
+  <p class="sub">第一次启动会自动建全部 73 张表的迁移 + 灌入演示数据</p>
+
+<pre><span class="p">cd</span> backend
+<span class="p">mvn</span> -DskipTests package      <span class="c"># 打包（第一次要下依赖，几分钟）</span>
+<span class="p">java</span> -jar target/energy-admin.jar</pre>
+
+  <p>看到类似这样的日志就是成功了：</p>
+<pre>Started EmsApplication in X.XXX seconds
+Flyway: Successfully applied N migrations   <span class="c"># V1→V73 全部执行</span></pre>
+
+  <div class="check"><b>检查点</b>：浏览器打开 <code class="inline">http://localhost:8081/actuator/health</code>，看到 <code class="inline">{"status":"UP"}</code>。</div>
+
+  <h3>它自动做了什么</h3>
+  <ul>
+    <li>Flyway 执行 <code class="inline">V1→V73</code> 数据库迁移（建表 + 种子）</li>
+    <li>写入演示池：<b>3 站点 / 12 设备 / 近 7 天遥测曲线 / 日账单 / 告警 / VPP 签约结算</b></li>
+    <li>创建超管账号 <code class="inline">admin / admin123</code>（dev 环境；生产库会自动停用它，见安全模型）</li>
+    <li>启动模拟器：每 30 秒合成一次真实格式上报（走完整计费/告警管道）</li>
+  </ul>
+
+  <div class="tip"><b>想改端口/连远程库？</b>全部支持环境变量覆盖：<code class="inline">DB_URL</code> <code class="inline">DB_USER</code> <code class="inline">DB_PASSWORD</code> <code class="inline">REDIS_HOST</code> <code class="inline">REDIS_PORT</code> <code class="inline">REDIS_PASSWORD</code>。API 文档（dev）在 <code class="inline">http://localhost:8081/doc.html</code>，所有接口都能在里面试。</div>
+</section>
+
+<!-- ==================== S5 ==================== -->
+<section class="step" id="s5">
+  <h2><span class="step-no">5</span>第 5 步：登录看看（第一次）</h2>
+  <p class="sub">先不启动前端，直接用接口感受一下</p>
+
+  <p>后端起来后，你已经有完整的 REST API 了。用浏览器打开 API 文档：<code class="inline">http://localhost:8081/doc.html</code></p>
+
+  <p>或者用命令行试登录：</p>
+<pre><span class="c"># Windows PowerShell：</span>
+<span class="p">Invoke-RestMethod</span> -Uri http://localhost:8081/api/auth/login -Method Post `
+  -ContentType "application/json" -Body '{"username":"admin","password":"admin123"}'
+
+<span class="c"># macOS / Linux：</span>
+<span class="p">curl</span> -X POST http://localhost:8081/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"admin123"}'</pre>
+
+  <p>返回 <code class="inline">{"code":0,"data":{"token":"..."}}</code> 就是成功，这个 token 就是你的「通行证」。</p>
+
+  <div class="warn"><b>生产环境密码不一样</b>：生产库的 V73 迁移会<b>自动停用</b> admin/admin123（防止默认凭据泄露），首管密码要走受控流程生成（见 <code class="inline">deploy/sql/bootstrap-admin.sql.example</code>）。本地 dev 不受影响。</div>
+</section>
+
+<!-- ==================== S6 ==================== -->
+<section class="step" id="s6">
+  <h2><span class="step-no">6</span>第 6 步：启动前端界面</h2>
+  <p class="sub">有 44 个页面的管理后台</p>
+
+<pre><span class="p">cd</span> frontend
+<span class="p">npm</span> install        <span class="c"># 第一次要下依赖</span>
+<span class="p">npm</span> run dev</pre>
+
+  <p>看到 <code class="inline">Local: http://localhost:5173/</code> 后，浏览器打开它：</p>
+
+  <table>
+    <tr><th>想看什么</th><th>去哪个页面</th></tr>
+    <tr><td>平台总览（站点/设备/告警数）</td><td>登录后首页「平台运营概览」</td></tr>
+    <tr><td>演示站点和设备</td><td>站点管理 / 设备台账</td></tr>
+    <tr><td>电量曲线和账单</td><td>能耗分析 / 日账单</td></tr>
+    <tr><td>赚了多少钱</td><td>收益报表（套利/需量节省/充电收入）</td></tr>
+    <tr><td>告警处理</td><td>告警中心（确认/恢复/静默）</td></tr>
+    <tr><td>电池策略（充放电时段）</td><td>储能策略（下发即发布新版本）</td></tr>
+    <tr><td>拖拽搭大屏</td><td>大屏设计器</td></tr>
+  </table>
+
+  <div class="tip"><b>登录页</b>：账号 admin 密码 admin123（dev）。登录后会自动跳到平台概览。</div>
+</section>
+
+<!-- ==================== S7 ==================== -->
+<section class="step" id="s7">
+  <h2><span class="step-no">7</span>第 7 步：启动手机版</h2>
+  <p class="sub">可选。uni-app 一套代码出 H5 和小程序</p>
+
+<pre><span class="p">cd</span> mobile
+<span class="p">npm</span> install
+<span class="p">npm</span> run dev:h5</pre>
+
+  <p>打开 <code class="inline">http://localhost:5174</code>（浏览器切手机模拟器视图更直观，F12 → 设备模拟）：</p>
+  <ul>
+    <li>首页：我的站点概览</li>
+    <li>设备：查设备状态、下发运行策略（有二次确认，明确告知是演练模式）</li>
+    <li>收益：<b>可切换站点</b>查看近 31 天收益合计/月账单</li>
+    <li>告警：看告警列表</li>
+  </ul>
+</section>
+
+<!-- ==================== S8 ==================== -->
+<section class="step" id="s8">
+  <h2><span class="step-no">8</span>偷懒方式：Docker 一键全起</h2>
+  <p class="sub">上面 3~6 步合成一条命令（适合体验，不适合开发调试）</p>
+
+<pre><span class="c"># 0) 前端要提前构建好（nginx 静态挂载 dist 目录）</span>
+<span class="p">cd</span> frontend && npm ci && npm run build && <span class="p">cd</span> ..
+
+<span class="c"># 1) 一键起全部（数据库/缓存/MQTT/Kafka/后端/前端）</span>
+<span class="p">docker</span> compose up -d
+
+<span class="c"># 2) 可选：顺手起监控（Prometheus + 告警规则）</span>
+<span class="c">#    先在 .env 里加一行 MANAGEMENT_EXPOSE=health,info,metrics,prometheus</span>
+<span class="p">docker</span> compose --profile monitoring up -d prometheus</pre>
+
+  <table>
+    <tr><th>服务</th><th>地址</th></tr>
+    <tr><td>管理后台</td><td>http://localhost</td></tr>
+    <tr><td>后端 API</td><td>http://localhost:8082</td></tr>
+    <tr><td>EMQX 管理台</td><td>http://localhost:18083（admin / .env 里的 EMQX_DASHBOARD_PASSWORD）</td></tr>
+  </table>
+
+  <div class="warn"><b>compose 模式的 MQTT</b>：EMQX 的设备认证配置（<code class="inline">deploy/emqx/</code>）已自动挂载生效——没有 API-Key 的设备连不上、发不了数据。真实设备接入见 README「安全模型」。</div>
+</section>
+
+<!-- ==================== S9 ==================== -->
+<section class="step" id="s9">
+  <h2><span class="step-no">9</span>平台怎么赚钱：计费与收益</h2>
+  <p class="sub">理解这个，你就懂了核心业务</p>
+
+  <h3>钱从哪里来（四种收入）</h3>
+  <table>
+    <tr><th>收入类型</th><th>原理（小白版）</th><th>在哪看</th></tr>
+    <tr>
+      <td><b>峰谷套利</b></td>
+      <td>电价便宜时（谷段）给电池充电，电价贵时（峰段）把电卖出去/自用，赚差价</td>
+      <td>收益报表 → 峰谷套利</td>
+    </tr>
+    <tr>
+      <td><b>需量节省</b></td>
+      <td>工厂按「最大瞬时功率」交一笔需量电费；电池在用电高峰放电，把峰值「削平」，少交钱</td>
+      <td>收益报表 → 需量节省</td>
+    </tr>
+    <tr>
+      <td><b>充电服务费</b></td>
+      <td>充电桩收服务费（每度电加收几毛）</td>
+      <td>充电概览 / 充电收益</td>
+    </tr>
+    <tr>
+      <td><b>VPP 补偿</b></td>
+      <td>加入「虚拟电厂」，电网紧急时帮你放电，给你容量补偿</td>
+      <td>VPP 签约 → 结算</td>
+    </tr>
+  </table>
+
+  <h3>账单是怎么算出来的（真实口径，不是拍脑袋）</h3>
+  <div class="flow">
+    <span class="node">电表每小时上报电量</span><span class="arrow">→</span>
+    <span class="node">查当时的费率方案快照</span><span class="arrow">→</span>
+    <span class="node">逐小时 电量×单价 累加</span><span class="arrow">→</span>
+    <span class="node">生成日账单（带溯源）</span><span class="arrow">→</span>
+    <span class="node">月末汇总成月账单</span>
+  </div>
+
+  <div class="danger"><b>宁可不算，不可算错</b>：如果发现遥测缺失、费率没配置、账期已锁定，系统会<b>直接拒绝出账单</b>（返回 422 并说明原因），绝不静默补 0。所以看到 422 先按提示检查数据，不是 bug。</div>
+</section>
+
+<!-- ==================== S10 ==================== -->
+<section class="step" id="s10">
+  <h2><span class="step-no">10</span>设备数据是怎么进来的</h2>
+  <p class="sub">四种通道，殊途同归</p>
+
+  <div class="flow">
+    <span class="node">MQTT（EMQX）</span>
+    <span class="node">Modbus RTU</span>
+    <span class="node">IEC-104</span>
+    <span class="node">HTTP 直报</span>
+    <span class="arrow">→</span>
+    <span class="node">协议解码 SPI</span>
+    <span class="arrow">→</span>
+    <span class="node">TelemetryBuffer 缓冲队列</span>
+    <span class="arrow">→</span>
+    <span class="node">500ms 批量入库</span>
+    <span class="arrow">→</span>
+    <span class="node">同时触发告警链 + 心跳</span>
+  </div>
+
+  <h3>演示环境：什么都不用接</h3>
+  <p>模拟器每 30 秒自动「假装」是设备上报（走完全相同的管道，所以计费/告警全部真实联动）。<b>真实设备一旦接入，模拟器会自动退让 10 分钟</b>，避免两路数据打架。</p>
+
+  <h3>接真实设备（三步）</h3>
+  <ol>
+    <li>管理后台「设备 → 接入密钥」给设备签发 API-Key（<code class="inline">ak_</code> 开头，只显示一次）</li>
+    <li>设备用 <b>SN 作用户名、API-Key 作密码</b> 连 EMQX，发布到 <code class="inline">energy/{自己的SN}/telemetry</code></li>
+    <li>完事。它只能发自己的主题、订阅自己的命令主题，伪造别人 SN 会被 EMQX 直接断连</li>
+  </ol>
+  <p>HTTP 方式则是在请求头带 <code class="inline">Authorization: Bearer ak_xxx</code> 调 <code class="inline">POST /api/devices/telemetry</code>。</p>
+</section>
+
+<!-- ==================== S11 ==================== -->
+<section class="step" id="s11">
+  <h2><span class="step-no">11</span>常见报错急救表</h2>
+  <p class="sub">对着症状找药方</p>
+
+  <table>
+    <tr><th>症状</th><th>原因</th><th>解决</th></tr>
+    <tr>
+      <td>后端启动报 <code class="inline">Connection refused ... :5432</code></td>
+      <td>PostgreSQL 没起来</td>
+      <td>回到第 3 步，先起数据库</td>
+    </tr>
+    <tr>
+      <td>启动卡在 Flyway / 报迁移失败</td>
+      <td>.env 密码和数据库实际密码不一致</td>
+      <td>检查 .env 的 DB_PASSWORD 是否与建库时一致；实在乱了可删库重建（本地演示库无所谓）</td>
+    </tr>
+    <tr>
+      <td><code class="inline">mvn package</code> 报 JDK 版本错误</td>
+      <td>JAVA_HOME 指向了 JDK 17 或更老</td>
+      <td>改 JAVA_HOME 指向 JDK 21，重开终端再试</td>
+    </tr>
+    <tr>
+      <td>登录报「用户名或密码错误」</td>
+      <td>dev 库首启才有 admin/admin123；密码被改过</td>
+      <td>查 sys_user 表，或重置；生产库该账号被 V73 自动停用属正常</td>
+    </tr>
+    <tr>
+      <td>页面打开但所有数字是 0 / 账单 422</td>
+      <td>对应站点没有遥测或没配费率方案</td>
+      <td>确认模拟器在跑（后端日志每 30s 一次上报）；接入向导里配费率方案</td>
+    </tr>
+    <tr>
+      <td>前端启动报端口占用</td>
+      <td>5173 被别的 Vite 项目占了</td>
+      <td>前端会自动换端口（注意终端里打印的新地址）；或 <code class="inline">npm run dev -- --port 5175</code></td>
+    </tr>
+    <tr>
+      <td>e2e 测试报「未提供登录密码」</td>
+      <td>没设 E2E_ADMIN_PASSWORD</td>
+      <td>在 .env 里填好（第 2 步），Playwright 会自动读取</td>
+    </tr>
+    <tr>
+      <td>Redis 相关 503「缓存服务暂不可用」</td>
+      <td>Redis 挂了/密码不对</td>
+      <td>检查 Redis 进程和 .env 的 REDIS_PASSWORD；平台会降级运行但实时状态不可用</td>
+    </tr>
+  </table>
+</section>
+
+<!-- ==================== S12 ==================== -->
+<section class="step" id="s12">
+  <h2><span class="step-no">12</span>目录结构速查</h2>
+  <p class="sub">想改代码 / 看实现时用</p>
+
+<pre>
+energy-ems-v2/
+├── backend/                    <span class="c"># 后端（一个 jar 包含全部业务）</span>
+│   ├── src/main/java/com/energy/
+│   │   ├── system/             <span class="c"># 用户/角色/租户/白标/操作日志</span>
+│   │   ├── site/               <span class="c"># 站点（数据隔离的锚点）</span>
+│   │   ├── device/             <span class="c"># 设备台账/物模型/遥测缓冲/命令</span>
+│   │   ├── iot/                <span class="c"># MQTT/Modbus/IEC104 协议 + 设备密钥</span>
+│   │   ├── tariff/             <span class="c"># 电价方案/分时/阶梯/快照</span>
+│   │   ├── billing/            <span class="c"># 日/月账单/账期锁/幂等引擎</span>
+│   │   ├── revenue/            <span class="c"># 套利/需量节省/投资回收</span>
+│   │   ├── alert/              <span class="c"># 告警责任链/静默/webhook</span>
+│   │   ├── evcs/               <span class="c"># 充电桩/会话</span>
+│   │   ├── vpp/                <span class="c"># 虚拟电厂</span>
+│   │   ├── ai/                 <span class="c"># 预测/策略/LLM 诊断</span>
+│   │   └── ...共 20 个业务包
+│   ├── src/main/resources/db/migration/  <span class="c"># 数据库迁移 V1→V73</span>
+│   └── src/test/               <span class="c"># 373 个单元测试 + 133 个集成测试</span>
+├── frontend/                   <span class="c"># 管理后台（Vue3，44 个页面）</span>
+│   └── e2e/                    <span class="c"># Playwright 端到端测试（43 个场景）</span>
+├── mobile/                     <span class="c"># 手机版（uni-app，H5+小程序）</span>
+├── deploy/
+│   ├── emqx/                   <span class="c"># MQTT 认证配置</span>
+│   ├── monitoring/             <span class="c"># 监控：告警规则/面板</span>
+│   ├── nginx.conf              <span class="c"># 公网入口配置</span>
+│   └── sql/                    <span class="c"># 生产首个管理员模板</span>
+├── k8s/                        <span class="c"># Kubernetes 部署清单</span>
+├── docs/                       <span class="c"># 更多文档（本教程也在里面）</span>
+├── docker-compose.yml          <span class="c"># 一键起全部容器</span>
+└── .env                        <span class="c"># 你的密码（不进 git！）</span>
+</pre>
+
+  <h3>想深入？按这个顺序读</h3>
+  <ol>
+    <li>根目录 <code class="inline">README.md</code> —— 全景图</li>
+    <li><code class="inline">docs/ARCHITECTURE-OVERVIEW.md</code> —— 架构细节</li>
+    <li><code class="inline">docs/protocol-spi.md</code> —— 想接新协议的设备看这里</li>
+    <li><code class="inline">docs/platform-ops.md</code> —— 运维/上线清单</li>
+    <li><code class="inline">TECH-DEBT.md</code> —— 已知取舍（避免「这为什么没做」式惊讶）</li>
+  </ol>
+
+  <div class="tip"><b>跑测试验证环境</b>：<code class="inline">cd backend && mvn clean verify</code> 一键跑 500+ 个测试（免 Docker，自带内嵌数据库）。全绿说明环境没问题。</div>
+</section>
+
+<footer>
+  源枢能源管理平台 · 入门教程 · 与 README.md 同步维护 · 更新日期 2026-11-13
+</footer>
+
+</main>
+</body>
+</html>

@@ -1,85 +1,267 @@
-# 源枢能源管理平台（白标贴牌）
+# 源枢能源管理平台（Energy EMS）
 
-Java 21 + Spring Boot 3.3 + MyBatis-Plus + Sa-Token + PostgreSQL/TimescaleDB + Redis + EMQX，前端 Vue3 + Vite + TypeScript + Element Plus + ECharts。
+一站式**储能/光储充电站运营管理平台**：设备接入 → 遥测采集 → 计费账单 → 收益分析 → 告警运维 → 虚拟电厂，全链路真实数据闭环，内置演示数据池开箱即跑。
 
-> 架构说明（2026-10-29 与实现核对后）：
-> - **消息中间件**：默认路径为进程内有界队列（`TelemetryBuffer`，可配容量/批量），告警评估在落库后触发；可选 Kafka 遥测总线（`energy.bus.enabled=true`，iot/bus + alert/workorder eventbus，docker-compose 已配对），跨进程削峰/多实例扇出时启用。
-> - **告警规则链**：手写责任链（ThresholdNode → DedupNode → NotifyNode），非 LiteFlow。
-> - **安全模型**：登录后可见站点集合存入 Sa-Token 会话，`TenantContextInterceptor` 每请求恢复，服务层 `TenantContext.assertSiteVisible()` 强制拦截越权站点访问；管理接口 `@SaCheckRole` 注解鉴权（角色码 SUPER_ADMIN，`StpInterfaceImpl` 提供数据源）。
-> - **计费引擎**：`tariff/engine/` 纯 POJO 可独立单测；billing 侧接线为真实计费（`TelemetryTariffComputeServiceImpl`：遥测逐时增量 + DB 费率方案 + 需量电价），`MockTariffComputeServiceImpl` 仅作对账参照。收益计算同为遥测驱动（`revenue/service/TelemetryRevenueInputAssembler`），口径清单见 `backend/docs/revenue-reconciliation.md`（待业务签字）。
+> **技术栈**：Java 21 · Spring Boot 3.3 · MyBatis-Plus · Sa-Token · PostgreSQL/TimescaleDB · Redis · EMQX (MQTT) · Kafka · Vue 3 · Vite · TypeScript · Element Plus · ECharts · uni-app
 
-## 目录结构
+---
+
+## ✨ 系统亮点
+
+- **单体内聚、领域分包**——20 个业务域（system/site/device/tariff/billing/revenue/alert/evcs/vpp/ai…）按领域而非技术分包，模块间只经 Service 接口调用；部署一个 jar，运维成本 ≈ 0
+- **真实计费闭环**——账单由遥测逐时增量 × DB 费率方案真实聚合（非 mock），费率快照建版 + 账期状态机 + 幂等补算 + billVersion 版本链，任何一笔金额可溯源到原始遥测
+- **多协议设备接入**——MQTT（EMQX HTTP 认证回调 + 主题级 ACL）/ Modbus RTU / IEC-104 三种协议 SPI 插拔，设备 API-Key 签发/轮换/吊销全生命周期管理
+- **多租户 + 站点级数据隔离**——可见站点集合登录时写入会话，服务层 `assertSiteVisible()` 逐请求强制收口；越权访问一律 403/404，权限矩阵有集成测试固化
+- **三级告警责任链**——阈值 → 去重 → 通知手写责任链（60 秒规则缓存热路径零查库），值回落自动恢复、静默期 Redis TTL、webhook 渠道推送（企微/钉钉/飞书，SSRF 守卫）
+- **虚拟电厂（VPP）**——签约容量计费 → 调度登记 → 周期结算 → 指纹更正（幂等 requestId + inputFingerprint 双保险）→ 版本链 current/superseded 可追溯
+- **AI 辅助**——次日负荷/光伏预测（同日型近期加权，回测 MAPE 报告）、TOU 充放电优化建议、LLM 运营诊断（事实表注入，缓存 10 分钟）
+- **内置模拟器**——合成曲线走真实上报管道（TelemetryBuffer → 计费/告警），真实设备上报后自动让位 10 分钟；演示数据池开箱即跑
+- **可观测内建**——20 个业务指标（遥测/计费/策略/告警）Prometheus 抓取，8 条最小告警集 + promtool 用例 + Grafana 面板随仓库交付
+- **测试护城河**——62 个 UT 类 + 46 个 IT 类（Zonky 进程内 PG，免 Docker），`mvn verify` 一键全量；前端 vitest 54 用例 + Playwright e2e 43 场景；mobile 类型检查 + H5 构建全在 CI 门禁
+
+## 💻 运行环境
+
+| 组件 | 版本 | 必需 |
+|---|---|---|
+| JDK | 21（Temurin 实测） | ✅ |
+| PostgreSQL / TimescaleDB | 15+ / 2.x（V23 自动建超表，V71 压缩+保留策略） | ✅ |
+| Redis | 6+ | ✅ |
+| Node.js | 20+（前端/移动端） | 前端/移动端 ✅ |
+| Maven | 3.9+ | ✅ |
+| EMQX | 5.7（MQTT 接入时） | 可选 |
+| Kafka | 3.8（跨进程遥测总线时） | 可选 |
+| Docker Compose | v2（一键起全栈） | 可选 |
+
+## 🏗️ 系统架构
+
+```
+                    ┌──────────────────────────────────────────────┐
+   设备侧           │                energy-admin (8081/8082)       │        客户端
+   ──────────       │  ┌────────┐ ┌────────┐ ┌────────┐ ┌───────┐  │   ─────────────
+   充电桩 ─MQTT─▶   │  │ device │ │ tariff │ │ billing│ │ revenue│  │   管理后台 Vue3
+   储能PCS ─Modbus─▶│  │ 遥测/  │ │ 费率/  │ │ 日/月  │ │ 套利/  │  │   (5173 dev)
+   逆变器 ─IEC104─▶ │  │ 告警链 │ │ 快照   │ │ 账单   │ │ 需量   │  │   H5 移动端
+        │           │  └────────┘ └────────┘ └────────┘ └───────┘  │   (5174 dev)
+        │ HTTP      │  ┌────────┐ ┌────────┐ ┌────────┐ ┌───────┐  │        │
+        └─API-Key─▶ │  │ evcs   │ │  vpp   │ │   ai   │ │ system│  │◀── REST + SSE
+  Kafka 总线(可选)▶ │  │ 充电   │ │ 虚拟电厂│ │ 预测/LLM│ │ 用户/ │  │   实时推送
+                    │  └────────┘ └────────┘ └────────┘ │ 租户   │  │
+                    │         TelemetryBuffer ─┐         └───────┘  │
+                    └──────────────────────────┼────────────────────┘
+                                               ▼
+                    PostgreSQL/TimescaleDB (账单溯源)   Redis (实时状态/会话)
+```
+
+**数据流**：设备帧（MQTT/Modbus/104/HTTP）→ 协议 SPI 解码 → `TelemetryBuffer` 有界队列（500ms 批量）→ TimescaleDB 落库 + 心跳合并 + 告警责任链 → 日账单（遥测×费率快照）→ 月汇总（完整性守卫）→ 收益装配 → 大屏/报表/移动端。
+
+## 📦 业务模块结构
+
+```
+backend/src/main/java/com/energy/
+├── system/      # 用户/角色/菜单/租户/白标/操作日志/模块授权(license)
+├── site/        # 站点档案/用户-站点绑定（数据隔离锚点）
+├── device/      # 产品物模型/设备台账/生命周期/命令(ACK 闭环)/遥测缓冲
+├── iot/         # 协议 SPI（mqtt/modbus/iec104）/EMQX 认证回调/设备 API-Key/Kafka 总线
+├── tariff/      # 费率方案/分时时段/阶梯/快照建版（纯 POJO 引擎可独立单测）
+├── billing/     # 日/月账单/账期锁定/手动抄表/幂等任务引擎/Excel 导出
+├── revenue/     # 峰谷套利/需量节省/充电收入/投资回收期
+├── alert/       # 责任链(阈值→去重→通知)/静默/通知渠道(webhook)/确认恢复
+├── evcs/        # 充电桩定价/会话状态机(charging→finished)/枪收益
+├── vpp/         # 虚拟电厂签约/调度/结算/更正版本链
+├── ai/          # 负荷/光伏预测/回测准确率/调度建议/LLM 运营诊断/策略引擎(灰度+离线评估)
+├── carbon/      # 碳排因子/月度核算
+├── dashboard/   # 大屏聚合/站点就绪度检查/看板配置
+├── oneline/     # 一次图设计器(拓扑校验)/运行态
+├── report/      # 自定义报表模板(行指标/聚合)/Excel 导出
+├── workorder/   # 工单状态机(open→processing→resolved→closed)/告警转单
+├── compute/     # 虚拟计算点位（{引用} 公式语法，保存时预解析）
+├── demand/      # 需量序列/月度汇总
+├── platform/    # 平台运营概览/积木授权
+└── common/      # Result/异常(错误码语义)/租户上下文/指标(20 项)/SSRF 守卫/会话撤销
+```
+
+**前端** `frontend/`：44 个页面 · 50 条路由——平台运营/租户管理/站点设备/费率账单/收益碳排/告警工单/大屏设计器/一次图/充电/VPP/AI/接入向导。
+**移动端** `mobile/`：uni-app H5/小程序——首页概览/设备查询与策略下发/收益报表（多站点切换）/告警/个人中心。
+
+## 🗂️ 目录结构
 
 ```
 energy-ems-v2/
-├── backend/                # Spring Boot 主程序
-│   ├── src/main/java/com/energy/
-│   │   ├── EmsApplication.java
-│   │   ├── common/         # Result/异常/上下文/Sa-Token/MyBatis 配置
-│   │   ├── system/         # 用户/角色/菜单/登录/操作日志/白标
-│   │   ├── site/           # 站点/用户-站点绑定/数据隔离
-│   │   ├── device/         # 产品物模型/设备实例/协议解码/遥测/离线判断
-│   │   │                   #   TelemetryBuffer：有界队列批量落库（SN 缓存 + 心跳合并 + 告警链触发）
-│   │   ├── tariff/         # 费率方案 + 纯POJO引擎（engine/）
-│   │   ├── billing/        # 日/月账单/手工抄表/Excel 导出/定时生成（计费走真实遥测聚合）
-│   │   ├── revenue/        # 峰谷套利/需量节省/光储充/投资回收
-│   │   ├── alert/          # 三级告警规则/责任链评估（阈值/去重/通知）/确认恢复
-│   │   └── vpp/            # 虚拟电厂签约/调度/结算
-│   └── src/main/resources/
-│       ├── application.yml / application-dev.yml / application-prod.yml
-│       └── db/migration/    # Flyway V1 建表 + V2 种子（迁移至 V58）
-├── frontend/               # Vue3 + Vite + Element Plus
-├── deploy/nginx.conf
-└── docker-compose.yml
+├── backend/                    # Spring Boot 单体（一个 jar 跑全部）
+│   ├── src/main/java/com/energy/   # 20 业务域，见上
+│   ├── src/main/resources/
+│   │   ├── application.yml         # 公共配置（MQTT 默认关、监控默认只露 health）
+│   │   ├── application-dev.yml     # dev：模拟器开、API 文档开
+│   │   ├── application-prod.yml    # prod：模拟器关、文档禁、V73 生产基线守卫
+│   │   └── db/migration/           # Flyway V1→V73（V4 演示池 / V70 充电会话 / V73 prod 守卫）
+│   └── src/test/                   # 62 UT + 46 IT（Zonky 内嵌 PG）
+├── frontend/                   # Vue3 管理后台（44 页面，vitest + Playwright e2e）
+├── mobile/                     # uni-app 移动端（H5 + 小程序）
+├── deploy/
+│   ├── emqx/                   # EMQX 5 认证/授权 HOCON（HTTP 回调 + 主题 ACL）
+│   ├── monitoring/             # Prometheus 抓取/8 条告警集/promtool 用例/Grafana 面板
+│   ├── nginx.conf              # 公网入口（CSP/SSE 透传/actuator 404）
+│   └── sql/                    # bootstrap-admin.sql.example（生产首管受控模板）
+├── k8s/                        # K8s 清单（namespace/stateful/deploy/configmap/secret 全套）
+├── docs/                       # 架构说明/协议 SPI/运维手册/getting-started.html（小白教程）
+├── docker-compose.yml          # PG/Redis/EMQX/Kafka/admin/web 一键起（--profile monitoring 加监控）
+├── .env.example                # 凭据模板（复制为 .env 填写）
+└── TECH-DEBT.md                # 技术债账本（含证据与核验时间）
 ```
 
-## 快速开始
+## ⚙️ 快速开始
 
-### 后端
+### 〇、准备凭据
+
+```bash
+cp .env.example .env
+# 编辑 .env：DB_PASSWORD / REDIS_PASSWORD / EMQX_DASHBOARD_PASSWORD / E2E_ADMIN_PASSWORD
+```
+
+> dev profile 启动时自动读取根目录 `.env`；同名环境变量优先级更高。**不再内置真实口令**。
+
+### 一、Docker Compose 一键起（推荐）
+
+```bash
+# 先构建前端产物（nginx 只读挂载 ./frontend/dist，缺失即空站）
+cd frontend && npm ci && npm run build && cd ..
+
+docker compose up -d
+# 可选：加监控（Prometheus + 告警规则）
+# .env 中设 MANAGEMENT_EXPOSE=health,info,metrics,prometheus 后：
+# docker compose --profile monitoring up -d prometheus
+```
+
+| 服务 | 地址 |
+|---|---|
+| 管理后台 | http://localhost（nginx 80） |
+| 后端 API | http://localhost:8082 |
+| API 文档 | prod 已禁用 springdoc/knife4j（dev 才有 http://localhost:8081/doc.html） |
+| EMQX Dashboard | http://localhost:18083（admin / `.env` 中的 `EMQX_DASHBOARD_PASSWORD`） |
+
+### 二、本地手工跑（开发模式）
+
+**后端**（需 JDK 21、本机 PG+Redis）：
 ```bash
 cd backend
-# 需要 JAVA_HOME 指向 JDK 21
 mvn -DskipTests package
-java -jar target/energy-admin.jar
+java -jar target/energy-admin.jar          # 默认 8081；连 localhost:5432/energy_ems
+# 可覆盖：DB_URL / DB_USER / DB_PASSWORD / REDIS_HOST / REDIS_PORT / REDIS_PASSWORD
 ```
-默认连 `localhost:5432/energy_ems`，可用环境变量覆盖：
-- `DB_URL` / `DB_USER` / `DB_PASSWORD`
-- `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`
 
-dev 配置不再内置真实口令：启动前先 `cp .env.example .env` 并填好 `DB_PASSWORD` / `REDIS_PASSWORD`。
-dev profile 会自动读取根目录 `.env`（从根目录或 `backend/` 启动均可），Playwright e2e 也会自动读取其中的 `E2E_ADMIN_PASSWORD`；
-同名环境变量优先级更高。
-
-首次启动 Flyway 自动建表并写入：
-- 超管账号 `admin / admin123`（BCrypt，登录后请改）
-- 4 个产品物模型模板（PCS / 光伏逆变器 / 电表 / 充电桩）
-- 深圳工业分时电价默认方案
-
-### 前端
+**前端**：
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev                                 # http://localhost:5173
 ```
 
-### Docker Compose 一键起
+**移动端**：
 ```bash
-cp .env.example .env   # 填写 DB_PASSWORD / REDIS_PASSWORD / EMQX_DASHBOARD_PASSWORD
-cd frontend && npm ci && npm run build && cd ..   # nginx ro 挂载 ./frontend/dist，缺失即空站
-docker-compose up -d
+cd mobile
+npm install
+npm run dev:h5                              # http://localhost:5174
 ```
-- 后端 http://localhost:8082（compose 设 SERVER_PORT=8082，与 EXPOSE/映射/nginx 反代对齐）
-- 前端 http://localhost
-- API 文档：prod 已禁用 springdoc/knife4j（dev 环境 http://localhost:8081/doc.html）
-- EMQX Dashboard http://localhost:18083（账号 admin，密码为 `.env` 中的 `EMQX_DASHBOARD_PASSWORD`；仅首次初始化生效）
 
-## 模块约定
-- 按领域分包，不按技术分包；模块间只通过 Service 接口调用，不跨表直读。
-- 所有业务表预留 `tenant_id`（白标阶段单租户，未来 SaaS 化）。
-- **站点隔离强制执行**：登录时把可见站点集合写入 Sa-Token 会话，`TenantContextInterceptor` 每请求恢复 ThreadLocal（请求结束清理防线程复用串数据）；所有按 siteId 的查询/写入先过 `TenantContext.assertSiteVisible()`，未指定 siteId 的列表查询自动按可见集合过滤（超管不过滤）。
-- **注解鉴权**：`/api/system/**` 与站点写操作挂 `@SaCheckRole`，角色数据源 `StpInterfaceImpl`（sys_user_role → sys_role.code）。
-- 设备实时状态（SOC/功率）走 Redis，TTL 60 秒（`energy.redis-state-ttl-seconds`）；遥测批量落库见 `TelemetryBuffer`。
-- 集成测试用 Zonky 进程内 PG（无需 Docker）+ 本机 Redis，经 failsafe 在 `mvn verify` 执行（`*IT.java`）。
+**首次启动** Flyway 自动执行 V1→V73：
+- dev/演示库写入超管 `admin / admin123`（BCrypt，登录后请改）+ 4 个产品物模型 + 深圳分时电价方案 + **V4 演示数据池**（3 站点/12 设备/近 7 天遥测曲线/账单/告警/VPP 全套）
+- **prod 库自动守卫**（V73）：停用默认凭据超管、精确清除演示数据——首管管理员走 `deploy/sql/bootstrap-admin.sql.example` 受控流程
 
-## P0 范围
-工商储全流程：登录→首页概览→储能策略→能耗分析→收益报表→告警中心→后台管理（站点/设备/用户/日志）+ 账单 Excel 导出 + 核心业务单测。
+### 三、跑测试
+
+```bash
+cd backend
+mvn clean verify        # UT 373 + IT 133（Zonky 进程内 PG + 本机 Redis，免 Docker）
+
+cd frontend
+npm test                # vitest 54 用例
+npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
+```
+
+## 🌈 核心功能
+
+| 域 | 能力 |
+|---|---|
+| **设备接入** | 物模型模板（PCS/逆变器/电表/充电桩）、设备台账、生命周期（安装→维护→报废终态）、API-Key 签发/轮换/吊销、命令下发 + ACK 结果查询、在线离线心跳判定 |
+| **遥测采集** | MQTT/Modbus RTU/IEC-104/HTTP 四通道、有界队列批量落库（QoS0 边界如实声明）、实时状态 Redis 缓存（断路器降级）、Kafka 总线（可选，死信计数） |
+| **计费账单** | 分时电价/阶梯/需量三类费率、费率快照建版（已快照禁改价）、日账单遥测逐时聚合、账期锁定、月汇总完整性守卫（缺日/重复/零电量拒绝）、billVersion 补算版本链、Excel 导出 |
+| **收益分析** | 峰谷套利（充放电曲线）、需量节省（15 分钟窗口）、充电收入、投资回收期、收益构成占比 |
+| **告警运维** | 三级（urgent/important/info）规则、责任链评估、值回落自动恢复、确认/恢复/静默、webhook 渠道（minLevel 过滤 + 测试发送）、工单状态机 + 告警一键转单 |
+| **充电业务** | 桩定价（电费+服务费）、充电会话状态机（遥测驱动开/结算）、桩监控实时订阅、充电收益日/月 |
+| **虚拟电厂** | 签约（容量/电量单价）、调度登记（可调容量守卫）、周期结算（409 当月未完守卫）、更正链（指纹预览 → 幂等提交 → 版本链）、解约（未来预约拒绝） |
+| **AI 能力** | 次日负荷/光伏预测（basis 口径声明）、回测 MAPE 准确率、TOU 充放电建议、LLM 运营诊断（admin 限定）、储能策略灰度发布 + 离线评估指纹去重 |
+| **平台运营** | 租户开通/停用/白标、模块授权（激活码签发/激活/吊销）、平台运营概览、操作日志全量留痕 |
+| **可视化** | 大屏设计器（卡片类型白名单/画布校验/发布两态）、一次图设计器（拓扑/绑定校验）+ 运行态、40+ 业务页面 |
+
+## 🖥️ 页面导览（本地演示）
+
+| 路由 | 页面 | 路由 | 页面 |
+|---|---|---|---|
+| `/platform` | 平台运营概览 | `/asset/devices` | 设备台账 |
+| `/asset/sites` | 站点管理 | `/asset/wizard` | 接入向导 |
+| `/tariff/...` | 费率方案 | `/billing/daily` | 日/月账单 |
+| `/revenue/report` | 收益报表 | `/carbon` | 碳排管理 |
+| `/alert/center` | 告警中心 | `/alert/rules` | 告警规则 |
+| `/workorders` | 工单 | `/strategy/energy-storage` | 储能策略 |
+| `/energy/analysis` | 能耗分析 | `/evcs/dashboard` | 充电概览 |
+| `/vpp/signing` | VPP 签约/结算 | `/oneline-view` | 一次图运行态 |
+| `/bigscreen/designer` | 大屏设计器 | `/admin/licenses` | 模块授权 |
+
+> 小白学习教程：双击打开 **[docs/getting-started.html](docs/getting-started.html)**（无需联网，手把手从 0 跑起来）。
+
+## 🔐 安全模型
+
+- **认证**：Sa-Token 会话（Redis 存储），登录失败限流（429），改密/停用/删号 afterCommit 即踢下线
+- **鉴权**：管理接口 `@SaCheckRole(SUPER_ADMIN/admin)`；资源归属服务层强制（跨租户 404 防探测，内置保留角色码全视角禁改删）
+- **租户隔离**：可见站点集合会话化 + `assertSiteVisible()` 逐请求收口；计费任务入口幂等复用前同样鉴权
+- **设备面**：API-Key 哈希存储（明文仅签发时一次可见）、EMQX HTTP 认证回调 + 主题 ACL（`no_match = deny`）、伪造 SN 上报不可绕过
+- **纵深**：全局错误码语义（输入 400/冲突 409/越权 403/限流 429）、webhook SSRF 守卫（拒内网/元数据端点）、nginx CSP + actuator 404、生产库 V73 基线守卫（默认凭据自动停用）
+
+## 📊 可观测性
+
+- **指标**：20 项业务指标（遥测收/弃/水位、计费任务结果、策略评估、告警触发、MQTT/SSE 连接），`/actuator/prometheus` 抓取
+- **告警**：`deploy/monitoring/alerts.yml` 8 条规则（丢弃/水位/Redis 降级/死信/计费失败/策略停摆/实例不可达/MQTT 断连），promtool check + test 双校验在 CI 门禁
+- **面板**：`deploy/monitoring/grafana-dashboard.json` 一键导入
+- **API 文档**：dev 环境 `http://localhost:8081/doc.html`（prod 禁用）
+
+## 🧪 质量基线
+
+| 层 | 规模 | 入口 |
+|---|---|---|
+| 后端 UT | 62 类 / 373 用例 | `mvn test` |
+| 后端 IT | 46 类 / 133 用例（权限矩阵/计费一致性/断路器状态机/并发） | `mvn verify`（failsafe） |
+| 前端单测 | 7 文件 / 54 用例 | `npm test` |
+| 前端 e2e | 3 spec / 43 场景（含 40 路由页面健康巡检） | `npx playwright test` |
+| CI | GitHub Actions：后端 clean verify（真实 Redis service）+ 前端 vitest/build + mobile type-check/H5 + promtool 规则校验 + UT/IT 双报告上传 | `.github/workflows/ci.yml` |
+
+## 📖 深入文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/getting-started.html](docs/getting-started.html) | 小白图文教程（从 0 到跑起来） |
+| [docs/ARCHITECTURE-OVERVIEW.md](docs/ARCHITECTURE-OVERVIEW.md) | 架构总览 |
+| [docs/platform-ops.md](docs/platform-ops.md) | 运维手册（部署清单/积木授权运营） |
+| [docs/protocol-spi.md](docs/protocol-spi.md) | 设备协议 SPI 扩展指南 |
+| [docs/timescale-design.md](docs/timescale-design.md) | TimescaleDB 超表/压缩/保留设计 |
+| [TECH-DEBT.md](TECH-DEBT.md) | 技术债账本（每项含推迟理由/决策时点/证据） |
+| [k8s/README.md](k8s/README.md) | Kubernetes 部署说明 |
+
+## ❓ FAQ
+
+**Q：默认账号密码？**
+A：dev/演示库 `admin / admin123`（首次登录后请修改）。生产库 V73 守卫会自动停用该账号——首管走 `deploy/sql/bootstrap-admin.sql.example` 受控生成。
+
+**Q：为什么日账单是 0 / 月账单 422？**
+A：计费是真实口径——无遥测、无费率方案、账期锁定、计量不完整都会拒绝出单（422 带原因），不做静默补零。先接入向导绑定设备，让模拟器跑出遥测再触发。
+
+**Q：模拟器数据从哪来？**
+A：dev profile 自动开启，合成演示曲线走真实上报管道；真实设备一旦经 API-Key/MQTT 上报，模拟器对该 SN 自动让位 10 分钟。生产默认禁用。
+
+**Q：MQTT 要开吗？**
+A：默认关。启用 = `.env` 设 `MQTT_ENABLED=true` + compose 已挂载的 `deploy/emqx/` 认证配置；设备凭据在「设备 → 接入密钥」签发（SN 作 username、`ak_` Key 作 password）。
+
+**Q：端口冲突？**
+A：dev 默认 8081/5173/5174/5432/6379，compose 用 8082/80/18083。全部可经配置环境变量调整。
+
+**Q：Windows 能跑吗？**
+A：能。JDK 21 + Maven + 本机 PG/Redis（或 WSL/Docker 起 PG/Redis）即可；后端 jar 与前端 dev server 均在 Windows 实测。
