@@ -219,8 +219,9 @@ public class ChargeSessionService {
         }
         qw.orderByAsc(ChargeSession::getStatus).orderByDesc(ChargeSession::getStartTime);
         List<ChargeSession> all = sessionMapper.selectList(qw);
-        // 数据量小（每桩每日会话个位数）直接内存分页，与全站扫描量级匹配
-        int from = (int) ((page - 1) * size);
+        // 数据量小（每桩每日会话个位数）直接内存分页，与全站扫描量级匹配；
+        // from 钳非负（R134 实证：page=0 会算出 -5 穿透 subList 炸 500）
+        int from = (int) Math.max(0, (page - 1) * size);
         List<ChargeSession> slice = from >= all.size() ? List.of() : all.subList(from, (int) Math.min(all.size(), from + size));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("records", slice);
