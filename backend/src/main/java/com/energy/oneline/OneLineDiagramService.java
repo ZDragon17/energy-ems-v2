@@ -44,6 +44,7 @@ public class OneLineDiagramService {
     public static final int CANVAS_H = 2400;
 
     private final OneLineDiagramMapper mapper;
+    private final com.energy.site.mapper.SiteMapper siteMapper;
     private final ObjectMapper objectMapper;
 
     /** 站点一次图列表（运行态选择器 + 管理共用）。 */
@@ -67,6 +68,11 @@ public class OneLineDiagramService {
     @Transactional
     public OneLineDiagram create(Long siteId, String name, String svgJson) {
         validateName(name);
+        // 站点不存在时写入会产生孤儿行（图挂不到任何站点，永不可达却占唯一索引）：
+        // 与 EvcsPricingService 同口径（超管可见域全放行，assertSiteVisible 挡不住不存在站点）
+        if (siteMapper.selectById(siteId) == null) {
+            throw new BusinessException(404, "站点不存在");
+        }
         TenantContext.assertSiteVisible(siteId);
         validateSvg(svgJson);
         OneLineDiagram d = new OneLineDiagram();
