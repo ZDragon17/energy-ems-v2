@@ -72,14 +72,23 @@ public class AlertChannelService {
         AlertChannel c = new AlertChannel();
         c.setTenantId(tenantId);
         apply(c, req);
-        mapper.insert(c);
+        try {
+            mapper.insert(c);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // V72 唯一索引（同租户渠道名唯一）：与一次图/报表模板同站重名 409 同口径（R132 走查）
+            throw new BusinessException(409, "同名通知渠道已存在: " + req.getName());
+        }
         return AlertChannelVO.of(c);
     }
 
     public AlertChannelVO update(Long id, AlertChannelRequest req) {
         AlertChannel c = mustOwn(id);
         apply(c, req);
-        mapper.updateById(c);
+        try {
+            mapper.updateById(c);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BusinessException(409, "同名通知渠道已存在: " + req.getName());
+        }
         return AlertChannelVO.of(c);
     }
 
