@@ -257,6 +257,13 @@ public class BillingJobService {
      * @return 任务记录
      */
     public BillingJobRecord runMonthlyBill(Long siteId, String month, int billVersion) {
+        // 月份合法性前置（R130 实证）：DTO @Pattern 只验形态不验范围，"2026-13" 会穿过
+        // resolveMonthlyVersion → monthlyDailyFingerprint 的裸 YearMonth.parse 炸 500
+        try {
+            java.time.YearMonth.parse(month);
+        } catch (Exception e) {
+            throw new BusinessException(400, "账期月非法（须 yyyy-MM 且月份 01-12）: " + month);
+        }
         // 有界重试（P1 竞态修复）：月汇总与日账单重算/补日交错时，generate 读到的日账单
         // 状态与执行后的真实状态可能不一致——旧实现只记执行后 fp，会把「旧金额 + 新指纹」
         // 幂等锁死永不自愈。现比对 pre/post 指纹：不一致即日账单在汇总期间变化，自动
