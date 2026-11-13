@@ -7,11 +7,9 @@ import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.util.Set;
 
 /**
@@ -27,7 +25,7 @@ public class TelemetryService {
 
     private final DeviceInstanceMapper deviceInstanceMapper;
     private final TelemetryBuffer telemetryBuffer;
-    private final StringRedisTemplate stringRedisTemplate;
+    private final DeviceStateWriter deviceStateWriter;
     private final com.energy.common.spi.DeviceKeyVerifier deviceKeyVerifier;
     private final BusinessMetrics metrics;
 
@@ -119,7 +117,8 @@ public class TelemetryService {
         // 遥测落库主链路不受影响，断路器半开自动探测恢复）
         if (STATE_METRICS.contains(req.getMetric())) {
             try {
-                writeStateWithBreaker(req);
+                deviceStateWriter.writeState(req.getSn(), req.getMetric(),
+                        req.getValue().toPlainString(), stateTtlSeconds);
             } catch (io.github.resilience4j.circuitbreaker.CallNotPermittedException e) {
                 // 断路器 OPEN：直接跳过，不打日志洪水（每窗口只记录一次的状态由 micrometer 承担）
                 metrics.redisStateDegraded("circuit-open");
@@ -153,28 +152,4 @@ public class TelemetryService {
         }
     }
 
-    /**
-     * 状态写经 redisState 断路器（failureRate>50% 开闸 10s，半开 3 次探测恢复）。
-     *
-     * <p>put+expire 非原子：expire 失败（连接断/进程异常）会留下永不过期的脏状态 key，
-     * 实时面板从此永远读到陈旧值——expire 失败即删除补偿，宁可丢实时缓存也不留脏数据。</p>
-     */
-    @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(name = "redisState", fallbackMethod = "writeStateFallback")
-    void writeStateWithBreaker(TelemetryReportRequest req) {
-        String key = DeviceInstanceService.STATE_KEY_PREFIX + req.getSn();
-        stringRedisTemplate.opsForHash().put(key, req.getMetric(), req.getValue().toPlainString());
-        try {
-            stringRedisTemplate.expire(key, Duration.ofSeconds(stateTtlSeconds));
-        } catch (Exception e) {
-            stringRedisTemplate.delete(key);
-            throw e;
-        }
-    }
-
-    /**
-     * 断路器 fallback：Redis 异常时静默降级（返回值无意义，仅承接签名）。
-     */
-    void writeStateFallback(TelemetryReportRequest req, Throwable t) {
-        log.debug("redis state write fallback, sn={}, cause={}", req.getSn(), t.getMessage());
-    }
 }

@@ -1,16 +1,28 @@
 # EMS 后端 CI：编译 + 单测 + 集成测试（Zonky embedded PG，无需 Docker）
-name: backend-ci
+name: ci
 
+# 覆盖范围（复核 R05）：不加全局 paths 过滤——纯前端/mobile 的 PR 也必须触发
+# 对应检查（此前 paths: ['backend/**'] 会把整条 workflow 限死在后端变更上）
 on:
   push:
     branches: [main]
-    paths: ['backend/**', '.github/workflows/ci.yml']
-  pull_request:
-    paths: ['backend/**', '.github/workflows/ci.yml']
+  pull_request: {}
 
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    # IT 依赖 Redis（会话/断路器/静默链路）：干净 runner 上提供真实实例，
+    # 正常路径与依赖故障分开验证（复核 R05 验收）
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -21,16 +33,23 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: 编译 + 全量测试（UT+IT，Zonky 进程内 PG）
+      - name: 编译 + 全量测试（UT+IT，Zonky 进程内 PG + 本 job Redis）
         working-directory: backend
-        run: mvn -B verify
+        env:
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          # 无密码 redis：显式置空（覆盖 dev 默认占位 change-me，避免 AUTH 报错）
+          REDIS_PASSWORD: ""
+        run: mvn -B clean verify
 
-      - name: 上传测试报告
+      - name: 上传测试报告（UT + IT 双份，复核 R05）
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-reports
-          path: backend/target/surefire-reports/
+          name: test-reports
+          path: |
+            backend/target/surefire-reports/
+            backend/target/failsafe-reports/
           retention-days: 7
 
   frontend:
@@ -56,6 +75,31 @@ jobs:
       - name: 类型检查 + 构建
         working-directory: frontend
         run: npm run build
+
+  # mobile（复核 R05：此前无 mobile job，H5/小程序构建不在门禁内）
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: 安装依赖
+        working-directory: mobile
+        run: npm ci
+
+      - name: 类型检查
+        working-directory: mobile
+        run: npm run type-check
+
+      - name: H5 构建
+        working-directory: mobile
+        run: npm run build:h5
 
   # CD：后端容器镜像构建 + 推送 GHCR（部署到 vm 由 deploy.sh 一键执行）
   docker-image:

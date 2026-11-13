@@ -38,7 +38,7 @@ class TelemetryServiceValidateFrameTest {
     private TelemetryBuffer telemetryBuffer;
 
     @Mock
-    private StringRedisTemplate stringRedisTemplate;
+    private DeviceStateWriter deviceStateWriter;
 
     @Mock
     private DeviceKeyVerifier deviceKeyVerifier;
@@ -48,7 +48,7 @@ class TelemetryServiceValidateFrameTest {
 
     private TelemetryService service() {
         return new TelemetryService(deviceInstanceMapper, telemetryBuffer,
-                stringRedisTemplate, deviceKeyVerifier, metrics);
+                deviceStateWriter, deviceKeyVerifier, metrics);
     }
 
     private TelemetryReportRequest frame(String sn, String metric, String value) {

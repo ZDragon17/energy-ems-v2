@@ -59,6 +59,9 @@ public class BillingJobService {
      * @return 任务记录
      */
     public BillingJobRecord runDailyBill(Long siteId, LocalDate date, int billVersion) {
+        // 站点授权前置（复核 R12）：幂等复用路径（已 success 任务直接返回金额摘要）
+        // 不经过 executor 内的权限检查，必须在入口统一收口
+        com.energy.common.context.TenantContext.assertSiteVisible(siteId);
         if (periodService.isLocked(siteId, date)) {
             throw new BusinessException(409, "账期已锁定, 禁止补算: site=" + siteId + " date=" + date);
         }
@@ -264,6 +267,8 @@ public class BillingJobService {
         } catch (Exception e) {
             throw new BusinessException(400, "账期月非法（须 yyyy-MM 且月份 01-12）: " + month);
         }
+        // 站点授权前置（复核 R12）：同 runDailyBill，幂等复用不经过 executor 内权限检查
+        com.energy.common.context.TenantContext.assertSiteVisible(siteId);
         // 有界重试（P1 竞态修复）：月汇总与日账单重算/补日交错时，generate 读到的日账单
         // 状态与执行后的真实状态可能不一致——旧实现只记执行后 fp，会把「旧金额 + 新指纹」
         // 幂等锁死永不自愈。现比对 pre/post 指纹：不一致即日账单在汇总期间变化，自动

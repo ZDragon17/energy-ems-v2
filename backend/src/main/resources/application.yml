@@ -8,6 +8,11 @@ spring:
     name: energy-ems
   profiles:
     active: dev
+  flyway:
+    # 生产基线守卫占位符（V73）：默认 false（演示/开发环境照常使用 V4 演示数据），
+    # 仅 application-prod.yml 置 true——prod 库自动停用默认凭据超管并清除 V4 演示数据（复核 R01）
+    placeholders:
+      prodBaseline: false
   # @Scheduled 共享池 4 线程：账单/收益/离线扫描/聚合刷新/策略评估等分钟级任务共用。
   # 遥测冲刷（TelemetryBuffer，500ms 一轮）不在本池——它自管单线程调度器，
   # 否则账单长任务占满本池时冲刷被整体推迟、队列溢出丢计费原始帧（走查 §4.2）

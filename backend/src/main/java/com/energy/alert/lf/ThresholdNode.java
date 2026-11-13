@@ -79,7 +79,14 @@ public class ThresholdNode implements AlertRuleNode {
         return hitRuleId != null;
     }
 
-    /** scope 内启用规则（复用 metric 规则缓存，内存租户/站点/设备过滤） */
+    /**
+     * scope 内启用规则（复用 metric 规则缓存，内存租户/站点/设备过滤）。
+     *
+     * <p>命中确定性（复核 R14 核实）：rulesFor 已按 {@link AlertRule#MATCH_ORDER}
+     * （站点规则优先 → sort 升序 → id 降序）稳定排序，DB 返回序/插入序不影响命中选择；
+     * 「同帧多规则命中取谁」是已固化的产品契约（画板 sort 决定，非严重度优先），
+     * 且去重按 ruleId+device 维度，已有普通告警不跨规则阻止新告警落库。</p>
+     */
     private List<AlertRule> scopedRules(String metric, AlertContext ctx) {
         List<AlertRule> scoped = new ArrayList<>();
         for (AlertRule rule : rulesFor(metric)) {

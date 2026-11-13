@@ -1,0 +1,25 @@
+-- =============================================================
+-- 生产首管引导（复核 R01 配套）：受控流程产生初始管理员
+--
+-- 背景：V73 在 prod 基线（prodBaseline=true）下停用 V2 默认凭据超管
+-- （admin/admin123），生产首个管理员由运维按本模板受控生成。
+--
+-- 使用步骤（授权流程内执行）：
+--   1. 生成 BCrypt 口令（保持与后端 passwordEncoder 一致，强度 ≥10）：
+--        htpasswd -bnBC 10 "" '你的强口令' | tr -d ':\n'   # 得到 $2y$... 密文
+--      （注意 $2y$ 与 Spring BCrypt $2a$ 同簇可验，如需严格 $2a$ 可用
+--        spring-security 自带 BCryptPasswordEncoder 离线生成）
+--   2. 将下方 :hash 替换为密文、:username 替换为实际登录名后执行；
+--   3. 执行完毕从工单/终端历史中清除本文件中的明文口令痕迹。
+-- =============================================================
+
+INSERT INTO sys_user (id, tenant_id, username, password, nickname, status)
+VALUES (2, 1, ':username', ':hash', '平台管理员', 1)
+ON CONFLICT (username) DO NOTHING;
+
+INSERT INTO sys_user_role (user_id, role_id)
+SELECT id, 1 FROM sys_user WHERE username = ':username'
+ON CONFLICT DO NOTHING;
+
+SELECT setval(pg_get_serial_sequence('sys_user', 'id'),
+              (SELECT GREATEST(MAX(id), 1) FROM sys_user));

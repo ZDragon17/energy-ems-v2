@@ -82,6 +82,11 @@ public class TelemetryBuffer {
     /** SN → 上次心跳落库时间（毫秒），节流用 */
     private final Map<String, Long> lastHeartbeatWrite = new ConcurrentHashMap<>();
 
+    /** 测试观察口（复核 R03b 回归用）：节流表只读视图，生产代码不得依赖 */
+    Map<String, Long> lastHeartbeatWriteForTest() {
+        return java.util.Collections.unmodifiableMap(lastHeartbeatWrite);
+    }
+
     /** 丢弃计数（观测用；多入站线程并发，volatile++ 非原子会低估并漏发抽样日志） */
     private final java.util.concurrent.atomic.AtomicLong droppedCount = new java.util.concurrent.atomic.AtomicLong(0);
 
@@ -190,6 +195,10 @@ public class TelemetryBuffer {
      */
     private void persistBatch(List<TelemetryReportRequest> batch) {
         LocalDateTime now = LocalDateTime.now();
+        // 心跳合并：同 SN 多帧只刷一次 + 10s 节流（高频帧场景下 last_heartbeat 无需逐批更新）。
+        // 节流状态在事务提交后才推进（复核 R03）：此前在事务内推进，DB 写入回滚后
+        // 节流已生效，下一轮成功重试反而被 10s 窗口压住不刷心跳
+        Map<String, LocalDateTime> heartbeats = new LinkedHashMap<>();
         transactionTemplate.executeWithoutResult(tx -> {
             jdbcTemplate.batchUpdate(
                     "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, ?, ?)",
@@ -200,17 +209,12 @@ public class TelemetryBuffer {
                         ps.setString(3, req.getMetric());
                         ps.setBigDecimal(4, req.getValue());
                     });
-
-            // 心跳合并：同 SN 多帧只刷一次 + 10s 节流（高频帧场景下 last_heartbeat 无需逐批更新）
-            Map<String, LocalDateTime> heartbeats = new LinkedHashMap<>();
             for (TelemetryReportRequest req : batch) {
                 Long last = lastHeartbeatWrite.get(req.getSn());
                 if (last != null && System.currentTimeMillis() - last < HEARTBEAT_THROTTLE_MS) {
                     continue;
                 }
-                if (heartbeats.putIfAbsent(req.getSn(), now) == null) {
-                    lastHeartbeatWrite.put(req.getSn(), System.currentTimeMillis());
-                }
+                heartbeats.putIfAbsent(req.getSn(), now);
             }
             if (!heartbeats.isEmpty()) {
                 // deleted = 0：已逻辑删除/报废设备的心跳不再复活为 online（生命周期终态不被覆盖）
@@ -222,6 +226,11 @@ public class TelemetryBuffer {
                         });
             }
         });
+        // 提交成功才推进节流：回滚不推进，重试下一轮仍会刷心跳
+        long committedAt = System.currentTimeMillis();
+        for (String sn : heartbeats.keySet()) {
+            lastHeartbeatWrite.put(sn, committedAt);
+        }
 
         // 告警评估：失败不影响落库（链内部已捕获，此处兜底防单帧异常中断整批后续处理）。
         // 按批计时而非逐帧 Observation：评估是逐帧热路径，逐帧 span/长任务计时器在万站规模下开销与导出量过大
