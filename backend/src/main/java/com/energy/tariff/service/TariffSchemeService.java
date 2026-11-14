@@ -301,9 +301,15 @@ public class TariffSchemeService {
      * @param req      时段请求
      * @return 落库实体
      */
+    @Transactional(rollbackFor = Exception.class)
     public TariffTouPeriod addPeriod(Long schemeId, TouPeriodRequest req) {
         assertMutableScheme(schemeId);
         assertPricingEditable(schemeId);
+        // 并发重叠守卫（R164 实证）：重叠校验是 check-then-insert（读列表比对），并发下
+        // 多个同请求全部穿过校验入库 → 重叠时段使计费归属不确定。对方案行 SELECT FOR UPDATE
+        // 串行化同方案的全部时段写操作（须在事务内——FOR UPDATE 锁随事务持有至提交/回滚，
+        // 非事务 autocommit 下锁立即释放等于没锁）。
+        periodMapper.lockSchemeRow(schemeId);
         validateTouPeriod(schemeId, req);
         TariffTouPeriod p = new TariffTouPeriod();
         p.setSchemeId(schemeId);
