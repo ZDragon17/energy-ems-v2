@@ -147,3 +147,4 @@
 | R06 MQTT 全链路真实联调（真实 EMQX 拒绝匿名/跨 SN、平台命令订阅成功） | **待真实环境验证** | 配置侧已就绪（compose 挂载 `deploy/emqx/emqx.conf` + `emqx-auth.hocon`，回调 `/api/device-auth/emqx/authn|authz`，默认 `mqtt.enabled=false`）；真实 broker 联调属部署动作，须在隔离环境先验 2026-11-13 |
 | 计费失败监控告警的上生产阈值基线复核 | 待试点基线 | 当前阈值为 dev/试点量级（抓取 15s、窗口 5–30min）；上生产前按试点基线复核，尤其缓冲水位 2026-11-13 |
 | AI insight 缓存（InsightService.cache 按 siteId 无上限，ConcurrentHashMap） | 单租户+超管下 siteId 集合极小（≤个位数），多租户 SaaS 化前不构成泄漏面；LLM 未启用时结果不入缓存本就避免了大对象驻留 | 多租户 SaaS 化、租户数 >100 时 |
+| 平台角色 code 同租户内可重复（并发双建两条同 code PLATFORM 角色，无 UNIQUE 约束） | 鉴权无危害（菜单集按角色 id 绑定，StpInterfaceImpl 按 code 聚合角色仅影响登录角色名展示）；admin 锚点按租户隔离导致 code 全局唯一不可行，部分唯一索引（tenant_id, code, scope）需先澄清租户锚点语义 | 前端角色列表出现双行混淆被用户报障时 |
