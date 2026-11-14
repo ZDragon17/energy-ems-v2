@@ -118,10 +118,16 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
         if (db == null) {
             throw new BusinessException(404, "菜单不存在");
         }
-        if ("C".equals(db.getType()) && menu.getPath() != null
-                && !menu.getPath().equals(db.getPath())) {
-            assertPathUnique(menu.getPath(), db.getId());
-            assertModuleRegistered(menu.getPath());
+        // 终态判断（R146b 实证绕过）：此前只在「原类型=C 且改了 path」时守卫，
+        // M→C 类型翻转 + 未登记 path 会绕过 ModuleCatalog 登记检查直接入库。
+        // 修正为按「保存后的终态」判断：终态是 C（无论新建还是翻转）就必须登记。
+        String finalType = menu.getType() != null ? menu.getType() : db.getType();
+        String finalPath = menu.getPath() != null ? menu.getPath() : db.getPath();
+        if ("C".equals(finalType)) {
+            if (menu.getPath() != null && !menu.getPath().equals(db.getPath())) {
+                assertPathUnique(menu.getPath(), db.getId());
+            }
+            assertModuleRegistered(finalPath);
         }
         baseMapper.updateById(menu);
         return toVO(baseMapper.selectById(menu.getId()));
