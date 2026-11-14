@@ -146,3 +146,4 @@
 | R14 多规则命中确定性 | 核实关闭（已由既有契约覆盖） | `AlertRule.MATCH_ORDER`（站点规则优先→sort 升序→id 降序）稳定排序，插入序不影响命中；`ThresholdNodeTest`（8/8）固化 2026-11-13 |
 | R06 MQTT 全链路真实联调（真实 EMQX 拒绝匿名/跨 SN、平台命令订阅成功） | **待真实环境验证** | 配置侧已就绪（compose 挂载 `deploy/emqx/emqx.conf` + `emqx-auth.hocon`，回调 `/api/device-auth/emqx/authn|authz`，默认 `mqtt.enabled=false`）；真实 broker 联调属部署动作，须在隔离环境先验 2026-11-13 |
 | 计费失败监控告警的上生产阈值基线复核 | 待试点基线 | 当前阈值为 dev/试点量级（抓取 15s、窗口 5–30min）；上生产前按试点基线复核，尤其缓冲水位 2026-11-13 |
+| AI insight 缓存（InsightService.cache 按 siteId 无上限，ConcurrentHashMap） | 单租户+超管下 siteId 集合极小（≤个位数），多租户 SaaS 化前不构成泄漏面；LLM 未启用时结果不入缓存本就避免了大对象驻留 | 多租户 SaaS 化、租户数 >100 时 |
