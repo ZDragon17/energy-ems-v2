@@ -149,8 +149,14 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         // 租户隔离：非超管建的用户强制归属本租户（防跨租户写入）
         user.setTenantId(TenantContextHolder.isTenantScoped()
                 ? TenantContext.getTenantId() : (req.getTenantId() == null ? 1L : req.getTenantId()));
-        baseMapper.insert(user);
-        replaceRoles(user.getId(), req.getRoleIds());
+        try {
+            baseMapper.insert(user);
+            replaceRoles(user.getId(), req.getRoleIds());
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 并发同名创建（R155b 实证：租户开通双线程同 username 穿透 check-then-insert
+            // 的查重窗口，撞 sys_user.username UNIQUE 抛 500）→ 转 400 业务语义
+            throw new BusinessException(400, "用户名已存在（并发创建冲突）：" + req.getUsername());
+        }
     }
 
     /**
