@@ -53,11 +53,17 @@ public class UserSiteServiceImpl extends ServiceImpl<UserSiteMapper, UserSite> i
         if (siteIds == null || siteIds.isEmpty()) {
             return;
         }
-        for (Long siteId : siteIds) {
-            UserSite link = new UserSite();
-            link.setUserId(userId);
-            link.setSiteId(siteId);
-            baseMapper.insert(link);
+        try {
+            for (Long siteId : siteIds) {
+                UserSite link = new UserSite();
+                link.setUserId(userId);
+                link.setSiteId(siteId);
+                baseMapper.insert(link);
+            }
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 并发全量替换同用户（R161 实证）：delete+insert 的竞窗会撞 UNIQUE(user_id, site_id)
+            // → 500。语义上「并发绑定同一集合」终态一致，转 409 请刷新重试
+            throw new BusinessException(409, "站点绑定正在被其他人修改，请刷新后重试");
         }
     }
 
