@@ -16,6 +16,8 @@ spec:
         app: redis
     spec:
       containers:
+        - name: redis
+          image: redis:7-alpine
           # compose: redis-server --requirepass ${REDIS_PASSWORD}
           # K8s command 不经 shell，$(VAR) 不会展开——必须 sh -c 包裹
           command: ["sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\""]
