@@ -343,15 +343,30 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
         // 越权防线（用户/角色各自管理）：非超管只能绑定本租户的租户私有角色（TENANT）——
         // 平台全局角色（PLATFORM，如 SUPER_ADMIN）绑定仅平台侧可为；
-        // TENANT 角色还须归属校验，否则租户 A 的 admin 可把租户 B 的私有角色绑给 A 的用户
+        // TENANT 角色还须归属校验，否则租户 A 的 admin 可把租户 B 的私有角色绑给 A 的用户。
+        // R159b 实证（P1 提权）：超管路径曾完全跳过归属校验——在 org 路径把租户 B 的 admin
+        // 锚点（TENANT 角色绑给租户 A 用户）→ 该用户登录即获 admin 角色码（提权面）。
+        // 修正为「TENANT 角色一律校验归属与用户租户一致」，超管也不例外（开通向导场景
+        // 用户与角色同属新租户，天然满足）。
         boolean scoped = TenantContextHolder.isTenantScoped();
+        Long sessionTenant = TenantContext.getTenantId();
         for (Long roleId : roleIds) {
+            SysRole role = roleMapper.selectById(roleId);
             if (scoped) {
-                SysRole role = roleMapper.selectById(roleId);
                 Long myTenant = TenantContext.getTenantId();
                 if (role == null || !"TENANT".equals(role.getScope())
                         || (myTenant != null && role.getTenantId() != null && !myTenant.equals(role.getTenantId()))) {
                     throw new BusinessException(403, "无权绑定平台全局角色或他租户角色");
+                }
+            } else if (role != null && "TENANT".equals(role.getScope())) {
+                // 超管绑定 TENANT 角色：须与被操作用户的租户一致（org 路径=会话租户）
+                Long userTenant = TenantContextHolder.isTenantScoped() ? sessionTenant
+                        : (baseMapper.selectById(userId) != null
+                                ? baseMapper.selectById(userId).getTenantId() : sessionTenant);
+                if (role.getTenantId() == null || userTenant == null
+                        || !role.getTenantId().equals(userTenant)) {
+                    throw new BusinessException(403,
+                            "不得绑定他租户的租户私有角色: roleId=" + roleId);
                 }
             }
             SysUserRole link = new SysUserRole();
