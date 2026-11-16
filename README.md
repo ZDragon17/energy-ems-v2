@@ -143,6 +143,8 @@ docker compose up -d
 
 **后端**（需 JDK 21、本机 PG+Redis）：
 ```bash
+# 首次：用超管初始化库/角色/TimescaleDB（幂等；无 TimescaleDB 时去掉脚本里的扩展与授权段即可走分区兜底）
+psql -h 127.0.0.1 -U postgres -d postgres -v pw="$DB_PASSWORD" -f deploy/sql/local-pg-init.sql
 cd backend
 mvn -DskipTests package
 java -jar target/energy-admin.jar          # 默认 8081；连 localhost:5432/energy_ems
