@@ -35,7 +35,7 @@
 | 时序数据存储 | 已实现（11-16 复核更新） | TimescaleDB hypertable 已启用（V5/V23 迁移）；本机空库 Flyway 全量迁移实测 device_telemetry 为 hypertable、8 个 chunk 已压缩、4 个策略 job；满规模基准见 TECH-DEBT 11-03 条目 |
 | 密码 BCrypt | 已实现 | sys_user 密文 $2b$10$（V2 种子）；Sa-Token BCrypt 校验 |
 | 站点隔离/越权防护 | 已实现 | assertSiteVisible + 403（GlobalExceptionHandler SecurityException handler） |
-| XSS 过滤 | 已实现 | XssFilter（参数三入口转义，跳过 multipart，JSON body 由 Jackson 处理） |
+| XSS 防护 | 已实现（输出端编码） | 2026-11-16 起以输出端编码为准：前端全部走 Vue 文本插值（自动转义），ESLint `vue/no-v-html: error` 禁止 `v-html`；后端无服务端 HTML 出口。原 XssFilter（只转义 query/form 参数，对 JSON body 无效且会改写搜索关键字中的 `& < ' "`）已删除 |
 | 登录限流 | 已实现 | LoginRateLimiter：同用户名 60s 窗口 5 次失败封锁，fail-open（Redis 故障放行），7 单测 |
 | 敏感信息环境变量化 | 已实现 | DB_PASSWORD/REDIS_PASSWORD 均 ${ENV:默认}（dev 带本地默认、prod 强制注入）；无明文 secret（G7 全仓核查） |
 | 遥测上报鉴权 | 已实现（11-16 复核更新） | HTTP 入口须持有效设备 API-Key 且归属上报 SN，否则 401（TelemetryService.java:64，DeviceApiKeyService）；MQTT 通道走 EMQX authn/authz（EmqxHookController） |
