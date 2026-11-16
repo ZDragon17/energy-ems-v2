@@ -1,5 +1,6 @@
 package com.energy.common.config;
 
+import com.energy.common.security.AccessCodes;
 import org.springframework.util.AntPathMatcher;
 
 import java.util.List;
@@ -57,6 +58,9 @@ public final class ModuleAccessRules {
     }
 
     /** 顺序敏感：更具体的规则在前 */
+    /** 平台管理面模块码（与角色码 admin 同字面不同义，见 AccessCodes）。 */
+    private static final String ADMIN = AccessCodes.MODULE_PLATFORM_ADMIN;
+
     private static final List<Rule> RULES = List.of(
             // 认证（登录/登出/当前用户：Sa-Token 登录拦截器已强制登录态，模块无关）
             pub("/api/auth/login"),
@@ -71,9 +75,9 @@ public final class ModuleAccessRules {
             // 光储充：概览/营收/储能/充电桩看板；充电定价也在后台站点管理页配置
             any("/api/dashboard/evcs-*", "evcs"),
             any("/api/dashboard/chargers", "evcs"),
-            any("/api/evcs/**", "evcs", "admin"),
+            any("/api/evcs/**", "evcs", ADMIN),
             // 站点就绪度清单（站点管理页的引导）：随资产积木（asset）与平台管理（admin）
-            any("/api/dashboard/site-readiness", "asset", "admin"),
+            any("/api/dashboard/site-readiness", "asset", ADMIN),
             // 能耗 / 收益 / 大屏 专属看板
             any("/api/dashboard/energy-ranking", "energy"),
             any("/api/dashboard/revenue-monthly", "revenue"),
@@ -96,25 +100,25 @@ public final class ModuleAccessRules {
             any("/api/devices/strategy", "storage", "evcs"),
             any("/api/devices/*/strategy/**", "storage", "evcs"),
             // 产品物模型：策略面板只读引用，增删改归后台
-            read("/api/devices/products/**", "admin", "storage", "evcs"),
-            write("/api/devices/products/**", "admin"),
+            read("/api/devices/products/**", ADMIN, "storage", "evcs"),
+            write("/api/devices/products/**", ADMIN),
             // 产品目录上游维度（设备类型/厂商品牌，V65）：读=登录选型面（模块无关，
             // 与菜单/白标同层）；写=仅平台管理（controller 另有 SUPER_ADMIN 角色门）
             // ——须置于 write("/api/devices/**") 之前
             pubRead("/api/devices/catalog/types"),
             pubRead("/api/devices/catalog/manufacturers"),
-            write("/api/devices/catalog/**", "admin"),
+            write("/api/devices/catalog/**", ADMIN),
             // 设备直连上报（API-Key 认证，非用户会话）——必须置于 write("/api/devices/**") 之前
             pub("/api/devices/telemetry"),
             // 设备实例/生命周期：写（创建/更新/删除/命令/报废/资产记录）= 平台代管（admin）+
             // 客户自助（asset，双角色分离：站点/设备是客户自有资产，服务层 assertSiteVisible 隔离）；
             // 读（列表/详情/状态/生命周期查询）为公共——服务层 assertSiteVisible 已做站点级隔离
-            write("/api/devices/**", "admin", "asset"),
+            write("/api/devices/**", ADMIN, "asset"),
             pub("/api/devices/**"),
             // 设备 API-Key 管理：签发/吊销/轮换（拿明文即可伪造设备上报）——客户自助接入自己设备
             // 与平台代管双归属（asset/admin），服务端签发记录归属
-            any("/api/device-auth/devices/**/keys", "admin", "asset"),
-            any("/api/device-auth/keys/**", "admin", "asset"),
+            any("/api/device-auth/devices/**/keys", ADMIN, "asset"),
+            any("/api/device-auth/keys/**", ADMIN, "asset"),
             // 设备认证通道（EMQX 回调 / 设备 verify）：非用户会话，公共
             pub("/api/device-auth/verify"),
             pub("/api/device-auth/emqx/**"),
@@ -122,7 +126,7 @@ public final class ModuleAccessRules {
             read("/api/alert/records/**", "alert", "dashboard", "bigscreen"),
             write("/api/alert/records/**", "alert"),
             any("/api/alert/rules/**", "alert"),
-            any("/api/alert/silence/**", "alert", "admin"),
+            any("/api/alert/silence/**", "alert", ADMIN),
             // 租户级站外通知渠道（webhook）：随告警积木，控制器另有管理员角色门
             any("/api/alert/channels/**", "alert"),
             // ---- 付费模块（premium）：租户须开通对应模块（或 admin 平台模块）才可访问；
@@ -148,37 +152,37 @@ public final class ModuleAccessRules {
             pub("/api/realtime/stream"),
             // 组织管理（客户侧用户/角色自助，服务层按会话租户分流+越权防线）；
             // 平台全视角走 /api/users、/api/system/roles（纯 admin 门，超管专属）
-            any("/api/org/**", "admin", "asset"),
+            any("/api/org/**", ADMIN, "asset"),
             // 模块目录（签发/授权页共享）：平台侧专属
-            any("/api/licenses/catalog", "admin"),
+            any("/api/licenses/catalog", ADMIN),
             // 模块授权自助视图与激活码激活：租户侧功能模块页查看授权/输入激活码自助开通，
             // 平台侧（admin）代看代操作同样放行；签发/续费/吊销仍归平台侧（角色另加 SUPER_ADMIN）
-            read("/api/licenses/status/**", "dashboard", "admin"),
-            any("/api/licenses/activate/**", "dashboard", "admin"),
-            any("/api/licenses/generate", "admin"),
-            any("/api/licenses/grant", "admin"),
-            any("/api/licenses/revoke", "admin"),
+            read("/api/licenses/status/**", "dashboard", ADMIN),
+            any("/api/licenses/activate/**", "dashboard", ADMIN),
+            any("/api/licenses/generate", ADMIN),
+            any("/api/licenses/grant", ADMIN),
+            any("/api/licenses/revoke", ADMIN),
             // 客户管理/租户开通（平台方计费与客户全流程）：平台侧专属
-            any("/api/tenants/**", "admin"),
+            any("/api/tenants/**", ADMIN),
             // 平台运营概览：平台方专属
-            any("/api/platform/**", "admin"),
+            any("/api/platform/**", ADMIN),
             // 后台管理
-            any("/api/system/**", "admin"),
-            any("/api/operation-logs/**", "admin"),
+            any("/api/system/**", ADMIN),
+            any("/api/operation-logs/**", ADMIN),
             // 用户-站点绑定：客户自服务（org 域，用户/站点服务层按会话租户分流校验）+ 平台代管双归属；
             // 须置于 /api/users/**（admin 专属）之前——租户侧 UserSites 页（asset 模块）依赖
-            any("/api/users/*/sites", "admin", "asset"),
-            any("/api/users/**", "admin"),
-            any("/api/tariff/**", "admin", "asset"),
+            any("/api/users/*/sites", ADMIN, "asset"),
+            any("/api/users/**", ADMIN),
+            any("/api/tariff/**", ADMIN, "asset"),
             // 白标读自身租户配置：GET/HEAD 登录即可读（前端主框架品牌来源，不绑业务模块，
             // 服务端按会话租户返回，无 tenantId 参数不可跨租户读）；写（PUT）继续 admin 平台门
             pubRead("/api/white-label"),
-            any("/api/white-label", "admin"),
+            any("/api/white-label", ADMIN),
             // 白标公开读（匿名登录页加载，固定平台租户，排除在上下文恢复拦截器外）
             pub("/api/white-label/public"),
             // 站点列表被各页选择器共用（公共读，服务层 assertSiteVisible 隔离）；
             // 写 = 平台代管（admin）+ 客户自助（asset，服务层可见性守卫）
-            write("/api/sites/**", "admin", "asset"),
+            write("/api/sites/**", ADMIN, "asset"),
             pub("/api/sites/**")
     );
 

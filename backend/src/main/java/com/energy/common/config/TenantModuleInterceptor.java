@@ -2,6 +2,7 @@ package com.energy.common.config;
 
 import com.energy.common.context.TenantContext;
 import com.energy.common.context.TenantContextHolder;
+import com.energy.common.security.AccessCodes;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.spi.TenantModuleProvider;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,7 +43,7 @@ public class TenantModuleInterceptor implements HandlerInterceptor {
         // 含 admin 但有业务积木旁路的接口（如 /api/evcs/** = evcs|admin）不在此列——
         // 客户租户开通对应业务积木即可用（充电定价等后台页读端）。
         // 超管豁免（平台运维需要全量）。无会话（单测/系统调用）fail-closed 按客户侧拒。
-        if (required.size() == 1 && required.contains("admin") && !TenantContextHolder.isSuperAdmin()) {
+        if (required.size() == 1 && required.contains(AccessCodes.MODULE_PLATFORM_ADMIN) && !TenantContextHolder.isSuperAdmin()) {
             throw new BusinessException(403, "平台管理功能仅平台方可用");
         }
         Long tenantId = TenantContext.getTenantId();

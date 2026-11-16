@@ -1,6 +1,7 @@
 package com.energy.common.context;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.energy.common.security.AccessCodes;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -122,7 +123,7 @@ public final class TenantContextHolder {
      */
     public static boolean isAdmin() {
         try {
-            return StpUtil.hasRole("admin");
+            return StpUtil.hasRole(AccessCodes.ROLE_TENANT_ADMIN);
         } catch (Exception e) {
             return false;
         }
