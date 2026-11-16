@@ -2,6 +2,7 @@
 
 > 对照《能源EMS系统全量开发提示词》逐条核对。状态：已实现 / 部分 / 偏差 / 未做。
 > 生成于 2026-10-30 过夜执行，证据为文件路径:行号 或 实测输出。
+> 2026-11-16 复核：仅更新时序存储、遥测鉴权、备份三条及末尾遗留建议；其余条目仍为 10-30 口径，未逐条复测。
 
 ## 4. 功能模块（8 模块）
 
@@ -31,14 +32,14 @@
 
 | 项 | 状态 | 证据 / 说明 |
 |---|---|---|
-| 时序数据存储 | 偏差 | PostgreSQL 表已建；TimescaleDB hypertable 未启用（V1 注释保留 create_hypertable 语句，现网未启用，保持一致） |
+| 时序数据存储 | 已实现（11-16 复核更新） | TimescaleDB hypertable 已启用（V5/V23 迁移）；本机空库 Flyway 全量迁移实测 device_telemetry 为 hypertable、8 个 chunk 已压缩、4 个策略 job；满规模基准见 TECH-DEBT 11-03 条目 |
 | 密码 BCrypt | 已实现 | sys_user 密文 $2b$10$（V2 种子）；Sa-Token BCrypt 校验 |
 | 站点隔离/越权防护 | 已实现 | assertSiteVisible + 403（GlobalExceptionHandler SecurityException handler） |
 | XSS 过滤 | 已实现 | XssFilter（参数三入口转义，跳过 multipart，JSON body 由 Jackson 处理） |
 | 登录限流 | 已实现 | LoginRateLimiter：同用户名 60s 窗口 5 次失败封锁，fail-open（Redis 故障放行），7 单测 |
 | 敏感信息环境变量化 | 已实现 | DB_PASSWORD/REDIS_PASSWORD 均 ${ENV:默认}（dev 带本地默认、prod 强制注入）；无明文 secret（G7 全仓核查） |
-| 遥测上报鉴权 | 偏差（已记录） | 设备通道按 SN 白名单设计（生产走 MQTT+EMQX 认证）；HTTP 入口无设备级 API-Key，列为遗留建议 |
-| 备份策略 | 未做 | 原始需求 30 天备份：属部署运维项，docker-compose 层面未配 pg_dump cron，列入遗留 |
+| 遥测上报鉴权 | 已实现（11-16 复核更新） | HTTP 入口须持有效设备 API-Key 且归属上报 SN，否则 401（TelemetryService.java:64，DeviceApiKeyService）；MQTT 通道走 EMQX authn/authz（EmqxHookController） |
+| 备份策略 | 部分（11-16 复核更新） | deploy/backup-rotation.ps1：pg_dump -Fc 全量 + pg_restore -l 校验 + 30 天轮转；未接入 docker-compose，生产需自行配每日 02:00 计划任务 |
 
 ## 7. 工程规范
 
@@ -70,8 +71,8 @@
 
 ## 遗留建议（超出今夜范围，按优先级）
 
-1. 遥测 HTTP 入口加设备 API-Key（P1 安全）
-2. TimescaleDB hypertable + 压缩策略（数据量上来前完成）
-3. @OpLog 异步化（登录 P95 从贴线降到 BCrypt 下限 ~60ms）
-4. 备份 cron（pg_dump 30 天轮转）
-5. 户用 APP（P2，未动）
+1. ~~遥测 HTTP 入口加设备 API-Key（P1 安全）~~ 已还（11-16 复核）
+2. ~~TimescaleDB hypertable + 压缩策略~~ 已还（11-16 复核）
+3. @OpLog 异步化（登录 P95 从贴线降到 BCrypt 下限 ~60ms）（11-16 未复核）
+4. 备份 cron：脚本已有（deploy/backup-rotation.ps1），待生产配置计划任务并接入 compose
+5. 户用 APP（P2）（11-16 未复核；现有 mobile/ 为 uni-app 端，范围未核对）
