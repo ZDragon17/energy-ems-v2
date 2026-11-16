@@ -51,7 +51,7 @@ abstract class AccessITBase extends AbstractIT {
         return String.valueOf(data.get("token"));
     }
 
-    /** 业务信封 code（HTTP 恒 200，错误码在 body.code）。 */
+    /** 业务信封 code（错误时 HTTP 状态码与 body.code 同值，ResultStatusAdvice）。 */
     protected int code(ResponseEntity<Map> resp) {
         Object c = resp.getBody().get("code");
         return c instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(c));

@@ -121,6 +121,42 @@ function releaseDedup(config?: InternalAxiosRequestConfig) {
   }
 }
 
+interface Envelope {
+  code: number
+  message?: string
+}
+
+/** 从响应体取 { code, message } 信封；Blob 体（导出接口）先按 JSON 解析。非信封返回 null（如网关的 HTML 错误页） */
+async function readEnvelope(data: unknown): Promise<Envelope | null> {
+  let raw = data
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    try {
+      raw = JSON.parse(await data.text())
+    } catch {
+      return null
+    }
+  }
+  if (raw && typeof raw === 'object' && typeof (raw as Envelope).code === 'number') {
+    return raw as Envelope
+  }
+  return null
+}
+
+/** 业务错误统一出口：401 清会话跳登录，403 越权提示，其余按后端文案提示 */
+function rejectEnvelope(code: number, message?: string): Promise<never> {
+  if (code === 401) {
+    expireSession()
+    return Promise.reject(new Error(message || 'Error'))
+  }
+  if (code === 403) {
+    ElMessage.error(message || '无权限')
+    return Promise.reject(new Error(message || '无权限'))
+  }
+  toastError(message || '请求失败')
+  console.error('API Error:', message)
+  return Promise.reject(new Error(message || 'Error'))
+}
+
 service.interceptors.response.use(
   (response: AxiosResponse) => {
     releaseDedup(response.config)
@@ -154,29 +190,21 @@ service.interceptors.response.use(
       if (data.code === 0 || data.code === 200) {
         return data.data
       }
-      // 业务码 401：登录态失效（后端全局异常处理器返回 HTTP 200 + 业务码），清 token 跳登录页
-      if (data.code === 401) {
-        expireSession()
-        return Promise.reject(new Error(data.message || 'Error'))
-      }
-      // 业务码 403：越权访问，统一提示
-      if (data.code === 403) {
-        ElMessage.error(data.message || '无权限')
-        return Promise.reject(new Error(data.message || '无权限'))
-      }
-      // 其余业务错误：统一提示（页面可自行 catch 做额外处理）
-      toastError(data.message || '请求失败')
-      console.error('API Error:', data.message)
-      return Promise.reject(new Error(data.message || 'Error'))
+      return rejectEnvelope(data.code, data.message)
     }
     return data
   },
-  (error) => {
+  async (error) => {
     // 防重复提交拦截的静默拒绝：不弹提示（双击场景弹窗反而是噪音）
     if (error && (error as { __dedup?: boolean }).__dedup) {
       return Promise.reject(error)
     }
     releaseDedup(error?.config)
+    // 后端错误现在带真实 HTTP 状态码，同时 body 仍是 { code, message } 信封：优先取后端原文
+    const env = await readEnvelope(error.response?.data)
+    if (env) {
+      return rejectEnvelope(env.code, env.message)
+    }
     const status = error.response?.status
     if (status === 401) {
       expireSession()

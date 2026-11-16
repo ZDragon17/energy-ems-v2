@@ -54,7 +54,7 @@ export function clearToken() {
   uni.removeStorageSync(TOKEN_KEY)
 }
 
-/** 登录态失效：清本地态并回登录页（后端 Sa-Token 失效时返回 HTTP 200 + code 401） */
+/** 登录态失效：清本地态并回登录页（后端 Sa-Token 失效时返回 HTTP 401 + 信封 code 401） */
 function handleUnauthorized(reject: (e: Error) => void) {
   clearToken()
   uni.removeStorageSync(ROLES_KEY)

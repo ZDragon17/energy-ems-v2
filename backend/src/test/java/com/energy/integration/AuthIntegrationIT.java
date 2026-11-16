@@ -54,11 +54,11 @@ class AuthIntegrationIT extends AbstractIT {
         assertEquals("超级管理员", meData.get("nickname"), "admin 昵称应为「超级管理员」");
 
         // 3. 不带 token 访问 /api/sites，应被拒绝
-        //    注意：全局异常处理器把 NotLoginException 转成 HTTP 200 + body.code=401
+        //    注意：全局异常处理器把 NotLoginException 转成 HTTP 401 + body.code=401（ResultStatusAdvice 同步真实状态码）
         ResponseEntity<Map> anonResp = restTemplate.exchange(
                 "/api/sites", HttpMethod.GET,
                 new HttpEntity<>(new HttpHeaders()), Map.class);
-        assertEquals(200, anonResp.getStatusCode().value());
+        assertEquals(401, anonResp.getStatusCode().value());
         assertEquals(401, anonResp.getBody().get("code"),
                 "未带 token 访问受保护接口应返回业务码 401");
     }
