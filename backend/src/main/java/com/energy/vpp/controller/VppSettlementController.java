@@ -65,6 +65,7 @@ public class VppSettlementController {
      * @return 预览结果
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @com.energy.system.aop.NoAudit("只预览不落库")
     @PostMapping("/{id}/corrections/preview")
     public Result<CorrectionPreviewResult> previewCorrection(@PathVariable Long id,
                                                              @Valid @RequestBody CorrectionPreviewRequest req) {

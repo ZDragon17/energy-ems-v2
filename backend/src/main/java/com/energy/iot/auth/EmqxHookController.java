@@ -28,6 +28,7 @@ public class EmqxHookController {
      * @param body {"username": SN 或平台账号, "password": API-Key 或平台口令}
      * @return {"result": "allow|deny", "is_superuser": bool}
      */
+    @com.energy.system.aop.NoAudit("EMQX 每次连接回调，量大且为设备凭证校验")
     @PostMapping("/authn")
     public Map<String, Object> authn(@RequestBody Map<String, String> body) {
         EmqxAuthService.AuthnResult r = emqxAuthService.authenticate(body.get("username"), body.get("password"));
@@ -40,6 +41,7 @@ public class EmqxHookController {
      * @param body {"username": ..., "topic": ..., "action": "publish|subscribe"}
      * @return {"result": "allow|deny"}
      */
+    @com.energy.system.aop.NoAudit("EMQX 每次订阅/发布回调，量大且为设备凭证校验")
     @PostMapping("/authz")
     public Map<String, Object> authz(@RequestBody Map<String, String> body) {
         EmqxAuthService.Decision d = emqxAuthService.authorize(

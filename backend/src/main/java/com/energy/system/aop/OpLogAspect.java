@@ -83,6 +83,29 @@ public class OpLogAspect {
      */
     @Around("@annotation(opLog)")
     public Object around(ProceedingJoinPoint joinPoint, OpLog opLog) throws Throwable {
+        return audit(joinPoint, opLog.module(), opLog.action());
+    }
+
+    /**
+     * 默认审计：@RestController 里所有写方法（POST/PUT/DELETE/PATCH），未标 @OpLog 也未 @NoAudit 豁免的，
+     * 模块与动作取 Javadoc 首句，缺失时退化为"请求方法 + 路径模式"。
+     *
+     * @param joinPoint 连接点
+     * @return 目标方法返回值
+     * @throws Throwable 目标方法异常
+     */
+    @Around("@within(org.springframework.web.bind.annotation.RestController)"
+            + " && (@annotation(org.springframework.web.bind.annotation.PostMapping)"
+            + " || @annotation(org.springframework.web.bind.annotation.PutMapping)"
+            + " || @annotation(org.springframework.web.bind.annotation.DeleteMapping)"
+            + " || @annotation(org.springframework.web.bind.annotation.PatchMapping))"
+            + " && !@annotation(com.energy.system.aop.OpLog)"
+            + " && !@annotation(com.energy.system.aop.NoAudit)")
+    public Object aroundDefaultWrite(ProceedingJoinPoint joinPoint) throws Throwable {
+        return audit(joinPoint, null, null);
+    }
+
+    private Object audit(ProceedingJoinPoint joinPoint, String module, String action) throws Throwable {
         long start = System.currentTimeMillis();
         Object result = null;
         Throwable error = null;
@@ -94,7 +117,7 @@ public class OpLogAspect {
             throw t;
         } finally {
             try {
-                SysOperationLog entity = buildLog(joinPoint, opLog, System.currentTimeMillis() - start, error);
+                SysOperationLog entity = buildLog(joinPoint, module, action, System.currentTimeMillis() - start, error);
                 logExecutor.execute(() -> {
                     try {
                         operationLogService.save(entity);
@@ -114,18 +137,19 @@ public class OpLogAspect {
      * 在请求线程内组装日志实体（依赖 Sa-Token 与 RequestContextHolder 上下文）。
      *
      * @param joinPoint 连接点
-     * @param opLog     注解
+     * @param module    模块（null 时按 Javadoc / 类名推断）
+     * @param action    动作（null 时按 Javadoc / 请求方法 + 路径推断）
      * @param costMs    耗时
      * @param error     目标方法抛出的异常（可能为 null）
      * @return 已填好的日志实体（尚未落库）
      */
-    private SysOperationLog buildLog(ProceedingJoinPoint joinPoint, OpLog opLog, long costMs, Throwable error) {
+    private SysOperationLog buildLog(ProceedingJoinPoint joinPoint, String module, String action, long costMs, Throwable error) {
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         SysOperationLog entity = new SysOperationLog();
         entity.setTenantId(TenantContext.getTenantId() == null ? 1L : TenantContext.getTenantId());
-        entity.setModule(opLog.module());
-        String action = opLog.action() + (error == null ? "" : "（失败）");
-        entity.setAction(action);
+        entity.setModule(module != null ? module : defaultModule(signature));
+        String resolvedAction = action != null ? action : defaultAction(signature);
+        entity.setAction(resolvedAction + (error == null ? "" : "（失败）"));
         entity.setMethod(signature.getDeclaringType().getName() + "." + signature.getName());
         entity.setParams(safeParams(joinPoint.getArgs()));
         entity.setIp(resolveIp());
@@ -145,6 +169,26 @@ public class OpLogAspect {
             }
         }
         return entity;
+    }
+
+    private static String defaultModule(MethodSignature signature) {
+        Class<?> type = signature.getDeclaringType();
+        String summary = OpenApiJavadocCustomizer.classSummary(type);
+        return summary.isEmpty() ? type.getSimpleName().replaceFirst("Controller$", "") : summary;
+    }
+
+    private static String defaultAction(MethodSignature signature) {
+        String summary = OpenApiJavadocCustomizer.methodSummary(signature.getMethod());
+        if (!summary.isEmpty()) {
+            return summary;
+        }
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            HttpServletRequest request = attrs.getRequest();
+            Object pattern = request.getAttribute(
+                    org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+            return request.getMethod() + " " + (pattern != null ? pattern : request.getRequestURI());
+        }
+        return signature.getName();
     }
 
     /**

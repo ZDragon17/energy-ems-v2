@@ -65,6 +65,14 @@ public class OpenApiJavadocCustomizer {
         };
     }
 
+    static String methodSummary(java.lang.reflect.Method method) {
+        return firstSentence(FORMATTER.format(RuntimeJavadoc.getJavadoc(method).getComment()));
+    }
+
+    static String classSummary(Class<?> type) {
+        return firstSentence(FORMATTER.format(RuntimeJavadoc.getJavadoc(type).getComment()));
+    }
+
     private static boolean hasExplicitTag(HandlerMethod handlerMethod) {
         return handlerMethod.getBeanType().isAnnotationPresent(io.swagger.v3.oas.annotations.tags.Tag.class);
     }

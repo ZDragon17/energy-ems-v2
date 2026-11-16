@@ -139,6 +139,7 @@ public class DeviceInstanceController {
      * 数据上报入口（HTTP 直连：设备凭 API-Key 认证，非用户登录态；
      * MQTT 订阅路径不经此端点）。
      */
+    @com.energy.system.aop.NoAudit("设备高频遥测上报，量大且已有 API-Key 鉴权")
     @PostMapping("/telemetry")
     public Result<Void> report(@org.springframework.web.bind.annotation.RequestHeader(
                                        value = org.springframework.http.HttpHeaders.AUTHORIZATION,

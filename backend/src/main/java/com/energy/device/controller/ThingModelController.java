@@ -40,6 +40,7 @@ public class ThingModelController {
      * 校验物模型结构（发布前预检）。
      */
     @SaCheckRole("SUPER_ADMIN")
+    @com.energy.system.aop.NoAudit("只读校验，不改数据")
     @PostMapping("/validate")
     public Result<Boolean> validate(@RequestBody PublishRequest req) {
         thingModelService.validate(req.getModelJson());
