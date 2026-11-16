@@ -78,6 +78,8 @@ public class AuthServiceImpl implements IAuthService {
     public LoginVO login(LoginReq req) {
         // 撞库防护：窗口内失败达阈值的账号直接拒绝，不再查库
         loginRateLimiter.checkBlocked(req.getUsername());
+        // 登录是系统行为：按用户名查人时尚无租户身份，必须旁路租户行级插件
+        TenantContext.setCrossTenant(true);
         LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
         qw.eq(SysUser::getUsername, req.getUsername());
         SysUser user = userMapper.selectOne(qw);
@@ -101,6 +103,8 @@ public class AuthServiceImpl implements IAuthService {
         List<Long> visibleSiteIds = visibleSitesProvider.visibleSiteIds(user.getId());
         TenantContext.setTenantId(user.getTenantId());
         TenantContext.setUserId(user.getId());
+        // 登录流程是系统行为（取权限/角色/模块），不受租户行级插件过滤；后续请求由拦截器按真实身份恢复
+        TenantContext.setCrossTenant(true);
         TenantContext.setVisibleSiteIds(
                 visibleSiteIds == null ? null : new HashSet<>(visibleSiteIds));
         SaTokenConfigure.storeSession(user.getTenantId(),

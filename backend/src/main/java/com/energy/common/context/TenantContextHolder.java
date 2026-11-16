@@ -52,7 +52,10 @@ public final class TenantContextHolder {
     public static void restoreFromSession() {
         TenantContext.setTenantId(getSessionLong(SESSION_TENANT_ID));
         TenantContext.setUserId(StpUtil.getLoginIdAsLong());
+        // 判定超管要查角色表，这几次查询本身不能被租户行级插件过滤，先旁路再落定
+        TenantContext.setCrossTenant(true);
         TenantContext.setVisibleSiteIds(getSessionSiteIds());
+        TenantContext.setCrossTenant(isSuperAdmin());
     }
 
     /**

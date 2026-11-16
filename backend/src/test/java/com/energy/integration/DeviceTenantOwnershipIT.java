@@ -12,6 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 设备站点归属（真实 Spring/PG/HTTP）：
@@ -139,7 +140,9 @@ class DeviceTenantOwnershipIT extends AccessITBase {
         String dirtySn = "IT-OWN-DIRTY-" + System.nanoTime();
         Long dirtyId = createDevice(dirtySn, OWN_SITE_A, adminToken);
         jdbcTemplate.update("UPDATE device_instance SET tenant_id = ? WHERE id = ?", CUSTOMER_TENANT, dirtyId);
-        assertEquals(403, code(get("/api/devices/" + dirtyId, opsToken)), "租户不一致的设备应拒绝读取");
+        // 租户行级插件先把他租户行隐藏（404 按不存在处理），服务层 403 护栏是后一道；任一都算拒绝
+        int dirtyCode = code(get("/api/devices/" + dirtyId, opsToken));
+        assertTrue(dirtyCode == 403 || dirtyCode == 404, "租户不一致的设备应拒绝读取, 实际 code=" + dirtyCode);
         assertEquals(0, code(get("/api/devices/" + dirtyId, adminToken)), "超管仍可读取（护栏仅对非超管）");
     }
 

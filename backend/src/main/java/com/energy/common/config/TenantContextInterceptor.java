@@ -20,6 +20,8 @@ public class TenantContextInterceptor implements HandlerInterceptor {
      */
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // SSE 等异步请求的 afterCompletion 可能落在别的线程，原线程会残留上一请求的上下文；入口先清
+        TenantContext.clear();
         try {
             TenantContextHolder.restoreFromSession();
         } catch (NotLoginException e) {

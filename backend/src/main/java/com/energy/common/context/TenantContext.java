@@ -14,6 +14,7 @@ public final class TenantContext {
     private static final ThreadLocal<Long> TENANT = new ThreadLocal<>();
     private static final ThreadLocal<Set<Long>> SITE_IDS = new ThreadLocal<>();
     private static final ThreadLocal<Long> CURRENT_USER = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> CROSS_TENANT = new ThreadLocal<>();
 
     private TenantContext() {
     }
@@ -72,11 +73,31 @@ public final class TenantContext {
         return CURRENT_USER.get();
     }
 
+    /**
+     * 标记当前请求是否可跨租户（平台超管）。
+     * 由 restoreFromSession 一次性算好，避免租户插件每条 SQL 都查会话角色。
+     *
+     * @param crossTenant true=不受租户行级过滤
+     */
+    public static void setCrossTenant(boolean crossTenant) {
+        CROSS_TENANT.set(crossTenant);
+    }
+
+    /**
+     * 当前请求是否可跨租户。
+     *
+     * @return true=平台超管
+     */
+    public static boolean isCrossTenant() {
+        return Boolean.TRUE.equals(CROSS_TENANT.get());
+    }
+
     /** 清理线程上下文。 */
     public static void clear() {
         TENANT.remove();
         SITE_IDS.remove();
         CURRENT_USER.remove();
+        CROSS_TENANT.remove();
     }
 
     /**
