@@ -46,6 +46,7 @@ mybatis-plus:
     # SQL 日志走 Slf4j（logback），纳入 TraceId 规范；StdOutImpl 会绕过日志框架
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
   global-config:
+    banner: false
     db-config:
       logic-delete-field: deleted
       logic-delete-value: 1
@@ -59,6 +60,7 @@ sa-token:
   is-concurrent: true
   token-style: uuid
   is-log: false
+  is-print: false
   # 传输通道收窄到 header-only：默认 is-read-cookie/body=true 会让 token 出现在
   # Cookie 与 URL 参数——Cookie 通道使「无自定义头的简单请求」免预检携带凭据
   # （CSRF 面），与 Bearer 前缀设计也不自洽（前缀只对 header 读取生效）

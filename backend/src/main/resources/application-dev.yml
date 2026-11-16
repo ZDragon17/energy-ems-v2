@@ -53,6 +53,19 @@ energy:
     llm:
       base-url: ${AI_LLM_BASE_URL:http://127.0.0.1:3425/v1}
 
+# 日志开关（环境变量即可切换，无需改文件）：
+#   LOG_LEVEL=debug  业务代码 DEBUG（如告警链路节点）
+#   LOG_SQL=debug    打印全部 MyBatis SQL（mapper 包不能按前缀通配，故列成 group）
 logging:
+  group:
+    mapper: >
+      com.energy.ai.strategy.mapper,com.energy.alert.mapper,com.energy.billing.engine.mapper,
+      com.energy.billing.mapper,com.energy.carbon.mapper,com.energy.compute.mapper,
+      com.energy.dashboard.mapper,com.energy.device.lifecycle.mapper,com.energy.device.mapper,
+      com.energy.device.thingmodel.mapper,com.energy.evcs.mapper,com.energy.iot.auth.mapper,
+      com.energy.oneline.mapper,com.energy.report.mapper,com.energy.revenue.mapper,
+      com.energy.site.mapper,com.energy.system.mapper,com.energy.tariff.mapper,
+      com.energy.vpp.mapper,com.energy.workorder.mapper
   level:
-    com.energy: debug
+    com.energy: ${LOG_LEVEL:info}
+    mapper: ${LOG_SQL:info}

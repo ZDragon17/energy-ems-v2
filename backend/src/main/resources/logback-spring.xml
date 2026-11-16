@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!-- 格式规范：时间|级别|TraceId|模块|消息；traceId 由 OTel tracing 写入 MDC（32 位 W3C，与响应头 X-Trace-Id 一致；
+    <!-- 提供 %clr 着色转换器；其默认 CONSOLE_LOG_PATTERN 不使用，控制台格式见下方 CONSOLE_PATTERN -->
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <!-- 文件格式规范：时间|级别|TraceId|模块|消息；traceId 由 OTel tracing 写入 MDC（32 位 W3C，与响应头 X-Trace-Id 一致；
          无追踪上下文时由 TraceIdFilter 兜底写 8 位短 ID），无请求上下文（如启动日志）时显示 N/A -->
     <property name="LOG_PATTERN" value="%d{yyyy-MM-dd HH:mm:ss.SSS}|%-5level|%X{traceId:-N/A}|%logger{36}|%msg%n"/>
+    <!-- 控制台：只给人看，短时间 + 着色 + 定宽模块名；有 traceId 时才显示前 8 位 -->
+    <property name="CONSOLE_PATTERN"
+              value="%clr(%d{HH:mm:ss.SSS}){faint} %clr(%-5level) %clr(%-34.34logger{33}){cyan} %replace(%.8X{traceId}){'^(.+)$','[$1] '}%msg%n"/>
     <property name="LOG_FILE" value="logs/energy-ems.log"/>
 
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>${LOG_PATTERN}</pattern>
+            <pattern>${CONSOLE_PATTERN}</pattern>
             <charset>UTF-8</charset>
         </encoder>
     </appender>
@@ -32,5 +38,20 @@
         <appender-ref ref="FILE"/>
     </root>
 
-    <logger name="com.energy" level="DEBUG"/>
+    <!-- com.energy 的级别由 application-*.yml 的 logging.level 决定（dev 默认 info，LOG_LEVEL=debug 打开） -->
+
+    <!-- 启动期第三方框架的流程性 INFO：正常时无信息量，异常会以 WARN/ERROR 出现 -->
+    <logger name="org.hibernate.validator" level="WARN"/>
+    <logger name="org.springframework.integration" level="WARN"/>
+    <logger name="org.springframework.data.repository.config" level="WARN"/>
+    <logger name="org.apache.catalina" level="WARN"/>
+    <logger name="org.apache.coyote" level="WARN"/>
+    <logger name="com.zaxxer.hikari" level="WARN"/>
+    <!-- springdoc 读 Pageable/Sort 的 Javadoc 时的已知无害 NPE（"Graceful exception occurred"，已被其内部吞掉），否则每次生成文档刷 10 段堆栈 -->
+    <logger name="org.springdoc.core.utils.SpringDocAnnotationsUtils" level="ERROR"/>
+    <logger name="org.flywaydb" level="WARN"/>
+    <!-- 保留 Flyway 迁移结果（"Successfully applied N migrations" / "up to date"） -->
+    <logger name="org.flywaydb.core.internal.command.DbMigrate" level="INFO"/>
+    <!-- "PostgreSQL x.y is newer than this version of Flyway" 仅为版本提示，不影响迁移；其余 ERROR 仍可见 -->
+    <logger name="org.flywaydb.core.internal.database.base.Database" level="ERROR"/>
 </configuration>
