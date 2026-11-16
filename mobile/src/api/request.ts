@@ -72,6 +72,11 @@ export function request<T = unknown>(options: RequestOptions): Promise<T> {
       ...header
     }
 
+    // 服务端幂等键：写请求重放（弱网重试/代理重发）不会重复执行
+    if (method !== 'GET' && !finalHeader['Idempotency-Key']) {
+      finalHeader['Idempotency-Key'] = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`
+    }
+
     if (auth) {
       const token = getToken()
       if (token) {

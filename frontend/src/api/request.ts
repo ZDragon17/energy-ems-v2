@@ -98,6 +98,11 @@ service.interceptors.request.use((config: InternalAxiosRequestConfig) => {
       return Promise.reject({ __dedup: true, message: '重复请求已拦截' })
     }
     inFlightWrites.add(key)
+    // 服务端幂等键：传输层重放（代理/网关重试、调用方沿用同一 config 重发）不会重复执行；
+    // 已显式设置时（调用方要跨重试复用同一个键）不覆盖
+    if (!config.headers['Idempotency-Key'] && traceId) {
+      config.headers['Idempotency-Key'] = traceId
+    }
     // key 挂到 config 上，响应拦截器据此释放
     ;(config as { __dedupKey?: string }).__dedupKey = key
   }

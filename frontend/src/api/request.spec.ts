@@ -158,4 +158,18 @@ describe('request 拦截器', () => {
     await expect(service.post('/order', { b: 2, a: 1 }, { adapter: respond({ code: 0 }) }))
       .rejects.toMatchObject({ __dedup: true })
   })
+
+  it('写请求带 Idempotency-Key，GET 不带；已显式设置的不覆盖', async () => {
+    const seen: Record<string, unknown> = {}
+    const capture = (name: string): AxiosAdapter => async (config) => {
+      seen[name] = config.headers['Idempotency-Key']
+      return { data: { code: 0 }, status: 200, statusText: '', headers: {}, config }
+    }
+    await service.post('/idem-a', { n: 1 }, { adapter: capture('post') })
+    await service.get('/idem-a', { adapter: capture('get') })
+    await service.post('/idem-b', { n: 2 }, { adapter: capture('explicit'), headers: { 'Idempotency-Key': 'fixed-key-123' } })
+    expect(String(seen.post)).toMatch(/^[A-Za-z0-9_-]{8,64}$/)
+    expect(seen.get).toBeUndefined()
+    expect(seen.explicit).toBe('fixed-key-123')
+  })
 })
