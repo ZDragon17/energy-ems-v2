@@ -148,3 +148,9 @@
 | 计费失败监控告警的上生产阈值基线复核 | 待试点基线 | 当前阈值为 dev/试点量级（抓取 15s、窗口 5–30min）；上生产前按试点基线复核，尤其缓冲水位 2026-11-13 |
 | AI insight 缓存（InsightService.cache 按 siteId 无上限，ConcurrentHashMap） | 单租户+超管下 siteId 集合极小（≤个位数），多租户 SaaS 化前不构成泄漏面；LLM 未启用时结果不入缓存本就避免了大对象驻留 | 多租户 SaaS 化、租户数 >100 时 |
 | 平台角色 code 同租户内可重复（并发双建两条同 code PLATFORM 角色，无 UNIQUE 约束） | 鉴权无危害（菜单集按角色 id 绑定，StpInterfaceImpl 按 code 聚合角色仅影响登录角色名展示）；admin 锚点按租户隔离导致 code 全局唯一不可行，部分唯一索引（tenant_id, code, scope）需先澄清租户锚点语义 | 前端角色列表出现双行混淆被用户报障时 |
+
+### 租户行级插件与权限矩阵守护（2026-11-16）
+| 项 | 推迟理由 | 决策时点 |
+|---|---|---|
+| 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护；9 处均已有手工租户/站点过滤且有 IT 覆盖，不是已知泄漏，改造面大 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
+| 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
