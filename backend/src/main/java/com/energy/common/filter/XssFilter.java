@@ -23,7 +23,7 @@ import java.util.Map;
  * 避免转义破坏二进制流语义。输出侧转义仍是最终防线，本过滤器堵的是
  * 参数回显 / 存储型 XSS 的常见入口。</p>
  *
- * <p>注册顺序紧随 TraceIdFilter，保证后续限流、鉴权环节看到的已是转义后的参数。</p>
+ * <p>注册顺序在 TraceIdFilter 之前（HIGHEST+1 对 HIGHEST+2），保证后续过滤器与鉴权环节看到的已是转义后的参数。</p>
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)

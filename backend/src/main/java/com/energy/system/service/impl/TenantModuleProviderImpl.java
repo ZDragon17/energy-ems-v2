@@ -66,12 +66,9 @@ public class TenantModuleProviderImpl implements TenantModuleProvider {
         }
         LocalDateTime nowTs = LocalDateTime.now();
         LambdaQueryWrapper<TenantModule> qw = new LambdaQueryWrapper<>();
+        // 取全部 enabled 行，到期与否在下方按 expiresAt 分入 modules / expired
         qw.eq(TenantModule::getTenantId, tenantId)
-                .eq(TenantModule::getEnabled, 1)
-                // 有效 = 永久（NULL）或未到期；过期行单独归入 expired 集合
-                .and(w -> w.isNull(TenantModule::getExpiresAt)
-                        .or().gt(TenantModule::getExpiresAt, nowTs)
-                        .or().le(TenantModule::getExpiresAt, nowTs));
+                .eq(TenantModule::getEnabled, 1);
         Set<String> modules = new HashSet<>();
         Set<String> expired = new HashSet<>();
         for (TenantModule m : tenantModuleMapper.selectList(qw)) {

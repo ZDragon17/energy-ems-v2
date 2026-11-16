@@ -73,8 +73,7 @@ public class ModuleCoverageValidator implements ApplicationRunner {
                             + "（fail-fast：新增接口必须显式归类，公共接口用 pub() 登记）：\n"
                             + String.join("\n", uncovered));
         }
-        log.info("ModuleCoverageValidator: {} 个 /api 端点全部已归类（{} 个 handler 映射）",
-                handlerMethods.size(), handlerMethods.size());
+        log.info("ModuleCoverageValidator: {} 个 handler 映射全部已归类", handlerMethods.size());
     }
 
     /** 兼容 Spring 6.0/6.1：优先 PathPatterns，退化到 Ant Patterns */

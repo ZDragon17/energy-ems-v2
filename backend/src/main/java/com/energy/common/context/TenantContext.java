@@ -5,9 +5,9 @@ import java.util.Set;
 /**
  * 租户与站点上下文（ThreadLocal）。
  *
- * <p>白标阶段单租户，但所有表预留 tenant_id；当前登录用户可见的站点集合由 site 模块写入。
- * 各模块查询业务数据时必须通过 TenantContext 做站点级数据隔离，
- * 禁止跨模块直接读表。</p>
+ * <p>多租户：租户ID、用户ID、可见站点集合由 TenantContextInterceptor 在每个请求开始时
+ * 从 Sa-Token 会话恢复，请求结束清理。各模块查询业务数据时必须通过 TenantContext
+ * 做站点级数据隔离，禁止跨模块直接读表。</p>
  */
 public final class TenantContext {
 
