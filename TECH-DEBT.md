@@ -69,7 +69,7 @@
 | demand（两部制）模式日账单生成直接抛 BusinessException | 需量计费口径（合同最大需量 vs 实际最大需量、需量电价周期）未经业务确认 | 接入两部制计费站点前 |
 | 阶梯（stepped）日账单服务费/其他费用项恒为 0 | 组合计费规则未经业务确认 | 组合计费需求出现时 |
 | ThresholdNode 规则缓存 TTL 60s，规则变更后最长 1 分钟内用旧规则 | 规则变更频率极低，每次查库在告警高频路径上不值 | 规则变更需要即时生效时（改为写时失效） |
-| TelemetryBuffer 失败重投只尝试一次且排到队尾（非队首），队列满时该批丢弃计数 | QoS0 遥测容忍单批丢失，队首重投会放大积压延迟 | 出现真实丢数告警或对接 QoS1 时 |
+| TelemetryBuffer 失败批次回灌队尾，后续冲刷失败仍可再次回灌；每次回灌遇队满则逐帧丢弃并计数。满载入队也可能丢旧帧或新帧，HTTP 200 不表示持久化成功 | 当前为内存有界队列的 QoS0 语义，没有持久化接受确认或可靠重放；队首重投会放大积压延迟 | 摄入需要结算级可靠交付或出现丢数告警时，统一评审持久化队列、接受确认和幂等 |
 | 心跳节流 10s 粒度，设备状态机最快 10s 才落一次心跳写 | 高频心跳写库纯浪费，10s 已满足离线判定（扫描阈值 60s） | 设备在线率需要秒级精度时 |
 | VppDispatch 月度查询全表捞后在内存过滤月份 | 签约数据量小（运营侧人工录入），SQL 层过滤收益为零 | 签约量上千后改 SQL 条件 |
 | mqtt clientId 多实例互踢未处理（已留 `mqtt.client-id-suffix` 缝） | 单节点部署（ADR-005），多实例才会触发 EMQX 踢线 | 扩多实例时每实例配独立 suffix + 定时任务上 leader 锁 |
@@ -80,9 +80,7 @@
 | 当月 1 号生成当月月账单覆盖约束退化为零（1 天数据也通过） | requiredEnd=today-1 在月初为上月末，合法但覆盖区间未落字段，前端无从感知只覆盖 1 天 | BillMonthly 增加覆盖区间字段或状态标注 |
 | 无设备 ts 的遥测帧批写失败重投后时间戳平移为重试成功时刻 | 需先发生批写失败才触发；跨自然日边界的帧会进错日窗口 | 计费口径发现 importKwh 逐时偏差时（帧入队时固化 ts） |
 | BillingJobService 只 catch Exception，Error（OOM 等）终态不回写 | Error 后进程通常已不可信，靠 15min stale 接管收敛 | 出现真实 Error 残留时改 catch Throwable + ExceptionUnwrapper |
-| TelemetryBuffer.flush 与账单长任务共池（4 线程），极端重叠时 flush 被挤出靠 20k 队列吸收 | 每月 1 日 00:30/01:00 双账单任务 + 两个 5min fixedRate 恰好同时才占满 | 高频遥测场景给 flush 配独立单线程调度器 |
 | ArchUnit 切片只到一级包（模块内子包互环不监控）；账本锚定行号，环内文件重构需先预期 refreeze | 一级包已覆盖本期全部已知环；refreeze 有显式流程（-Darchunit.freeze.refreeze=true） | 模块内子包开始出现互环苗头时升级切片粒度 |
-| 物模型 `ThingModelService.publish` 不校验产品存在（多租户归属校验专项的剩余项；其余裸 id 校验与 tenantId 硬编码已于 11-03 还清，见「本期已还」） | 单租户（白标）阶段无现实危害（安全复审 P2-2 评定）；上线多租户前必须收口 | 多租户/多应用实例上线前专项 |
 | 租户模块裁剪：模块停用经 60s 进程内缓存生效（`energy.tenant-module.cache-ttl-seconds`）。原登记的「未命中规则默认公共放行」已由 `ModuleCoverageValidator` 启动期 fail-fast 还清（11-03，见「本期已还」）；剩余的「登记错误/宽兜底」见下方平台级迁移批次新增表 | 停用模块最长 60s 后才拦截，属可接受的最终一致 | 有「停用即时生效」合规要求时改为事件驱动失效缓存 |
 | /api/device-auth/verify 匿名无限流 | 密钥空间 62^32 暴力破解不可行，属防御纵深；登录口已有 LoginRateLimiter | verify 暴露公网且有监控告警需求时复用 LoginRateLimiter |
 | Spring Boot 3.3.5→3.5.14+ 整体升级 | 3.3 线 2025-06 EOL；Framework 6.1 半数 CVE 命中在 6.1 线无 OSS 补丁（a847eca 已用 property 覆盖压住 Tomcat/Jackson/PG 驱动，剩余命中在本项目场景不可触发） | 下次计划内大版本升级（升完核对 Jackson 托管 ≥2.21.8） |
@@ -154,6 +152,17 @@
 |---|---|---|
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
+
+### 设备接入到遥测落库走查（2026-11-17，第 4 站）
+
+当前遥测冲刷器使用独立单线程调度器，不与账单共享调度池；`ThingModelService.publish` 在事务中核对产品存在，异常会回滚版本插入。这两项不再列为未偿还债。HTTP 主线的设备身份、通用帧校验、队列、缓存和落库按当前代码区分；普通 PostgreSQL 验证不等于 TimescaleDB / EMQX / Kafka 部署验收。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| 物模型发布未接到设备版本绑定和 HTTP 摄入校验 | `device_instance` 仅关联 product_id，没有固定版本号；`TelemetryService.validateFrame` 只检查字段格式与整数位宽，不验证指标定义、单位、业务范围 | 接真实厂商前统一定义设备模型版本、兼容发布和按通道校验策略，不能把现有版本表描述为设备已锁定快照 |
+| 设备产品引用只校验必填 | `DeviceInstanceService.create/update` 未检查产品存在或启用，迁移脚本也未建立到 product_template 的外键；本项为源码核对，未据此声称已复现全部后果 | 设备录入完整性改造时复用共享产品目录的有效性检查，覆盖不存在、禁用及软删产品 |
+| 实时状态只有整键 TTL，没有字段级采集时间 | soc、activePower、temperature 任一指标会刷新同一 Redis Hash 的 TTL；持续上报一个指标可保留另一个较旧指标 | 页面需要逐指标新鲜度时记录采集时间并按字段判断，不能仅根据整键存活认定全部新鲜 |
+| 看板 SOC 正常缓存缺失不回查数据库 | `DashboardQueryService.latestSoc` 仅在 Redis 查询抛异常时回退 DB；缓存正常但缺数直接返回 null，与现有注释的“缺数回退”不一致 | 明确面板缺数语义后决定补查或修订契约，并分别测试空值和 Redis 故障 |
 
 ### 权限与模块走查（2026-11-17，第 3 站）
 
