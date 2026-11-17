@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Set;
 
 /**
  * VPP 签约服务。
@@ -27,6 +28,9 @@ public class VppSigningService {
 
     /** 结算有效版本标识（与 VppSettlement.lifecycle 同口径） */
     private static final String LIFECYCLE_CURRENT = "current";
+
+    /** 签约合法状态：结算入口仅认可这两个值（VppSettlementService 同口径白名单） */
+    private static final Set<String> LEGAL_STATUSES = Set.of("signed", "terminated");
 
     private final VppSigningMapper vppSigningMapper;
     private final VppDispatchMapper vppDispatchMapper;
@@ -48,6 +52,8 @@ public class VppSigningService {
         }
         // 可调容量直接驱动结算金额，站点必须在对端可见范围内
         TenantContext.assertSiteVisible(req.getSiteId());
+        validateStatus(req.getStatus());
+        validateDateRange(req.getStartDate(), req.getEndDate());
         VppSigning s = new VppSigning();
         s.setTenantId(currentTenantId());
         s.setSiteId(req.getSiteId());
@@ -85,6 +91,10 @@ public class VppSigningService {
         if ("terminated".equals(s.getStatus()) && "signed".equals(req.getStatus())) {
             throw new BusinessException(409, "已解约签约不可改回 signed，如需恢复请另走人工确认");
         }
+        validateStatus(req.getStatus());
+        // 非 HTTP 调用可只更新一端日期；按实际保留的另一端校验，避免单边更新造成倒挂。
+        validateDateRange(req.getStartDate() == null ? s.getStartDate() : req.getStartDate(),
+                req.getEndDate() == null ? s.getEndDate() : req.getEndDate());
         s.setSiteId(req.getSiteId());
         // 可调容量直接驱动结算金额：显式传入时必须 > 0（与创建同款兜底）
         if (req.getAdjustableKw() != null && req.getAdjustableKw().signum() <= 0) {
@@ -222,6 +232,24 @@ public class VppSigningService {
         VppSigning s = mustGet(id);
         TenantContext.assertSiteVisible(s.getSiteId());
         return s;
+    }
+
+    /**
+     * 签约状态白名单校验：结算入口（VppSettlementService）仅认可 signed / terminated，
+     * 其余值入库即产生「可补录调度却永不可结算」的悬空签约，创建/更新时统一 400 拒绝。
+     */
+    private static void validateStatus(String status) {
+        if (status != null && !LEGAL_STATUSES.contains(status)) {
+            throw new BusinessException(400, "status 仅支持 signed / terminated: " + status);
+        }
+    }
+
+    /** 签约期间倒挂会导致调度无有效日期；结算仅按月份校验，入库前统一拦截。 */
+    private static void validateDateRange(LocalDate startDate, LocalDate endDate) {
+        if (startDate != null && endDate != null && endDate.isBefore(startDate)) {
+            throw new BusinessException(400, "endDate 不能早于 startDate: "
+                    + startDate + " ~ " + endDate);
+        }
     }
 
     private VppSigning mustGet(Long id) {

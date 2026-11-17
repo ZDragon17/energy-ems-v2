@@ -54,6 +54,11 @@ public class VppDispatchService {
             throw new BusinessException(404, "VPP 签约不存在");
         }
         TenantContext.assertSiteVisible(signing.getSiteId());
+        // 状态白名单与结算入口同口径：任意非法状态签约可补录却永不可结算，形成悬空路径
+        if (!"signed".equals(signing.getStatus())
+                && !"terminated".equals(signing.getStatus())) {
+            throw new BusinessException(409, "签约状态不可补录调度: " + signing.getStatus());
+        }
         // 历史 terminated 缺生效日：有效区间无法判定，仅可查询历史，禁止补录
         if ("terminated".equals(signing.getStatus())
                 && signing.getTerminationEffectiveDate() == null) {

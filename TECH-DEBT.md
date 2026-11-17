@@ -181,6 +181,21 @@
 | 超时恢复整实体回写 | `AlertTimeoutRecoveryJob` 先查出实体再 `updateById`，与并发确认/恢复之间没有条件更新保护 | 改为条件更新（只写 status/recover_time，限 active/ack） |
 | 静默粒度是规则 | `alert:silence:{ruleId}`：全局规则（不限设备）被静默即全部设备静默，没有按设备静默 | 值班提出按设备静默时再加 deviceId 维度 |
 
+### VPP 虚拟电厂走查（2026-11-17，第 8 站）
+
+已验证并修复：签约状态是自由字符串——create/update 接受任意值（如 "foo"）入库，DB 无 CHECK；结算入口只认 signed/terminated（409），调度补录入口此前不查状态，允许在无法结算的状态下继续补录。现 create/update 按白名单校验（仅 signed/terminated，400），调度补录入口同口径拦截（409），历史自由串数据由两条入口兜住。另修签约期间倒挂——startDate > endDate 静默入库，调度无有效日期，结算仅按月份校验，同月倒挂仍可结算；现创建/更新前 400 拒绝，服务层单边更新按新旧日期合并校验。由 `VppSigningContractIT`（随机独立租户/站点/用户，8 例）覆盖：非法状态创建/更新、同月倒挂创建/更新、单边更新、合法状态、历史异常状态拦截、HTTP 拒绝且不落库，以及签约→调度→首结→预览→更正→幂等重试→版本链→解约完整 HTTP 主线。初版核心用例曾回退修复红验，确认 4 例在未修复代码上失败。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| 调度与结算依赖填报量 | 调度入口仅登记日期、削减功率和时长；结算按 Σ(reductionKw × hours) 算电量，未调用设备策略执行器或读取遥测核验履约 | 对接外部邀约、设备执行回执、基线负荷与实测电量后再宣称真实响应闭环 |
+| 单价/金额口径按整月，不按天折算 | 结算容量补偿 = adjustableKw × 月单价，月中起约/解约、月中解约生效日均不折算；解约走「生效日前一天为最后有效日」，结算期间校验按整月边界（`settleMonth` 在 [startMonth, endMonth]） | 业务确认按月申报口径后再改；改前文档不宣称按天折算 |
+| `monthDispatches` 全量拉取 Java 过滤 | 按 signingId 拉该签约全部调度后在内存按月过滤；单次调度时长 ≤24h 不限制记录条数，历史记录增长会增加查询与内存开销 | 改 SQL 按月过滤并保留 voided 过滤语义 |
+| correct 服务层不校验 reason 长度 | HTTP 层 `CorrectionPreviewRequest` 有 `@Size(max=255)`；编程式调用超长 reason 撞 `correction_reason VARCHAR(255)` 变 DB 错误 500（terminate 同参已有 1..255 校验） | 服务层补同款 1..255 校验（顺手项） |
+| 普通签约编辑无锁，日期校验有并发窗口 | update 使用 selectById 快照做新旧日期合并校验；两个服务调用同时改不同日期端时，可各自校验通过后交错写出倒挂。HTTP PUT 必传双端日期，单边合并分支仅面向服务调用；普通编辑也未与结算/解约共享行锁 | 后续将普通编辑纳入签约行锁或乐观锁协议，并补并发交错用例 |
+| 创建可直接指定 terminated，且无生效日 | create 仍兼容 `status=terminated`，DTO 不含 terminationEffectiveDate，会形成无生效日记录，调度与结算均返回 409；update 已拒绝显式设 terminated（须走 POST /terminate），也拒绝 terminated→signed | 业务确认是否保留历史导入兼容；普通创建可考虑只允许 signed |
+| 已结算月份内解约无业务出口 | terminate 遇到生效月及以后存在 current 结算即 409；corrections 始终产生新的 current，不能解除该冲突。现有接口无法撤销整月账单或调整容量补偿，错误文案建议先更正后解约并不能使同月解约成功 | 产品明确撤单/解约重算流程后补业务入口；当前只支持没有冲突账单的生效日 |
+| 调度 voided 行可见性 | 更正冲销仅置 voided=true，普通 list 不过滤 voided 行，前端如直接消费列表会显示已冲销调度 | 展示侧过滤或标注；金额计算已正确排除（Σ 非voided） |
+
 ### 遥测到计费与收益走查（2026-11-17，第 5 站）
 
 已验证并修复：①月账单首次生成（月内缺日由 `BillMonthlyService` 补跑）此前总返回 422——`BillingJobService.runMonthlyBill` 把补跑引起的日账单指纹变化误判为并发竞态，强制升到第 2 轮，撞上第 1 轮已落库的月账单；账单其实已生成，调用方却收到失败。现仅在月内日账单已齐时才做执行前后指纹比对。由 `BillingWalkthroughIT`（独立租户 / 站点 / 电表，6 例）覆盖。②需量节省恒为 0——`TelemetryRevenueInputAssembler.demandWindow` 的基线 SQL 只取 `MAX(电表桶均值)`，LEFT JOIN 的 PCS 出力从未参与计算，有储能削峰时基线恒等于实际。现改为逐 15 分钟桶「电表读数 + 桶内放电出力 − 桶内充电出力」取最大；PCS 出力取 `dischargeKwh/chargeKwh` 逐拍增量（桶内电量 × 4 = kW），避开 activePower 正负号在模拟器（充正放负）与演示种子（放正充负）间的口径冲突。削峰量为负（充电压低基线）或无 PCS 出力时节省按 0。由 `DemandSaveBaselineIT`（独立 fixture，4 例：峰桶放电加回、无出力为 0、充电桶不反算、放电不在峰桶不虚报）覆盖。
