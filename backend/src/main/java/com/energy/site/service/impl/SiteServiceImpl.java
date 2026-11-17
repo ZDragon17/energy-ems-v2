@@ -1,5 +1,7 @@
 package com.energy.site.service.impl;
 
+import cn.dev33.satoken.session.SaSession;
+import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -18,6 +20,7 @@ import com.energy.site.service.ISiteService;
 import com.energy.system.entity.SysUser;
 import com.energy.system.mapper.SysRoleMapper;
 import com.energy.system.mapper.SysUserMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -30,6 +33,7 @@ import java.util.List;
  * <p>数据隔离：超管（username=admin 或 SUPER_ADMIN 角色）与租户管理员（admin 角色码）
  * 可见本租户全部站点；其余用户仅可见 user_site 中绑定的站点。非超管始终按会话租户隔离。</p>
  */
+@Slf4j
 @Service
 public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements ISiteService {
 
@@ -145,7 +149,7 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
             baseMapper.insert(site);
             // 会话快照刷新：登录时快照的可见站点集合不含刚建的站点，租户管理员随后
             // 改/删自己刚建的站点会被 assertSiteVisible 403，直到重新登录
-            refreshSessionSiteSnapshot();
+            refreshSessionSiteSnapshot(site.getId());
         } else {
             // 客户自助维护（双角色分离后站点写放开给 asset 积木）：改前校验站点可见性，
             // 防止越权改/删他人站点；超管（visibleSiteIds=null）不受限
@@ -185,7 +189,7 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
      * 重算当前用户可见站点集合并回写 Sa-Token 会话快照（登录后站点集合变更的刷新口）。
      * 超管快照本就缺键（缺键=不限站点），无需刷新。
      */
-    private void refreshSessionSiteSnapshot() {
+    private void refreshSessionSiteSnapshot(Long newSiteId) {
         Long userId = TenantContext.getUserId();
         if (userId == null || com.energy.common.context.TenantContextHolder.isSuperAdmin()) {
             return;
@@ -193,6 +197,40 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         List<Long> visible = getVisibleSiteIds(userId);
         com.energy.common.context.TenantContextHolder.store(TenantContext.getTenantId(),
                 visible == null ? null : new java.util.HashSet<>(visible));
+        refreshOtherTenantAdminSessions(userId, newSiteId);
+    }
+
+    /**
+     * 同租户其他租户管理员的会话快照同步：其可见集合是「登录时全租户站点」的快照，
+     * 不刷新则新站点对他们不可见/不可改，直到重新登录。无会话的管理员跳过（下次登录现算）；
+     * 会话缺键（超管形态）不写，避免把「不限站点」降成显式集合。
+     */
+    private void refreshOtherTenantAdminSessions(Long selfUserId, Long newSiteId) {
+        Long tenantId = TenantContext.getTenantId();
+        if (tenantId == null) {
+            return;
+        }
+        for (Long adminId : sysUserMapper.selectTenantAdminIds(tenantId)) {
+            if (adminId.equals(selfUserId)) {
+                continue;
+            }
+            try {
+                SaSession session = StpUtil.getSessionByLoginId(adminId, false);
+                if (session == null || session.get(TenantContextHolder.SESSION_VISIBLE_SITES) == null) {
+                    continue;
+                }
+                List<Long> visible = getVisibleSiteIds(adminId);
+                if (visible == null) {
+                    continue;
+                }
+                java.util.Set<Long> ids = new java.util.HashSet<>(visible);
+                ids.add(newSiteId);
+                session.set(TenantContextHolder.SESSION_VISIBLE_SITES, ids);
+            } catch (Exception e) {
+                // 站点已建成，快照同步失败只影响该管理员可见性（重登自愈），不回滚建站
+                log.warn("同租户管理员站点快照刷新失败, adminId={}", adminId, e);
+            }
+        }
     }
 
     /**
