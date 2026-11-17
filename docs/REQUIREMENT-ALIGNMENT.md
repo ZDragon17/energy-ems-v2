@@ -36,7 +36,7 @@
 | 密码 BCrypt | 已实现 | sys_user 密文 $2b$10$（V2 种子）；Sa-Token BCrypt 校验 |
 | 站点隔离/越权防护 | 已实现 | assertSiteVisible + 403（GlobalExceptionHandler SecurityException handler） |
 | XSS 防护 | 已实现（输出端编码） | 2026-11-16 起以输出端编码为准：前端全部走 Vue 文本插值（自动转义），ESLint `vue/no-v-html: error` 禁止 `v-html`；后端无服务端 HTML 出口。原 XssFilter（只转义 query/form 参数，对 JSON body 无效且会改写搜索关键字中的 `& < ' "`）已删除 |
-| 登录限流 | 已实现 | LoginRateLimiter：同用户名 60s 窗口 5 次失败封锁，fail-open（Redis 故障放行），7 单测 |
+| 登录限流 | 已实现（2026-11-17 改三层） | LoginRateLimiter 三层：账号+IP 60s/5 次（只拒该 IP，攻击者锁不住别处的真用户）；单 IP 跨账号 60s/20 次；账号全局 10min/30 次触发降级（仅放行 30 天内成功登录过的常用 IP，不硬锁）。客户端 IP 来自 `ClientIp`（仅在直连对端为回环/内网时信 `X-Real-IP`，不用 XFF）。fail-open（Redis 故障放行）。LoginRateLimiterTest 14 / ClientIpTest 5 / LoginRateLimitIT 3。部署注意：nginx 前有 Ingress 时须启用 real_ip |
 | 敏感信息环境变量化 | 已实现 | DB_PASSWORD/REDIS_PASSWORD 均 ${ENV:默认}（dev 带本地默认、prod 强制注入）；无明文 secret（G7 全仓核查） |
 | 遥测上报鉴权 | 已实现（11-16 复核更新） | HTTP 入口须持有效设备 API-Key 且归属上报 SN，否则 401（TelemetryService.java:64，DeviceApiKeyService）；MQTT 通道走 EMQX authn/authz（EmqxHookController） |
 | 备份策略 | 部分（11-16 复核更新） | deploy/backup-rotation.ps1：pg_dump -Fc 全量 + pg_restore -l 校验 + 30 天轮转；未接入 docker-compose，生产需自行配每日 02:00 计划任务 |

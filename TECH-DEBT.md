@@ -154,3 +154,15 @@
 |---|---|---|
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
+
+### 登录到会话走查批次（2026-11-17，第 2 站）
+本批已修（不再算债）：登录线程 ThreadLocal 残留串显他租户白标（R179，fb657ff）；新建站点后同租户其他管理员会话不含新站点（25f8348）；登录限流仅按用户名可被恶意锁账号，改三层限流（c1b4e69）；充电曲线水位固定锚电表 activePower（fe950de）。
+
+| 项 | 推迟理由 | 决策时点 |
+|---|---|---|
+| 登录限流第 3 层（账号全局 30 次/10 分钟）触发后，真用户换到陌生 IP 登录要等窗口过去（只放行 30 天内成功登录过的常用 IP） | 刻意不硬锁账号（硬锁会让攻击者随意锁人）；分布式爆破期间牺牲换 IP 的真用户可接受 | 出现真实投诉，或接入验证码 / 二次验证时 |
+| 客户端 IP 只信 `X-Real-IP`（`common/support/ClientIp`，仅当直连对端为回环 / 内网地址）；若 nginx 前还有 Ingress / 负载均衡而未启用 `real_ip` 还原，全体用户共用一个 IP，会集体触发第 2 层（单 IP 20 次/60 秒） | 当前 compose / k8s 清单里 nginx 直接面向流量；是否多一层代理取决于部署 | 上 k8s Ingress 时必须配 `real_ip`，并验证 `LoginRateLimitIT` 思路的端到端表现 |
+| `OpLogAspect.resolveIp` 仍取 `X-Forwarded-For` 第一段（nginx 用 `$proxy_add_x_forwarded_for` 会把客户端自带值拼在最前，可伪造） | 仅用于操作日志展示，不参与鉴权 / 限流；限流已改用 `ClientIp` | 操作日志要作为取证依据时，改用 `ClientIp.current()` |
+| 无测试专门钉住「`TenantContextInterceptor` 不再排除匿名路径」这一注册变更（`TenantContextInterceptorTest` 在注册被改回去时仍会通过） | 行为有 `LoginThreadLocalHygieneTest` 兜底（`login` 自身 try/finally 清理）；注册变更是第二道保险 | 补一条走真实 MVC 的 IT（匿名请求后线程上下文为空）时 |
+| 租户管理员的可见站点集合是登录时会话快照：建站已同步其他管理员会话（25f8348），但删站点不同步（多余 ID 无害，访问时站点不存在）；其他会引起集合变化的路径（改角色、解绑等）走踢下线，未逐一核对 | 当前仅建站会让集合「变大且用户无感知」，其余路径靠重登收敛 | 新增会改变租户全站点集合的操作（如迁站）时一并同步 |
+| 未加 5xx 率告警（`deploy/monitoring/alerts.yml`）；`IdempotencyFilter` 不覆盖 multipart / 表单 / >1MB，且在 Sa-Token 之前（已登出 token 10 分钟内可能拿到自己先前的缓存响应），无「同键换用户」用例 | `ResultStatusAdvice`（1e95bbf）与 `IdempotencyFilter`（a9ae49d）刚落地，监控与边角用例待接 | 接入监控栈 / 有写接口需要 multipart 幂等时 |
