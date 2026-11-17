@@ -163,6 +163,6 @@
 | 登录限流第 3 层（账号全局 30 次/10 分钟）触发后，真用户换到陌生 IP 登录要等窗口过去（只放行 30 天内成功登录过的常用 IP） | 刻意不硬锁账号（硬锁会让攻击者随意锁人）；分布式爆破期间牺牲换 IP 的真用户可接受 | 出现真实投诉，或接入验证码 / 二次验证时 |
 | 客户端 IP 只信 `X-Real-IP`（`common/support/ClientIp`，仅当直连对端为回环 / 内网地址）；若 nginx 前还有 Ingress / 负载均衡而未启用 `real_ip` 还原，全体用户共用一个 IP，会集体触发第 2 层（单 IP 20 次/60 秒） | 当前 compose / k8s 清单里 nginx 直接面向流量；是否多一层代理取决于部署 | 上 k8s Ingress 时必须配 `real_ip`，并验证 `LoginRateLimitIT` 思路的端到端表现 |
 | `OpLogAspect.resolveIp` 仍取 `X-Forwarded-For` 第一段（nginx 用 `$proxy_add_x_forwarded_for` 会把客户端自带值拼在最前，可伪造） | 仅用于操作日志展示，不参与鉴权 / 限流；限流已改用 `ClientIp` | 操作日志要作为取证依据时，改用 `ClientIp.current()` |
-| 无测试专门钉住「`TenantContextInterceptor` 不再排除匿名路径」这一注册变更（`TenantContextInterceptorTest` 在注册被改回去时仍会通过） | 行为有 `LoginThreadLocalHygieneTest` 兜底（`login` 自身 try/finally 清理）；注册变更是第二道保险 | 补一条走真实 MVC 的 IT（匿名请求后线程上下文为空）时 |
+| 无测试专门钉住「`TenantContextInterceptor` 不再排除匿名路径」这一注册变更（`TenantContextInterceptorTest` 在注册被改回去时仍会通过） | 行为有 `LoginThreadLocalHygieneTest` 兜底（`login` 全程不写 TenantContext）；注册变更是第二道保险 | 补一条走真实 MVC 的 IT（匿名请求后线程上下文为空）时 |
 | 租户管理员的可见站点集合是登录时会话快照：建站已同步其他管理员会话（25f8348），但删站点不同步（多余 ID 无害，访问时站点不存在）；其他会引起集合变化的路径（改角色、解绑等）走踢下线，未逐一核对 | 当前仅建站会让集合「变大且用户无感知」，其余路径靠重登收敛 | 新增会改变租户全站点集合的操作（如迁站）时一并同步 |
 | 未加 5xx 率告警（`deploy/monitoring/alerts.yml`）；`IdempotencyFilter` 不覆盖 multipart / 表单 / >1MB，且在 Sa-Token 之前（已登出 token 10 分钟内可能拿到自己先前的缓存响应），无「同键换用户」用例 | `ResultStatusAdvice`（1e95bbf）与 `IdempotencyFilter`（a9ae49d）刚落地，监控与边角用例待接 | 接入监控栈 / 有写接口需要 multipart 幂等时 |

@@ -80,21 +80,13 @@ public class AuthServiceImpl implements IAuthService {
         // 撞库防护：窗口内失败达阈值的账号直接拒绝，不再查库
         String clientIp = ClientIp.current();
         loginRateLimiter.checkBlocked(req.getUsername(), clientIp);
-        // ThreadLocal 卫生（R179）：/api/auth/login 在拦截器 ANON 白名单内，此前
-        // TenantContextInterceptor 对其整体跳过，本方法写入的租户上下文若不清理会随
-        // Tomcat 线程回池串给下一个匿名请求（/api/white-label/public 按 tenantId 返回
-        // 他人租户的品牌）。双保险：此处 finally 清理 + 拦截器不再排除 ANON。
+        // 登录全程不写 TenantContext：入口清空后「无租户、无用户」即被行级插件旁路，查人 / 取权限 /
+        // 取角色不受租户过滤；也就没有线程残留（R179）可言。会话内容由 storeSession 直接写入 Sa-Token。
         TenantContext.clear();
-        try {
-            return doLogin(req, clientIp);
-        } finally {
-            TenantContext.clear();
-        }
+        return doLogin(req, clientIp);
     }
 
     private LoginVO doLogin(LoginReq req, String clientIp) {
-        // 登录是系统行为：按用户名查人时尚无租户身份，必须旁路租户行级插件
-        TenantContext.setCrossTenant(true);
         LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
         qw.eq(SysUser::getUsername, req.getUsername());
         SysUser user = userMapper.selectOne(qw);
@@ -113,15 +105,9 @@ public class AuthServiceImpl implements IAuthService {
         // 登录成功：清该「账号+IP」失败计数，并登记常用 IP
         loginRateLimiter.recordSuccess(req.getUsername(), clientIp);
 
-        // 可见站点集合：null=超管全部；非空集合=仅绑定站点。
-        // 存入 Sa-Token 会话，供 TenantContextInterceptor 每请求恢复（跨请求可用）
+        // 可见站点集合：null=超管全部；非空集合=仅绑定站点。存入 Sa-Token 会话，
+        // 供 TenantContextInterceptor 每请求恢复（跨请求可用）
         List<Long> visibleSiteIds = visibleSitesProvider.visibleSiteIds(user.getId());
-        TenantContext.setTenantId(user.getTenantId());
-        TenantContext.setUserId(user.getId());
-        // 登录流程是系统行为（取权限/角色/模块），不受租户行级插件过滤；后续请求由拦截器按真实身份恢复
-        TenantContext.setCrossTenant(true);
-        TenantContext.setVisibleSiteIds(
-                visibleSiteIds == null ? null : new HashSet<>(visibleSiteIds));
         SaTokenConfigure.storeSession(user.getTenantId(),
                 visibleSiteIds == null ? null : new HashSet<>(visibleSiteIds));
 

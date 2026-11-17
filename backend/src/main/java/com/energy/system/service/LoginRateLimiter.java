@@ -3,9 +3,12 @@ package com.energy.system.service;
 import com.energy.common.exception.BusinessException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * 登录失败限流器：三层计数，既防撞库/爆破，又避免「故意输错把真用户锁死」。
@@ -46,6 +49,11 @@ public class LoginRateLimiter {
 
     private static final String BLOCKED_MSG = "尝试过于频繁，请稍后再试";
     private static final String DEGRADED_MSG = "该账号近期登录失败过多，暂仅允许常用地址登录，请稍后再试";
+
+    private static final RedisScript<Long> INCR_WITH_WINDOW = new DefaultRedisScript<>(
+            "local c = redis.call('INCR', KEYS[1]) "
+                    + "if c == 1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end "
+                    + "return c", Long.class);
 
     private final StringRedisTemplate redisTemplate;
 
@@ -136,20 +144,10 @@ public class LoginRateLimiter {
         }
     }
 
-    /** INCR 原子自增；首次自增设置窗口过期，窗口内后续失败只累加不续期。 */
+    /** INCR 与首次 EXPIRE 在 Redis 内原子执行：不存在「已自增、未设过期」的中间态，进程或连接中断也不会留下永不过期的计数 key。 */
     private void incrWithWindow(String key, Duration window) {
         try {
-            Long count = redisTemplate.opsForValue().increment(key);
-            if (count != null && count == 1L) {
-                try {
-                    redisTemplate.expire(key, window);
-                } catch (Exception expireEx) {
-                    // 补偿（P2）：INCR 成功而 EXPIRE 丢失 = key 永不过期，后续登录被永久
-                    // 拒绝 → 死锁。删除计数重来（与 TelemetryService expire 失败删 key 同口径）
-                    redisTemplate.delete(key);
-                    throw expireEx;
-                }
-            }
+            redisTemplate.execute(INCR_WITH_WINDOW, List.of(key), String.valueOf(window.toSeconds()));
         } catch (Exception e) {
             log.warn("登录限流计数失败（Redis 不可用？）key={}", key, e);
         }

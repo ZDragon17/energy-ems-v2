@@ -10,11 +10,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
 import java.time.Duration;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -130,45 +134,27 @@ class LoginRateLimiterTest {
     }
 
     @Test
-    @DisplayName("记录失败：三层首次自增均设过期（60s / 60s / 10min）")
-    void should_setExpiry_onFirstFailure() {
-        when(valueOps.increment(USER_IP_KEY)).thenReturn(1L);
-        when(valueOps.increment(IP_KEY)).thenReturn(1L);
-        when(valueOps.increment(USER_KEY)).thenReturn(1L);
-
+    @DisplayName("记录失败：三层各执行一次原子脚本，窗口秒数 60 / 60 / 600")
+    @SuppressWarnings("unchecked")
+    void should_runAtomicIncrWithWindow_onFailure() {
         limiter.recordFailure("admin", IP);
 
-        verify(redisTemplate).expire(USER_IP_KEY, Duration.ofSeconds(60));
-        verify(redisTemplate).expire(IP_KEY, Duration.ofSeconds(60));
-        verify(redisTemplate).expire(USER_KEY, Duration.ofMinutes(10));
+        verify(redisTemplate).execute(any(RedisScript.class), eq(List.of(USER_IP_KEY)), eq("60"));
+        verify(redisTemplate).execute(any(RedisScript.class), eq(List.of(IP_KEY)), eq("60"));
+        verify(redisTemplate).execute(any(RedisScript.class), eq(List.of(USER_KEY)), eq("600"));
     }
 
     @Test
-    @DisplayName("记录失败：窗口内后续失败 → 不续期")
-    void should_notRenewExpiry_onSubsequentFailure() {
-        when(valueOps.increment(USER_IP_KEY)).thenReturn(3L);
-        when(valueOps.increment(IP_KEY)).thenReturn(7L);
-        when(valueOps.increment(USER_KEY)).thenReturn(12L);
+    @DisplayName("记录失败：某层 Redis 异常 → 吞掉并记日志，其余层照常计数（fail-open）")
+    @SuppressWarnings("unchecked")
+    void should_continueOtherLayers_whenOneIncrFails() {
+        when(redisTemplate.execute(any(RedisScript.class), eq(List.of(USER_IP_KEY)), eq("60")))
+                .thenThrow(new RuntimeException("boom"));
 
-        limiter.recordFailure("admin", IP);
+        assertDoesNotThrow(() -> limiter.recordFailure("admin", IP));
 
-        verify(redisTemplate, never()).expire(org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.any(Duration.class));
-    }
-
-    @Test
-    @DisplayName("记录失败：EXPIRE 失败 → 删除该计数 key 防永久封禁，其余层照常计数")
-    void should_deleteKey_whenExpireFails() {
-        when(valueOps.increment(USER_IP_KEY)).thenReturn(1L);
-        when(redisTemplate.expire(USER_IP_KEY, Duration.ofSeconds(60))).thenThrow(new RuntimeException("boom"));
-        when(valueOps.increment(IP_KEY)).thenReturn(5L);
-        when(valueOps.increment(USER_KEY)).thenReturn(5L);
-
-        limiter.recordFailure("admin", IP);
-
-        verify(redisTemplate).delete(USER_IP_KEY);
-        verify(valueOps).increment(IP_KEY);
-        verify(valueOps).increment(USER_KEY);
+        verify(redisTemplate).execute(any(RedisScript.class), eq(List.of(IP_KEY)), eq("60"));
+        verify(redisTemplate).execute(any(RedisScript.class), eq(List.of(USER_KEY)), eq("600"));
     }
 
     @Test
@@ -190,6 +176,6 @@ class LoginRateLimiterTest {
         limiter.recordSuccess("", IP);
 
         verify(redisTemplate, never()).delete(USER_IP_KEY);
-        verify(valueOps, never()).increment(IP_KEY);
+        verify(redisTemplate, never()).execute(any(RedisScript.class), eq(List.of(IP_KEY)), eq("60"));
     }
 }

@@ -94,4 +94,18 @@ class LoginRateLimitIT extends AccessITBase {
         assertEquals(429, code(loginFrom("10.9.5.1", USER, GOOD)), "陌生 IP 在降级期被拒");
         assertEquals(0, code(loginFrom("10.9.3.1", USER, GOOD)), "常用 IP 仍可登录");
     }
+
+    @Test
+    @DisplayName("计数 key 由原子脚本写入：自增即带过期，窗口内再失败不续期")
+    void counterKeysAlwaysCarryTtl() {
+        failTimes("10.9.6.1", USER, 2);
+
+        for (String key : new String[]{"login:fail:" + USER + ":10.9.6.1", "login:ipfail:10.9.6.1"}) {
+            assertEquals("2", redis.opsForValue().get(key));
+            Long ttl = redis.getExpire(key);
+            org.junit.jupiter.api.Assertions.assertTrue(ttl != null && ttl > 0 && ttl <= 60, key + " ttl=" + ttl);
+        }
+        Long userTtl = redis.getExpire("login:ufail:" + USER);
+        org.junit.jupiter.api.Assertions.assertTrue(userTtl != null && userTtl > 60 && userTtl <= 600, "ttl=" + userTtl);
+    }
 }
