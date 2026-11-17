@@ -19,7 +19,7 @@ public interface ISysMenuService extends IService<SysMenu> {
     List<MenuVO> tree();
 
     /**
-     * 用户可见的菜单页路径列表（C 节点 path）。
+     * 用户可见的菜单页路径列表（C 节点 path）；没有有效模块时为空。
      *
      * <p>语义为「租户模块 ∩ 角色菜单」的交集：租户开通的模块是天花板，
      * 角色菜单分配在其内裁剪。兼容规则：用户所属角色均未做任何菜单分配时
@@ -35,11 +35,11 @@ public interface ISysMenuService extends IService<SysMenu> {
      * 用户可见菜单树（M/C 两级，租户模块 ∩ 角色菜单）：前端侧边栏渲染来源。
      *
      * <p>在 {@link #visibleMenuPaths} 的可见路径集之上构建并剪枝：
-     * C 节点 path 可见才保留，M 目录存在可见子节点才保留；排序与 {@link #tree} 同口径。</p>
+     * C 节点可访问或属于过期模块时保留，后者标记 locked；M 目录存在入选子节点才保留，排序与 {@link #tree} 同口径。</p>
      *
      * @param userId 用户 ID
      * @param tenantId 租户 ID
-     * @return 剪枝后的菜单树（可见路径为空时返回空列表）
+     * @return 剪枝后的菜单树（可访问与锁定路径均为空时返回空列表）
      */
     List<MenuVO> visibleMenuTree(Long userId, Long tenantId);
 

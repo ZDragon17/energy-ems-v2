@@ -174,9 +174,7 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
      */
     @Override
     public List<String> visibleMenuPaths(Long userId, Long tenantId) {
-        // 1) 租户天花板：开通模块集合（未配置任何模块行 = 未裁剪，视为全模块放开）。
-        //    过期 premium 积木视为未开通（与 TenantModuleProvider/拦截器单一口径，
-        //    复审 P1-3：否则菜单照常渲染而 API 403，降级租户点菜单全是墙）
+        // 无有效模块时不下发可访问路径，与模块拦截器的拒绝口径一致。
         LambdaQueryWrapper<TenantModule> tmQw = new LambdaQueryWrapper<>();
         tmQw.eq(TenantModule::getTenantId, tenantId).eq(TenantModule::getEnabled, 1)
                 .and(w -> w.isNull(TenantModule::getExpiresAt)
@@ -187,7 +185,6 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
         // 双角色后台分离：管理面路径（/admin/*、/system/*、/wizard/*、/platform）非超管整块剔除——
         // 与拦截器纯平台门 / modules 快照三层一致。按路径前缀而非积木码判定：
         // /admin/dashboard-designer 归 bigscreen 积木（商业归属），但页面属平台配置面。
-        boolean untrimmed = modules.isEmpty();
         boolean superAdmin = TenantContextHolder.isSuperAdmin();
         // 租户管理员专属面（orgAdmin 判定）：组织管理（/org/*）与虚拟电表配置页（/compute/points）——
         // 仅租户管理员（admin 角色码）与超管可见。普通用户即便「无角色绑定继承业务侧全量」
@@ -231,8 +228,6 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
         }
 
         // 3) 全量 C 菜单中落在租户模块内的路径（继承口径 = 模块全量）。
-        //    模块行为空（新建租户未初始化/种子遗漏）= 未裁剪，全部放行——与第 1 步注释同义
-        //    （异构复审 P1-1：否则新租户连 /dashboard 都进不了路由守卫）
         LambdaQueryWrapper<SysMenu> allQw = new LambdaQueryWrapper<>();
         allQw.eq(SysMenu::getType, "C");
         List<String> result = new ArrayList<>();
@@ -257,7 +252,7 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
                         || "/bigscreen/designer".equals(m.getPath()))) {
                 continue;
             }
-            if (!untrimmed && !moduleOf(m.getPath()).map(modules::contains).orElse(false)) {
+            if (!moduleOf(m.getPath()).map(modules::contains).orElse(false)) {
                 continue;
             }
             // 兼容规则：超管不受角色菜单分配裁剪（平台所有者须见全量平台面，
@@ -274,9 +269,8 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
         // ② 角色菜单约束：从未分配过菜单 = 继承模块全量 → 派生；有明确分配时仅当分配含
         //    /bigscreen 或设计器锚点（/bigscreen/designer，V64 起的租户侧设计器；历史锚点
         //    /admin/dashboard-designer 同一能力）→ 派生，用户级 menuIds 覆盖优先；
-        // ③ untrimmed 兼容分支（无模块行=全放开）与超管不派生：前者避免旧数据误放大屏，
-        //    后者运行态按钮本就不对超管展示（设计器深链是平台支持入口）。
-        if (!untrimmed && !superAdmin && modules.contains("bigscreen")
+        // 超管不派生运行态入口，设计器深链仍作为平台支持入口。
+        if (!superAdmin && modules.contains("bigscreen")
                 && (!hasAssignment || assigned.contains("/bigscreen")
                         || assigned.contains("/bigscreen/designer")
                         || assigned.contains("/admin/dashboard-designer"))) {
