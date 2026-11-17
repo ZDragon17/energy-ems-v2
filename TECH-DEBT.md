@@ -87,7 +87,7 @@
 | POI 4.1.2（EasyExcel 传递）命中 CVE-2025-31672 | 仅服务端导出 xlsx（不解析不可信文件），解析型漏洞不可触发 | **加 Excel 导入功能前必须先升 POI ≥5.4 或换 EasyExcel 4.x/FastExcel** |
 | Knife4j 4.5.0 UI webjar（axios/DOMPurify）有洞 | prod 已禁 springdoc/knife4j，文档页不对外 | 中期迁 springdoc 原生 UI（knife4j-openapi3 4.5.0 后无后续版本） |
 | 依赖 CVE 扫描为一次性人工审计（OSV 批查） | 无 CI 内自动化扫描（NVD 全量镜像在网络受限环境不稳定） | CI 接入 OWASP dependency-check 或定期（季度）重跑人工审计 |
-| Wave C 复审 P2 汇总：chargingPower AVG×1h 隐含"读数覆盖整小时"假设，桩中途停报时段会高估（与宁可少计方向相反）；月均折算用当前月 lengthOfMonth，记录跨月时系数混月；缺日补跑把无遥测日生成 0 电量账单仅 log.warn（设备故障月账单静默偏低，建议暴露到响应）；费率重算日账单后 revenue_daily 不联动重算（composition 服务费与电费口径可能脱节，运营需手动 runDailyRevenue version+1）；月账单补跑整月 31 天单事务长事务窗口偏大；DispatchOptimizer javadoc 与退化计划行为不符 | Wave C 异构复审（group/review）逐项评定 dev 量级可接受，金额差异已在 docs/reconciliation-wave-c.sql 可视化，随卡点 1 签字一并确认 | 对应场景真实出现 / 上生产前专项 |
+| Wave C 复审 P2 汇总：chargingPower AVG×1h 隐含"读数覆盖整小时"假设，桩中途停报时段会高估（与宁可少计方向相反）；月均折算用当前月 lengthOfMonth，记录跨月时系数混月；（缺日补跑 0 电量账单一项已不成立：严格计量下无遥测日在日账单计算处 422、月账单整体回滚；仅计量完整的真实零用电日会带 warn 汇总，见第 5 站走查）；费率重算日账单后 revenue_daily 不联动重算（composition 服务费与电费口径可能脱节，运营需手动 runDailyRevenue version+1）；月账单补跑整月 31 天单事务长事务窗口偏大；DispatchOptimizer javadoc 与退化计划行为不符 | Wave C 异构复审（group/review）逐项评定 dev 量级可接受，金额差异已在 docs/reconciliation-wave-c.sql 可视化，随卡点 1 签字一并确认 | 对应场景真实出现 / 上生产前专项 |
 | 数据级多租户隔离未统一：无全局租户拦截器，tenant_id 过滤靠逐处手写；不挂站点的记录（如「全部站点」告警规则 siteId=null）不受 TenantContext 站点可见性约束，需逐表确认是否已按租户过滤 | 告警模块已收口（11-03：规则匹配侧按设备租户隔离、规则管理接口与告警记录列表/确认/恢复均按租户过滤与跨租户 404，见「本期已还」）；单租户部署无现实伤害 | 开第二个租户前必须定方案：全局租户拦截器（TenantLineInnerInterceptor + 忽略表清单）或逐表审计过滤 |
 | 物模型编辑器复审 P2-3/P3 汇总：JSON 视图编辑不更新"草稿有未发布修改"标记（输入只改编辑器内部 jsonText，dirty 判定经防抖 emit 或 ref 读内部状态可修）；解析失败行号依赖 V8 position 消息（新 V8 显示"第 ? 行"）；载入历史版本 raw JSON 时 dirty 字符串比较可能误标；force 复选框不随弹窗重开重置；只读快照切模式仍会 flush emit（不落库无害） | 物模型前端异构复审（group/review）评定不阻断发布；P1-1/P2-2/P2-4/P2-5 已在 063c43d 修复 | 编辑器下次迭代 / 用户反馈误导时优先修 P2-3 |
 
@@ -152,6 +152,16 @@
 |---|---|---|
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
+
+### 遥测到计费与收益走查（2026-11-17，第 5 站）
+
+已验证并修复：月账单首次生成（月内缺日由 `BillMonthlyService` 补跑）此前总返回 422——`BillingJobService.runMonthlyBill` 把补跑引起的日账单指纹变化误判为并发竞态，强制升到第 2 轮，撞上第 1 轮已落库的月账单；账单其实已生成，调用方却收到失败。现仅在月内日账单已齐时才做执行前后指纹比对。由 `BillingWalkthroughIT`（独立租户 / 站点 / 电表，6 例：日账单对账、计量不完整保留旧单、改价快照切换、并发只执行一次、月账单汇总与幂等、缺日整体回滚）覆盖。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| PCS `chargeKwh/dischargeKwh` 口径冲突 | 模拟器、`TelemetryRevenueInputAssembler.queryPcsEnergy` 与看板 `hourlySum` 都按「逐拍增量」直接 SUM；V14 物模型命名为「累计充/放电量」，V37 报表模板把 dischargeKwh 当累计表码做 DELTA。真实 PCS 若按物模型上报累计值，收益会被 SUM 虚高（与「宁可少计」方向相反）；现有模拟器与种子均为增量口径，测不出 | 需业务/协议确认上报口径后统一（物模型命名或聚合方式二选一）；确认前文档与笔记按「逐拍增量」前提表述 |
+| 需量节省恒为 0（源码核对，未跑数据复现） | `TelemetryRevenueInputAssembler.demandWindow` 的基线 SQL 只取 `MAX(b.kw)`，LEFT JOIN 的 PCS 出力（dis/chg）未参与计算，有 PCS 时基线恒等于实际；与方法注释「把储能出力加回去」不符 | 修复前须先确认 PCS 功率正负约定（放电为负/充电为正）并造数据验证，再改 SQL；会改变既有收益数字，应经业务确认 |
+| 站点多块电表全部相加 | `TelemetryTariffComputeServiceImpl.findMeterSns` 不区分进线/分表（软删设备由 `@TableLogic` 自动排除），站点若同时登记总表与分表会重复计量 | 确认业务是否允许同站混登；需要时增加进线标识或计量范围配置 |
 
 ### 设备接入到遥测落库走查（2026-11-17，第 4 站）
 

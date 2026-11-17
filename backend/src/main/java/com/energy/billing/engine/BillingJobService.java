@@ -294,6 +294,11 @@ public class BillingJobService {
                 effective = latestVersion("monthly_bill", siteId, month) + 1;
             }
             String preFp = monthlyDailyFingerprint(siteId, month);
+            // 月内日账单不齐时 generate 会先补跑缺日，执行前后指纹必然不同——这不是竞态，
+            // 不能据此重试（重试轮会撞上第 1 轮刚落库的月账单而 422）；此时只比对 摘要指纹 vs 当前指纹
+            boolean dailiesComplete = billDailyService.listActiveBetween(siteId,
+                    YearMonth.parse(month).atDay(1), YearMonth.parse(month).atEndOfMonth()).size()
+                    >= YearMonth.parse(month).lengthOfMonth();
             last = executeIdempotent("monthly_bill", siteId, month, effective, () -> {
                 var bill = billMonthlyService.generate(siteId, month);
                 // 指纹取执行后状态（月账单实际依据的日账单集合）：generate 内部的缺日补跑
@@ -302,7 +307,7 @@ public class BillingJobService {
             });
             String nowFp = monthlyDailyFingerprint(siteId, month);
             String storedFp = extractFp(last.getResultSnippet());
-            if (nowFp.equals(preFp) && nowFp.equals(storedFp)) {
+            if ((!dailiesComplete || nowFp.equals(preFp)) && nowFp.equals(storedFp)) {
                 // 执行前后日账单稳定且与摘要一致 → 月账单与日账单明细对齐
                 return last;
             }
