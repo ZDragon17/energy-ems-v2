@@ -78,6 +78,19 @@ public class AuthServiceImpl implements IAuthService {
     public LoginVO login(LoginReq req) {
         // 撞库防护：窗口内失败达阈值的账号直接拒绝，不再查库
         loginRateLimiter.checkBlocked(req.getUsername());
+        // ThreadLocal 卫生（R179）：/api/auth/login 在拦截器 ANON 白名单内，此前
+        // TenantContextInterceptor 对其整体跳过，本方法写入的租户上下文若不清理会随
+        // Tomcat 线程回池串给下一个匿名请求（/api/white-label/public 按 tenantId 返回
+        // 他人租户的品牌）。双保险：此处 finally 清理 + 拦截器不再排除 ANON。
+        TenantContext.clear();
+        try {
+            return doLogin(req);
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private LoginVO doLogin(LoginReq req) {
         // 登录是系统行为：按用户名查人时尚无租户身份，必须旁路租户行级插件
         TenantContext.setCrossTenant(true);
         LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();

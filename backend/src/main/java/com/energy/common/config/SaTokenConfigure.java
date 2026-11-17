@@ -56,10 +56,12 @@ public class SaTokenConfigure implements WebMvcConfigurer {
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(ANON)
                 .order(0);
-        // 顺序在 SaInterceptor 之后：能进到这里的一定已登录，恢复上下文不会遇到未登录态
+        // 顺序在 SaInterceptor 之后：能进到这里的一定已登录，恢复上下文不会遇到未登录态。
+        // 不排除 ANON（R179）：匿名 /api 路径同样要清 ThreadLocal——任何写过上下文的代码
+        // （历史登录失败、内部任务）都会随 Tomcat 线程回池串进匿名业务端点
+        // （/api/white-label/public 读 TenantContext.tenantId，会返回他人租户品牌）。
         registry.addInterceptor(new TenantContextInterceptor())
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(ANON)
                 .order(10);
         // 依赖上一个拦截器恢复的 TenantContext，顺序不可调换
         registry.addInterceptor(new TenantModuleInterceptor(tenantModuleProvider))
