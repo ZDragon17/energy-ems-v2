@@ -307,8 +307,8 @@ public class DashboardQueryService {
      * 滚动窗口任何时刻都能借到前一日种子/历史数据，曲线不会大面积空洞。</p>
      */
     public Map<String, Object> powerCurve() {
-        Window window = trailingWindow();
-        double[] load = hourlyAvg("activePower", snsByCategory("meter", null), window.start(), window.end());
+        Window window = trailingWindow("meter", "activePower");
+        double[] load =hourlyAvg("activePower", snsByCategory("meter", null), window.start(), window.end());
         double[] pv = hourlyAvg("pvPower", snsByCategory("inverter", null), window.start(), window.end());
         double[] charge = hourlySum("chargeKwh", snsByCategory("pcs", null), window.start(), window.end());
         double[] discharge = hourlySum("dischargeKwh", snsByCategory("pcs", null), window.start(), window.end());
@@ -344,22 +344,25 @@ public class DashboardQueryService {
      * 无主探测帧（如 anonProbe）等散点指标带偏，窗口盖空主力指标的数据段。
      * 回退发生时 stale = true，前端据 dataDate/stale 提示数据非实时。</p>
      */
-    private Window trailingWindow() {
+    private Window trailingWindow(String anchorCategory, String anchorMetric) {
         LocalDateTime end = LocalDate.now().atTime(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS))
                 .plusHours(1);
         LocalDateTime[] window = new LocalDateTime[] {end.minusHours(24), end};
         // 水位只看可见设备（租户隔离）：全表 max(time) 会把别家租户的在线数据
-        // 当成本租户的水位，离线租户图表窗口被锚到他人时间而显示空图
-        List<String> sns = snsByCategory("meter", null);
+        // 当成本租户的水位，离线租户图表窗口被锚到他人时间而显示空图。
+        // 锚点必须与曲线实际绘制的设备/指标一致：充电曲线画桩功率，若仍锚电表，
+        // 只有桩没有电表的租户拿到「非 stale 的默认窗口」，桩停报时图空且不提示
+        List<String> sns = snsByCategory(anchorCategory, null);
         if (sns.isEmpty()) {
             return new Window(window[0], window[1], false);
         }
         // 30 天下界防止水位查询退化成全索引扫（与 latestTelemetryDay 的 14 天下界同理）
+        List<Object> params = new ArrayList<>(sns);
+        params.add(anchorMetric);
         LocalDateTime latest = jdbcTemplate.queryForObject(
-                "SELECT max(time) FROM device_telemetry WHERE metric = 'activePower'"
-                        + " AND device_sn IN (" + placeholders(sns.size()) + ")"
-                        + " AND time >= now() - interval '30 days'",
-                LocalDateTime.class, sns.toArray());
+                "SELECT max(time) FROM device_telemetry WHERE device_sn IN (" + placeholders(sns.size()) + ")"
+                        + " AND metric = ? AND time >= now() - interval '30 days'",
+                LocalDateTime.class, params.toArray());
         if (latest != null && latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).isBefore(window[0])) {
             LocalDateTime rebased = latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).plusHours(1);
             return new Window(rebased.minusHours(24), rebased, true);
@@ -886,7 +889,7 @@ public class DashboardQueryService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("list", list);
         // 图表序列：日模式给最近数据日逐时充电功率，月模式给本年逐月充电营收
-        Window window = trailingWindow();
+        Window window = trailingWindow("charger", "chargingPower");
         result.put("dayLabels", dayLabels(window));
         result.put("dayValues", dayChargePower(window));
         result.put("monthLabels", monthLabels());

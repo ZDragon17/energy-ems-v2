@@ -104,6 +104,44 @@ class DashboardQueryServiceTest {
     }
 
     @Test
+    @DisplayName("充电曲线水位锚定充电桩 chargingPower：只有桩没有电表的租户，桩停报也应 stale=true")
+    @SuppressWarnings("unchecked")
+    void should_anchorEvcsWindowOnChargers_when_tenantHasNoMeters() {
+        // 纯单测无 Spring/MP 上下文：手动初始化实体元信息，LambdaQueryWrapper 才能解析列并回填参数
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                ProductTemplate.class);
+        ProductTemplate chargerTemplate = new ProductTemplate();
+        chargerTemplate.setId(100L);
+        // 仅 category=charger 的查询返回产品，meter 查询为空 = 该租户没有电表
+        // （getSqlSegment 触发 LambdaQueryWrapper 回填参数，之后才能读到 category 值）
+        when(productTemplateMapper.selectList(any())).thenAnswer(inv -> {
+            var w = (com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ProductTemplate>)
+                    inv.getArgument(0);
+            w.getSqlSegment();
+            return w.getParamNameValuePairs().containsValue("charger") ? List.of(chargerTemplate) : List.of();
+        });
+        DeviceInstance charger = new DeviceInstance();
+        charger.setId(1L);
+        charger.setSn("CHG-1");
+        charger.setProductId(100L);
+        charger.setSiteId(1L);
+        when(deviceInstanceMapper.selectList(any())).thenReturn(List.of(charger));
+        // 水位查询：仅当锚点指标为 chargingPower 时返回 48h 前
+        when(jdbcTemplate.queryForObject(anyString(), eq(LocalDateTime.class), any(Object[].class)))
+                .thenAnswer(inv -> {
+                    Object[] args = inv.getArguments();
+                    return "chargingPower".equals(args[args.length - 1])
+                            ? LocalDateTime.now().minusHours(48) : null;
+                });
+
+        Map<String, Object> result = service.evcsRevenue("day");
+
+        assertTrue((Boolean) result.get("stale"), "桩停报 48h 应带 stale 标记，而不是默认窗口 + 空图");
+    }
+
+    @Test
     @DisplayName("充电桩列表：新鲜读数给 charging/idle，读数过旧 offline 且功率 null")
     void should_markChargerOffline_when_readingStale() {
         stubDevices();
