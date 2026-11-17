@@ -125,6 +125,7 @@ public class DeviceInstanceService {
      */
     public DeviceInstance create(DeviceInstanceRequest req) {
         SiteRow site = requireWritableSite(req.getSiteId());
+        assertSnUsable(req.getSn());
         Long cnt = deviceInstanceMapper.selectCount(
                 new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, req.getSn()));
         if (cnt != null && cnt > 0) {
@@ -177,6 +178,7 @@ public class DeviceInstanceService {
     public DeviceInstance update(Long id, DeviceInstanceRequest req) {
         DeviceInstance entity = getById(id);
         if (!entity.getSn().equals(req.getSn())) {
+            assertSnUsable(req.getSn());
             Long cnt = deviceInstanceMapper.selectCount(
                     new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, req.getSn()));
             if (cnt != null && cnt > 0) {
@@ -257,5 +259,18 @@ public class DeviceInstanceService {
         Long cnt = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM device_telemetry WHERE device_sn = ?", Long.class, sn);
         return cnt != null && cnt > 0;
+    }
+
+    /**
+     * SN 占用检查含软删行：device_telemetry/bill 明细只有 SN 没有租户列，
+     * 软删设备的 SN 一旦被他人复用，新设备会按 SN 读到旧设备的全部历史
+     * （uq_device_instance_sn 只约束未删行，MyBatis-Plus 逻辑删查询拦不住）。
+     */
+    private void assertSnUsable(String sn) {
+        Long cnt = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM device_instance WHERE sn = ?", Long.class, sn);
+        if (cnt != null && cnt > 0) {
+            throw new BusinessException(409, "SN 已被使用（含已删除设备，遥测历史不允许 SN 复用）: " + sn);
+        }
     }
 }

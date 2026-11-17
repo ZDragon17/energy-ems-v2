@@ -283,7 +283,7 @@ public class DashboardQueryService {
         if (sns.isEmpty()) {
             return 0;
         }
-        LocalDate day = latestTelemetryDay("chargeKwh");
+        LocalDate day = latestTelemetryDay("chargeKwh", sns);
         String placeholders = placeholders(sns.size());
         // 参数序：IN(sns...) -> time >= start -> time < end
         List<Object> params = new ArrayList<>(sns);
@@ -348,11 +348,18 @@ public class DashboardQueryService {
         LocalDateTime end = LocalDate.now().atTime(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS))
                 .plusHours(1);
         LocalDateTime[] window = new LocalDateTime[] {end.minusHours(24), end};
+        // 水位只看可见设备（租户隔离）：全表 max(time) 会把别家租户的在线数据
+        // 当成本租户的水位，离线租户图表窗口被锚到他人时间而显示空图
+        List<String> sns = snsByCategory("meter", null);
+        if (sns.isEmpty()) {
+            return new Window(window[0], window[1], false);
+        }
         // 30 天下界防止水位查询退化成全索引扫（与 latestTelemetryDay 的 14 天下界同理）
         LocalDateTime latest = jdbcTemplate.queryForObject(
                 "SELECT max(time) FROM device_telemetry WHERE metric = 'activePower'"
+                        + " AND device_sn IN (" + placeholders(sns.size()) + ")"
                         + " AND time >= now() - interval '30 days'",
-                LocalDateTime.class);
+                LocalDateTime.class, sns.toArray());
         if (latest != null && latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).isBefore(window[0])) {
             LocalDateTime rebased = latest.truncatedTo(java.time.temporal.ChronoUnit.HOURS).plusHours(1);
             return new Window(rebased.minusHours(24), rebased, true);
@@ -769,8 +776,9 @@ public class DashboardQueryService {
         double elecFee = ((Number) fee.get("elec")).doubleValue();
         double serviceFee = ((Number) fee.get("svc")).doubleValue();
 
-        LocalDate day = latestTelemetryDay("chargingPower");
-        double[] power = hourlyAvg("chargingPower", snsByCategory("charger", null),
+        List<String> chargerSns = snsByCategory("charger", null);
+        LocalDate day = latestTelemetryDay("chargingPower", chargerSns);
+        double[] power = hourlyAvg("chargingPower", chargerSns,
                 day.atStartOfDay(), day.plusDays(1).atStartOfDay());
         List<String> hours = new ArrayList<>(24);
         List<Double> chargePower = new ArrayList<>(24);
@@ -804,7 +812,7 @@ public class DashboardQueryService {
         if (sns.isEmpty()) {
             return 0;
         }
-        LocalDate day = latestTelemetryDay("chargingPower");
+        LocalDate day = latestTelemetryDay("chargingPower", sns);
         // 参数序：IN(sns...) -> time >= day -> time < day+1
         List<Object> params = new ArrayList<>(sns);
         params.add(day.atStartOfDay());
@@ -918,7 +926,7 @@ public class DashboardQueryService {
         }
         // 每桩最近数据日充电量（chargeKwh 当日累计 → 当日最大值；卡片"今日充电量"展示，
         // 纯增量字段：null 表示该桩无当日数据）
-        LocalDate kwhDay = latestTelemetryDay("chargeKwh");
+        LocalDate kwhDay = latestTelemetryDay("chargeKwh", sns);
         Map<String, Double> todayKwhBySn = new LinkedHashMap<>();
         // 参数序：IN(sns...) -> time >= start -> time < end（sns.toArray() 不能直接当 varargs，
         // 否则嵌套 Object[] 会被 PG 驱动拒绝）
@@ -977,8 +985,8 @@ public class DashboardQueryService {
     public Map<String, Object> evcsStorage(Long siteId) {
         TenantContext.assertSiteVisible(siteId);
         // 谷充峰放的逐时实测功率（最近数据日，无数据为 0）
-        LocalDate day = latestTelemetryDay("chargeKwh");
         List<String> pcsSns = snsByCategory("pcs", siteId);
+        LocalDate day = latestTelemetryDay("chargeKwh", pcsSns);
         double[] charge = hourlySum("chargeKwh", pcsSns, day.atStartOfDay(), day.plusDays(1).atStartOfDay());
         double[] discharge = hourlySum("dischargeKwh", pcsSns, day.atStartOfDay(), day.plusDays(1).atStartOfDay());
 
@@ -1066,15 +1074,33 @@ public class DashboardQueryService {
      *
      * <p>限定近 14 天窗口：无 window 时 MAX(time) 在最大表上全表扫描
      * （索引 (device_sn, metric, time) 的 metric 中间列挡不住无 sn 前缀查询）；
-     * 遥测常驻写入，14 天无任何数据视为无数据日。</p>
+     * 遥测常驻写入，14 天无任何数据视为无数据日。
+     * 水位限调用方传入的可见设备 SN（租户隔离）。</p>
      */
-    private LocalDate latestTelemetryDay(String metric) {
+    private LocalDate latestTelemetryDay(String metric, List<String> sns) {
+        // 水位只看可见设备（租户隔离）：全表 MAX(time) 会锚到别家租户的数据日，
+        // 离线租户的「最近数据日」被他人在线数据顶替后图表整日空白。
+        // SN 集合由调用方传入（snsByCategory 已按可见站点过滤）
+        if (sns.isEmpty()) {
+            return LocalDate.now();
+        }
         java.sql.Date d = jdbcTemplate.queryForObject(
                 "SELECT MAX(time)::date FROM device_telemetry "
-                        + "WHERE metric = ? AND time >= ?",
+                        + "WHERE device_sn IN (" + placeholders(sns.size()) + ") "
+                        + "AND metric = ? AND time >= ?",
                 java.sql.Date.class,
-                metric, LocalDate.now().minusDays(14).atStartOfDay());
+                concatParams(sns, metric, LocalDate.now().minusDays(14).atStartOfDay()));
         return d == null ? LocalDate.now() : d.toLocalDate();
+    }
+
+    /** SN 列表 + 尾部参数，按占位符顺序拼接（IN(sns...) 在前，其余参数在后）。 */
+    private static Object[] concatParams(List<String> sns, Object... tail) {
+        Object[] out = new Object[sns.size() + tail.length];
+        for (int i = 0; i < sns.size(); i++) {
+            out[i] = sns.get(i);
+        }
+        System.arraycopy(tail, 0, out, sns.size(), tail.length);
+        return out;
     }
 
     /**

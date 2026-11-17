@@ -79,8 +79,9 @@ class DashboardQueryServiceTest {
     @DisplayName("小时曲线：多设备同桶累加（10+5=15），不再后写覆盖（旧口径得 5）")
     void should_sumDevicesInSameHourBucket() {
         stubDevices();
-        // 水位停在 48h 前 → 窗口回退到过去（stale=true），避开刷新盲区直查路径
-        when(jdbcTemplate.queryForObject(anyString(), eq(LocalDateTime.class)))
+        // 水位停在 48h 前 → 窗口回退到过去（stale=true），避开刷新盲区直查路径。
+        // 水位查询限可见设备 SN（租户隔离）：sql 携带 sn 参数，桩须匹配 varargs 签名
+        when(jdbcTemplate.queryForObject(anyString(), eq(LocalDateTime.class), any(Object[].class)))
                 .thenReturn(LocalDateTime.now().minusHours(48));
         // 聚合层：activePower 桶 0 两台设备各一行（10 / 5），其余指标无数据
         when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenAnswer(inv -> {
