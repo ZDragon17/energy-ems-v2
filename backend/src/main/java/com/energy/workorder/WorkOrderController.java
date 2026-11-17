@@ -19,7 +19,7 @@ import java.util.Map;
 /**
  * 运维工单接口：列表/详情/建单/告警转单/状态流转/派单。
  *
- * <p>读写都归 alert/admin 模块（ModuleAccessRules），服务层再做租户与站点守卫。</p>
+ * <p>读写都归 workorder 模块（ModuleAccessRules），写操作另限管理员；服务层再做租户与站点守卫。</p>
  */
 @RestController
 @RequestMapping("/api/work-orders")

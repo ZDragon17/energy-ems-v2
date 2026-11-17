@@ -130,6 +130,9 @@ public class WorkOrderService {
         order.setTitle(title);
         order.setDescription(cut(description, 512));
         order.setPriority(normalizePriority(priority));
+        if (assigneeId != null) {
+            validateAssignee(order.getTenantId(), assigneeId);
+        }
         order.setAssigneeId(assigneeId);
         order.setDeadline(deadline);
         order.setStatus(WorkOrder.OPEN);
@@ -204,13 +207,7 @@ public class WorkOrderService {
         if (assigneeId == null) {
             throw new BusinessException("处理人不能为空");
         }
-        // 处理人必须存在且同租户：否则留痕「派单#id」指向悬空/越租户账号，前端显示悬空
-        var assignee = sysUserService.getById(assigneeId);
-        boolean sameTenant = assignee != null && (order.getTenantId() == null || assignee.getTenantId() == null
-                || order.getTenantId().equals(assignee.getTenantId()));
-        if (!sameTenant) {
-            throw new BusinessException(400, "处理人不存在或非本租户用户: " + assigneeId);
-        }
+        validateAssignee(order.getTenantId(), assigneeId);
         LambdaUpdateWrapper<WorkOrder> uw = new LambdaUpdateWrapper<WorkOrder>()
                 .eq(WorkOrder::getId, id)
                 .eq(WorkOrder::getStatus, order.getStatus())
@@ -267,6 +264,16 @@ public class WorkOrderService {
         event.setNote(cut(note, 512));
         event.setCreateTime(LocalDateTime.now());
         eventMapper.insert(event);
+    }
+
+    /** 创建时指定处理人与后续派单共用校验；保留既有空租户兼容语义。 */
+    private void validateAssignee(Long tenantId, Long assigneeId) {
+        var assignee = sysUserService.getById(assigneeId);
+        boolean sameTenant = assignee != null && (tenantId == null || assignee.getTenantId() == null
+                || tenantId.equals(assignee.getTenantId()));
+        if (!sameTenant) {
+            throw new BusinessException(400, "处理人不存在或非本租户用户: " + assigneeId);
+        }
     }
 
     private void validateTitle(String title) {

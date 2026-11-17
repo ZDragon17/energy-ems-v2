@@ -153,6 +153,23 @@
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
 
+### 工单内部机制学习走查（2026-11-17，第 10 站）
+
+源码与实验解释见 `docs/WORKORDER-INTERNALS-WALKTHROUGH.md`。`WorkOrderInternalsIT` 七例覆盖状态机/重复派单、租户与站点/角色、告警重复转单、外围提交/回滚、事件插入故障、两个真实 HTTP 请求等待同一行后竞争 CAS。通知证据仅到真实事务提交后 `workOrderChanged` 调用；Kafka、多实例和浏览器行为为静态核对，不冒充部署联调。
+
+已验证并修复：手工建单可保存不存在/他租户 assigneeId，而派单接口会拒绝。`doCreate` 对非空处理人复用 `assign` 既有存在性与租户校验，服务器上下文提供租户；null 仍允许待分配，保留原空租户兼容判定。红验不存在处理人创建预期400实际200；修复后非法输入不写主单/事件。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| 条件更新不是完整版本锁或请求幂等 | transition 以读到的 status 作 CAS，保护状态迁移；assign 同状态并发可都成功、末写生效，同值重派也新增事件（HTTP 已实证后者） | 按业务决定是否增加期望处理人/版本或请求键，不能仅据状态 CAS 宣称所有并发操作幂等 |
+| afterCommit 没有持久 outbox | 提交后进程崩溃仍可丢通知；Kafka发送失败只回退本机SSE，不覆盖其他实例 | 如需可靠待办，设计持久待发送记录、重试/去重与补查水位 |
+| 多实例消费组依赖部署参数 | groupId=`energy-workorder-${energy.bus.client-id:ems}`，实例复用client-id会同组分摊；消费异常仅日志且自动提交位移，不构成端到端送达保证 | 部署必须区分实例client-id，可靠性需求另做真实Kafka故障联调 |
+| SSE重连没有工单补查 | 无离线游标/补发；前端仅HTTP成功或workorder.changed刷新列表，没有定时轮询或connected补查；打开的详情保持旧快照，刷新列表回第1页 | 补重连/详情刷新与可恢复水位，文案不得声称轮询兜底 |
+| 前端权限与状态按钮不完全一致 | 派单按钮按admin隐藏，但resolved仍显示而后端409；新建/流转入口普通用户仍可见而后端403；用户字典请求403被catch但公共拦截器仍提示 | 与后端角色/状态矩阵对齐，区分处理人个人待办与站点广播 |
+| 事件次序与数据库约束有限 | detail只按create_time排序，相同时间无id次序兜底；主表status无CHECK，事件order_id无FK，两表一致性依赖Service事务 | 需要稳定审计排序或旁路写入时补约束/排序，不能把事件表当不可篡改账本 |
+
+普通处理人写权限、恢复验收与重复转单的业务规则沿用第9站记录；本站以解释现有机制为目标，未扩展产品流程。
+
 ### 同客户同站的业务交接走查（2026-11-17，第 9 站）
 
 主线为平台开通客户→客户改密建站→设备与电价配置→Key 上报→人员站点绑定→策略记录→告警转单与恢复→月度算账及两类导出。操作与证据见 `docs/SITE-BUSINESS-WALKTHROUGH.md`。`SiteBusinessJourneyIT` 使用一次性平台身份和随机客户，客户及资产/运营操作走真实 HTTP；历史整月遥测为 SQL 合成，显式冲刷与聚合刷新消除调度等待，不能当作硬件/部署验收。
@@ -165,7 +182,7 @@
 | 建档、就绪与投运之间缺验收交接 | `DeviceWizard.vue` 建档后即显示“接入成功”，Key 签发失败不阻断；`SiteReadinessService` 电表只检查存在、TOU 只要求至少一段，缺遥测/PCS/规则/外部渠道仅 warn，无 todo 即 ready。新站默认启用，无投运签字接口。主例实测设备 offline 且无遥测仍可 ready | 明确实施验收人、真实数据与通信联测证据；在产品中区分建档、已接通、投运验收，不能据 ready 放行现场 |
 | 普通工单处理人无法提交处理结果 | `WorkOrderController` 全部写操作仅 admin/SUPER_ADMIN；同站普通 assignee 可读但 transition 返回 403，主例由管理员代录才能完成。业务角色与权限交接不完整 | 定义处理人/调度人/验收人的操作范围后补授权，不直接给所有处理人管理员权限 |
 | 工单状态不强制恢复验收 | `WorkOrderService` resolve 仅要求 note，open/processing 可直接 close，无遥测/ACK/告警核验、无验收人或重开；resolved 不会恢复关联告警，主例先断言 ack 再用正常帧恢复 | 定义恢复证据及验收门；现阶段逐项核对新鲜正常帧时间和值，不能用关单代替恢复 |
-| 派单完整性与告警转单幂等 | `/assign` 只验存在及同租户，未验启用/站点/处理能力；手工 create 的 assigneeId 未复用该校验。from-alert 不限制活动状态或同告警已有工单（源码核对，未声称所有组合均 HTTP 实测） | 明确跨站协作、重复转单及重开规则后集中校验 |
+| 派单完整性与告警转单幂等 | 创建与 `/assign` 现共用处理人存在及同租户校验（第10站已修创建绕过）；仍未验启用/站点/处理能力。from-alert 不限制活动状态或同告警已有工单，第10站 HTTP 实证 active 重复转单和 recovered 转单均各建新单 | 明确跨站协作、重复转单及重开规则后集中校验 |
 | recovered 状态混合不同来源 | 阈值正常、人工标记和停报超过 30 分钟均可 recovered；状态本身不证明设备正常（第6站已分别实证恢复路径） | 增加恢复来源及证据展示；联动关单前核对新鲜度 |
 | 收益页展示及导出混淆成本与收益 | `frontend/src/views/revenue/Report.vue` 将 composition 的套利/需量节省标成电度电费/需量电费；顶栏按单月收益命名，实际只传 year，导出全年全部可见站点月成本账单。`BillAdminTab.vue` 文案称异步受理、加版本可重算，与同步生成/禁止替换已存月单不符 | 单独统一页面指标、导出范围/命名与操作文案；本主线按站点调用导出并解码核对实际内容 |
 | 月度交付缺客户确认和收付款入口 | `BillMonthlyService` 只生成 generated；`BillingPeriodService` 有状态机但未暴露审核/确认控制器，没有支付流水；月定时只处理上月，旧失败月需人工补算 | 产品先确定对账、差异、更正、确认、开票/支付及补算责任，不能把 generated 当成客户已确认/已付款 |
