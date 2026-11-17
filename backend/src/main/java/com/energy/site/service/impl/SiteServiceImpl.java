@@ -137,7 +137,7 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         site.setInitialInvestment(req.getInitialInvestment());
         site.setPvCapacityKw(req.getPvCapacityKw());
         site.setStoragePowerKw(req.getStoragePowerKw());
-        site.setStatus(req.getStatus() == null ? 1 : req.getStatus());
+        site.setStatus(req.getStatus());
         if (req.getId() == null) {
             // 新增时按当前会话租户归属（null 兜底 1，与全仓 currentTenantId 约定一致）
             Long tid = TenantContext.getTenantId();

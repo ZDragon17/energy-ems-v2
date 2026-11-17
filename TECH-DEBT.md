@@ -153,6 +153,25 @@
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
 
+### 同客户同站的业务交接走查（2026-11-17，第 9 站）
+
+主线为平台开通客户→客户改密建站→设备与电价配置→Key 上报→人员站点绑定→策略记录→告警转单与恢复→月度算账及两类导出。操作与证据见 `docs/SITE-BUSINESS-WALKTHROUGH.md`。`SiteBusinessJourneyIT` 使用一次性平台身份和随机客户，客户及资产/运营操作走真实 HTTP；历史整月遥测为 SQL 合成，显式冲刷与聚合刷新消除调度等待，不能当作硬件/部署验收。
+
+已验证并修复：`SiteServiceImpl.saveOrUpdate` 将省略的 status 无条件置 1，编辑名称会意外启用停用站。现仅创建时缺省为 1，更新省略时保留原状态，显式传 1 才启用。回归覆盖停用编辑保持 0、显式启用，以及主线新站默认启用。修复前该例红验 `expected: <0> but was: <1>`。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| 站点状态缺取值域校验（既有边界，复审源码核对） | `SiteSaveReq.status` 无 0/1 约束，`SiteServiceImpl.saveOrUpdate` 对显式状态原样赋值；本次只修省略状态意外启用，未扩展状态枚举规则 | 后续收口创建/更新状态为 0/1 并覆盖非法值；省略字段保留规则已有 HTTP 回归守护 |
+| 建档、就绪与投运之间缺验收交接 | `DeviceWizard.vue` 建档后即显示“接入成功”，Key 签发失败不阻断；`SiteReadinessService` 电表只检查存在、TOU 只要求至少一段，缺遥测/PCS/规则/外部渠道仅 warn，无 todo 即 ready。新站默认启用，无投运签字接口。主例实测设备 offline 且无遥测仍可 ready | 明确实施验收人、真实数据与通信联测证据；在产品中区分建档、已接通、投运验收，不能据 ready 放行现场 |
+| 普通工单处理人无法提交处理结果 | `WorkOrderController` 全部写操作仅 admin/SUPER_ADMIN；同站普通 assignee 可读但 transition 返回 403，主例由管理员代录才能完成。业务角色与权限交接不完整 | 定义处理人/调度人/验收人的操作范围后补授权，不直接给所有处理人管理员权限 |
+| 工单状态不强制恢复验收 | `WorkOrderService` resolve 仅要求 note，open/processing 可直接 close，无遥测/ACK/告警核验、无验收人或重开；resolved 不会恢复关联告警，主例先断言 ack 再用正常帧恢复 | 定义恢复证据及验收门；现阶段逐项核对新鲜正常帧时间和值，不能用关单代替恢复 |
+| 派单完整性与告警转单幂等 | `/assign` 只验存在及同租户，未验启用/站点/处理能力；手工 create 的 assigneeId 未复用该校验。from-alert 不限制活动状态或同告警已有工单（源码核对，未声称所有组合均 HTTP 实测） | 明确跨站协作、重复转单及重开规则后集中校验 |
+| recovered 状态混合不同来源 | 阈值正常、人工标记和停报超过 30 分钟均可 recovered；状态本身不证明设备正常（第6站已分别实证恢复路径） | 增加恢复来源及证据展示；联动关单前核对新鲜度 |
+| 收益页展示及导出混淆成本与收益 | `frontend/src/views/revenue/Report.vue` 将 composition 的套利/需量节省标成电度电费/需量电费；顶栏按单月收益命名，实际只传 year，导出全年全部可见站点月成本账单。`BillAdminTab.vue` 文案称异步受理、加版本可重算，与同步生成/禁止替换已存月单不符 | 单独统一页面指标、导出范围/命名与操作文案；本主线按站点调用导出并解码核对实际内容 |
+| 月度交付缺客户确认和收付款入口 | `BillMonthlyService` 只生成 generated；`BillingPeriodService` 有状态机但未暴露审核/确认控制器，没有支付流水；月定时只处理上月，旧失败月需人工补算 | 产品先确定对账、差异、更正、确认、开票/支付及补算责任，不能把 generated 当成客户已确认/已付款 |
+
+策略 dry-run 与 PCS 电量/需量收益口径沿用第7、5站记录；本站不重复声称这些边界已闭环。
+
 ### AI 与策略走查（2026-11-17，第 7 站）
 
 已验证并修复两处：① 策略下发（`PUT /api/devices/strategy`）版本号是「读最大值 +1」，并发下发撞 `UNIQUE(site_id, version_no)` 抛 `DuplicateKeyException`，落到全局兜底变成 500（6 并发实测 4 个 500）；现由 `DeviceStrategyController` 捕获转 409（事务在 Service 内已回滚，同站点仍至多一个 active）。② 单一电价（谷价=峰价）时 `AiForecastService.recommend` 返回「24 小时既充又放、套利 0」的计划，与 `resolveWindow` 旧 Javadoc 声称的「价差非正拒绝」相反；现按空态返回（空计划、套利 0），Javadoc 改为「推导不拒绝，是否出计划由调用方按价差判断」。由 `AiStrategyWalkthroughIT`（6 例：下发全量与旧版退位、未知模式/他租户设备/非管理员拒绝、6 并发下发、推荐按费率推导并按净负荷封顶、平价空建议、预测与洞察的站点/角色/数据边界）覆盖。
