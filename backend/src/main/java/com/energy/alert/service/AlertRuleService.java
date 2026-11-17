@@ -10,6 +10,7 @@ import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.alert.service.AlertDedupService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -27,6 +28,8 @@ public class AlertRuleService {
     private final AlertRuleMapper alertRuleMapper;
     /** 停用/删除规则时级联恢复其存量 active 告警（否则永久挂 active，见 update/delete） */
     private final AlertDedupService alertDedupService;
+    /** 设备归属校验用：alert 不能依赖 device 包（device→alert 已存在，反向会成环），按表带租户条件直查 */
+    private final JdbcTemplate jdbcTemplate;
 
     /**
      * 创建规则。
@@ -38,6 +41,7 @@ public class AlertRuleService {
         validate(req);
         // 告警阈值是设备安全面：站点必须可见，防跨站写规则
         TenantContext.assertSiteVisible(req.getSiteId());
+        assertDeviceInScope(req.getDeviceId(), req.getSiteId());
         AlertRule r = new AlertRule();
         apply(r, req);
         r.setTenantId(currentTenantId());
@@ -75,6 +79,7 @@ public class AlertRuleService {
         if (req.getSiteId() != null) {
             TenantContext.assertSiteVisible(req.getSiteId());
         }
+        assertDeviceInScope(req.getDeviceId(), req.getSiteId());
         boolean wasEnabled = r.getEnabled() != null && r.getEnabled() == 1;
         apply(r, req);
         alertRuleMapper.updateById(r);
@@ -299,6 +304,28 @@ public class AlertRuleService {
         r.setSort(tail == null || tail.getSort() == null ? 0 : tail.getSort() + 1);
         alertRuleMapper.insert(r);
         return r;
+    }
+
+    /**
+     * 规则绑定的设备必须属于当前租户、其站点对会话可见，且与规则站点一致（规则站点为空则不比对）。
+     * 否则规则永远匹配不到该设备（评估按租户隔离），却能保存成功并占用「已配置」的假象，
+     * 也让他租户设备 ID 的存在性可被探测。
+     */
+    private void assertDeviceInScope(Long deviceId, Long ruleSiteId) {
+        if (deviceId == null) {
+            return;
+        }
+        List<Long> rows = jdbcTemplate.queryForList(
+                "SELECT site_id FROM device_instance WHERE id = ? AND tenant_id = ? AND deleted = 0",
+                Long.class, deviceId, currentTenantId());
+        if (rows.isEmpty()) {
+            throw new BusinessException(404, "设备不存在");
+        }
+        Long deviceSite = rows.get(0);
+        TenantContext.assertSiteVisible(deviceSite);
+        if (ruleSiteId != null && !ruleSiteId.equals(deviceSite)) {
+            throw new BusinessException("规则站点与设备所属站点不一致");
+        }
     }
 
     private void validate(AlertRuleRequest req) {

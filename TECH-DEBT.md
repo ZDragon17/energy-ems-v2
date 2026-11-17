@@ -153,6 +153,18 @@
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
 
+### 告警评估走查（2026-11-17，第 6 站）
+
+已验证并修复：告警规则创建/更新（`AlertRuleService.create/update`）只校验站点可见，不校验 `deviceId`——可绑定他租户设备或不存在的设备并保存成功；评估按租户隔离，这类规则永远不会触发，只造成「已配置」的假象并让他租户设备 ID 的存在性可被探测。现要求设备属于当前租户、所属站点会话可见、且与规则站点一致（404 / 403 / 400）；alert 包不能依赖 device 包（`device→alert` 已存在，反向成环），故按表带 `tenant_id` 直查。由 `AlertWalkthroughIT`（独立租户 / 站点 / 设备，6 例：阈值触发+去重+确认+值回落恢复+再触发、静默与解除、停报超时恢复、非管理员只读、规则绑设备归属校验、停用规则级联恢复）覆盖。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| 旧单体评估器已无生产调用 | `AlertEvaluator`（@Deprecated）与 `AlertDedupService.shouldSuppress/mergeOccurrence/recoverActive` 仅被自身和 `AlertDedupServiceTest` 引用；生产链路是 `ChainAlertEvaluator → ThresholdNode/DedupNode/NotifyNode`，去重走 `DedupNode`、恢复走 `recoverForRules` | 清理时连同对应单测一并删除，注释里「AlertEvaluator」的说法同步改 |
+| 去重非原子 | `DedupNode` 先 `selectCount` 再由 `NotifyNode` insert，`alert_record` 无「同规则同设备仅一条未恢复」的唯一约束；单实例单线程冲刷下不会重复，多实例同时冲刷同一设备可能各插一条 | 上多实例前加部分唯一索引（`rule_id, device_id WHERE status IN ('active','ack')`）并让 insert 捕获冲突 |
+| `occur_time` 是评估时刻 | `NotifyNode` 用 `LocalDateTime.now()`，不取帧时间；断网补传的老帧会得到「刚发生」的告警 | 补传场景有告警时间准确性要求时，事件携带帧时间 |
+| 超时恢复整实体回写 | `AlertTimeoutRecoveryJob` 先查出实体再 `updateById`，与并发确认/恢复之间没有条件更新保护 | 改为条件更新（只写 status/recover_time，限 active/ack） |
+| 静默粒度是规则 | `alert:silence:{ruleId}`：全局规则（不限设备）被静默即全部设备静默，没有按设备静默 | 值班提出按设备静默时再加 deviceId 维度 |
+
 ### 遥测到计费与收益走查（2026-11-17，第 5 站）
 
 已验证并修复：月账单首次生成（月内缺日由 `BillMonthlyService` 补跑）此前总返回 422——`BillingJobService.runMonthlyBill` 把补跑引起的日账单指纹变化误判为并发竞态，强制升到第 2 轮，撞上第 1 轮已落库的月账单；账单其实已生成，调用方却收到失败。现仅在月内日账单已齐时才做执行前后指纹比对。由 `BillingWalkthroughIT`（独立租户 / 站点 / 电表，6 例：日账单对账、计量不完整保留旧单、改价快照切换、并发只执行一次、月账单汇总与幂等、缺日整体回滚）覆盖。
