@@ -183,12 +183,12 @@
 
 ### 遥测到计费与收益走查（2026-11-17，第 5 站）
 
-已验证并修复：月账单首次生成（月内缺日由 `BillMonthlyService` 补跑）此前总返回 422——`BillingJobService.runMonthlyBill` 把补跑引起的日账单指纹变化误判为并发竞态，强制升到第 2 轮，撞上第 1 轮已落库的月账单；账单其实已生成，调用方却收到失败。现仅在月内日账单已齐时才做执行前后指纹比对。由 `BillingWalkthroughIT`（独立租户 / 站点 / 电表，6 例：日账单对账、计量不完整保留旧单、改价快照切换、并发只执行一次、月账单汇总与幂等、缺日整体回滚）覆盖。
+已验证并修复：①月账单首次生成（月内缺日由 `BillMonthlyService` 补跑）此前总返回 422——`BillingJobService.runMonthlyBill` 把补跑引起的日账单指纹变化误判为并发竞态，强制升到第 2 轮，撞上第 1 轮已落库的月账单；账单其实已生成，调用方却收到失败。现仅在月内日账单已齐时才做执行前后指纹比对。由 `BillingWalkthroughIT`（独立租户 / 站点 / 电表，6 例）覆盖。②需量节省恒为 0——`TelemetryRevenueInputAssembler.demandWindow` 的基线 SQL 只取 `MAX(电表桶均值)`，LEFT JOIN 的 PCS 出力从未参与计算，有储能削峰时基线恒等于实际。现改为逐 15 分钟桶「电表读数 + 桶内放电出力 − 桶内充电出力」取最大；PCS 出力取 `dischargeKwh/chargeKwh` 逐拍增量（桶内电量 × 4 = kW），避开 activePower 正负号在模拟器（充正放负）与演示种子（放正充负）间的口径冲突。削峰量为负（充电压低基线）或无 PCS 出力时节省按 0。由 `DemandSaveBaselineIT`（独立 fixture，4 例：峰桶放电加回、无出力为 0、充电桶不反算、放电不在峰桶不虚报）覆盖。
 
 | 项 | 当前边界与影响 | 后续处理 |
 |---|---|---|
-| PCS `chargeKwh/dischargeKwh` 口径冲突 | 模拟器、`TelemetryRevenueInputAssembler.queryPcsEnergy` 与看板 `hourlySum` 都按「逐拍增量」直接 SUM；V14 物模型命名为「累计充/放电量」，V37 报表模板把 dischargeKwh 当累计表码做 DELTA。真实 PCS 若按物模型上报累计值，收益会被 SUM 虚高（与「宁可少计」方向相反）；现有模拟器与种子均为增量口径，测不出 | 需业务/协议确认上报口径后统一（物模型命名或聚合方式二选一）；确认前文档与笔记按「逐拍增量」前提表述 |
-| 需量节省恒为 0（源码核对，未跑数据复现） | `TelemetryRevenueInputAssembler.demandWindow` 的基线 SQL 只取 `MAX(b.kw)`，LEFT JOIN 的 PCS 出力（dis/chg）未参与计算，有 PCS 时基线恒等于实际；与方法注释「把储能出力加回去」不符 | 修复前须先确认 PCS 功率正负约定（放电为负/充电为正）并造数据验证，再改 SQL；会改变既有收益数字，应经业务确认 |
+| PCS `chargeKwh/dischargeKwh` 口径冲突 | 模拟器、`TelemetryRevenueInputAssembler.queryPcsEnergy` 与看板 `hourlySum` 都按「逐拍增量」直接 SUM；V14 物模型命名为「累计充/放电量」，V37 报表模板把 dischargeKwh 当累计表码做 DELTA。真实 PCS 若按物模型上报累计值，收益会被 SUM 虚高（与「宁可少计」方向相反）；需量节省的基线出力同源，也会随之虚高；现有模拟器与种子均为增量口径，测不出 | 需业务/协议确认上报口径后统一（物模型命名或聚合方式二选一）；确认前文档与笔记按「逐拍增量」前提表述 |
+| 需量节省的电表口径假设 | 基线 =「没有储能时的负荷」隐含假设电表装在进线侧、读数不含储能出力（放电时表读数已被压低）；若电表装在储能下游或读站点总负荷，基线 = 实际，节省自然为 0（方向安全：宁可少计） | 电表安装位置需业务确认；同站多表相加问题见下行 |
 | 站点多块电表全部相加 | `TelemetryTariffComputeServiceImpl.findMeterSns` 不区分进线/分表（软删设备由 `@TableLogic` 自动排除），站点若同时登记总表与分表会重复计量 | 确认业务是否允许同站混登；需要时增加进线标识或计量范围配置 |
 
 ### 设备接入到遥测落库走查（2026-11-17，第 4 站）

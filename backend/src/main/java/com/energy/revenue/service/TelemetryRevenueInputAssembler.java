@@ -149,9 +149,12 @@ public class TelemetryRevenueInputAssembler {
     /**
      * 15 分钟窗口需量对比（实际 vs 基线）。
      *
-     * <p>实际需量：电表 activePower 的窗口平均最大值；基线需量：同一窗口内把储能的
-     * 出力加回去（放电为负值→加其绝对值，充电为正值→减去），即「没有储能时」的负荷水平。
-     * 电表与 PCS 按同一 15 分钟桶对齐后逐桶比较。</p>
+     * <p>实际需量：电表 activePower 的窗口平均最大值；基线需量：逐 15 分钟桶把储能出力加回电表读数
+     * （放电加、充电减）后取最大，即「没有储能时」的负荷水平。储能出力取自 PCS 的
+     * dischargeKwh/chargeKwh 逐拍增量（桶内电量 ÷ 0.25h），不读 PCS activePower——该指标的
+     * 正负号约定各处不一致（模拟器充正放负，演示种子相反），电量指标无此歧义。
+     * 电表与 PCS 按同一 15 分钟桶对齐。电表按「站点进线计量表」理解，
+     * 若电表读的是未扣储能的总负荷则基线与实际相等，节省为 0。</p>
      *
      * @return 实际/基线最大需量（kW）；数据不足返回 null
      */
@@ -184,16 +187,19 @@ public class TelemetryRevenueInputAssembler {
         System.arraycopy(pcsSns.toArray(), 0, pparams, 0, pcsSns.size());
         pparams[pcsSns.size()] = Timestamp.valueOf(dayStart);
         pparams[pcsSns.size() + 1] = Timestamp.valueOf(dayEnd);
+        // 储能出力取 dischargeKwh/chargeKwh 逐拍增量（与套利电量同源、无功率正负号歧义）：
+        // 桶内电量 ÷ 0.25h = 该 15 分钟的平均出力（kW）；桶内缺拍只会少算（宁可少计）。
         Double baseline = jdbcTemplate.queryForObject(
-                "SELECT COALESCE(MAX(b.kw), 0) FROM ("
+                "SELECT COALESCE(MAX(b.kw + COALESCE(p.dis, 0) - COALESCE(p.chg, 0)), 0) FROM ("
                         + "SELECT (extract(epoch FROM time)::int / 900) * 900 AS bucket, "
                         + "AVG(GREATEST(value, 0)) AS kw FROM device_telemetry "
                         + "WHERE device_sn IN (" + meterPh + ") AND metric = 'activePower' "
                         + "AND time >= ? AND time < ? GROUP BY 1) b "
                         + "LEFT JOIN (SELECT (extract(epoch FROM time)::int / 900) * 900 AS bucket, "
-                        + "AVG(CASE WHEN value < 0 THEN -value ELSE 0 END) AS dis, "
-                        + "AVG(CASE WHEN value > 0 THEN value ELSE 0 END) AS chg "
-                        + "FROM device_telemetry WHERE device_sn IN (" + pcsPh + ") AND metric = 'activePower' "
+                        + "SUM(CASE WHEN metric = 'dischargeKwh' THEN value ELSE 0 END) * 4 AS dis, "
+                        + "SUM(CASE WHEN metric = 'chargeKwh' THEN value ELSE 0 END) * 4 AS chg "
+                        + "FROM device_telemetry WHERE device_sn IN (" + pcsPh + ") "
+                        + "AND metric IN ('dischargeKwh', 'chargeKwh') "
                         + "AND time >= ? AND time < ? GROUP BY 1) p ON p.bucket = b.bucket",
                 Double.class, concat(params, pparams));
         if (baseline == null || baseline <= 0) {

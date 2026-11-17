@@ -13,7 +13,7 @@
 | 4.3 设备管理（产品物模型/实例/协议/遥测/离线） | 已实现 | device/ 模块；Mqtt/Modbus 解码器（MqttProtocolDecoderTest）；TelemetryBuffer 批量落库（buffer-capacity 20000 / flush-batch 500）；Redis 实时态 TTL 5s |
 | 4.4 费率与计费 | 已实现 | tariff/ 引擎（TouTariffEngine/SteppedTariffEngine/DemandCalculator 纯 POJO 单测）+ 真实接线（TelemetryTariffComputeServiceImpl，TariffReconciliationIT 对账=手算） |
 | 4.5 账单管理 | 已实现 | billing/：日/月账单 + 明细 + Excel 导出 + 手工抄表；定时生成 BillScheduleService（每日 00:30 前一日 / 每月 1 日汇总上月，幂等，单站点容错） |
-| 4.6 收益管理 | 已实现（口径待签字） | revenue/：峰谷套利/充电营收/投资回收，输入改为遥测聚合（TelemetryRevenueInputAssembler）；需量节省恒 0（无基线口径防虚报）；对账表 backend/docs/revenue-reconciliation.md（旧 mock 虚增 +776%） |
+| 4.6 收益管理 | 已实现（口径待签字） | revenue/：峰谷套利/充电营收/投资回收，输入改为遥测聚合（TelemetryRevenueInputAssembler）；需量节省 = PCS 出力逐 15 分钟桶加回电表读数推导基线（DemandSaveBaselineIT 实证，电表进线侧前提待业务确认）；对账表 backend/docs/revenue-reconciliation.md（旧 mock 虚增 +776%） |
 | 4.7 告警中心 | 已实现 | alert/：三级规则 + 手写责任链（Threshold→Dedup→Notify）+ 确认/恢复；遥测上报自动触发（TelemetryAlertFlowIT） |
 | 4.8 VPP / 光储充 / 储能策略 | 已实现（页面级） | vpp/ 签约/调度/结算 + VppSettlementServiceTest；evcs/ 三页面；strategy/ 页面。深度按 P0 工商储优先，光储充/VPP 为 P1 页面可用级 |
 
