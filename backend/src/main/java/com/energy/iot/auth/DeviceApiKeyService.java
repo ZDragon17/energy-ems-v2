@@ -187,6 +187,12 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
      * @return Key 列表
      */
     public java.util.List<DeviceApiKey> listByDevice(Long deviceId) {
+        DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
+        if (device == null) {
+            throw new BusinessException(404, "设备不存在: " + deviceId);
+        }
+        assertTenantOwns(device.getTenantId(), "设备 " + deviceId);
+        TenantContext.assertSiteVisible(device.getSiteId());
         return apiKeyMapper.selectList(
                 new LambdaQueryWrapper<DeviceApiKey>()
                         .eq(DeviceApiKey::getDeviceId, deviceId)

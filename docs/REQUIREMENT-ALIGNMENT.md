@@ -2,13 +2,13 @@
 
 > 对照《能源EMS系统全量开发提示词》逐条核对。状态：已实现 / 部分 / 偏差 / 未做。
 > 生成于 2026-10-30 过夜执行，证据为文件路径:行号 或 实测输出。
-> 2026-11-16 复核：仅更新时序存储、遥测鉴权、备份三条及末尾遗留建议；其余条目仍为 10-30 口径，未逐条复测。
+> 2026-11-16 复核时序存储、遥测鉴权、备份；2026-11-17 更新系统管理授权边界、三处站点读取隔离与登录限流。其余条目仍为 10-30 口径，未逐条复测。
 
 ## 4. 功能模块（8 模块）
 
 | 模块 | 状态 | 证据 / 说明 |
 |---|---|---|
-| 4.1 系统管理（用户/角色/菜单/操作日志/白标） | 已实现 | system/ 模块；@SaCheckRole 类级注解（SystemUserController 等）；StpInterfaceImpl 角色数据源；登录响应含 roles（AuthIntegrationIT） |
+| 4.1 系统管理（用户/角色/菜单/操作日志/白标） | 已实现；按钮级授权未接入 | system/ 模块；Controller 的 @SaCheckRole 注解由 SaInterceptor 检查；StpInterfaceImpl 提供角色，登录响应含 roles（AuthIntegrationIT）。菜单按有效模块与用户/角色分配裁剪；sys_menu.perm 目前未被后端权限注解或前端按钮消费，不能据此配置操作权限（第 3 站边界见 TECH-DEBT） |
 | 4.2 站点管理 + 数据隔离 | 已实现 | site/ 模块；TenantContextHolder 会话存储 + TenantContextInterceptor 每请求恢复 + TenantContext.assertSiteVisible 服务层守卫（SiteAccessControlIT 跨站 403×3） |
 | 4.3 设备管理（产品物模型/实例/协议/遥测/离线） | 已实现 | device/ 模块；Mqtt/Modbus 解码器（MqttProtocolDecoderTest）；TelemetryBuffer 批量落库（buffer-capacity 20000 / flush-batch 500）；Redis 实时态 TTL 5s |
 | 4.4 费率与计费 | 已实现 | tariff/ 引擎（TouTariffEngine/SteppedTariffEngine/DemandCalculator 纯 POJO 单测）+ 真实接线（TelemetryTariffComputeServiceImpl，TariffReconciliationIT 对账=手算） |
@@ -34,9 +34,9 @@
 |---|---|---|
 | 时序数据存储 | 已实现（11-16 复核更新） | TimescaleDB hypertable 已启用（V5/V23 迁移）；本机空库 Flyway 全量迁移实测 device_telemetry 为 hypertable、8 个 chunk 已压缩、4 个策略 job；满规模基准见 TECH-DEBT 11-03 条目 |
 | 密码 BCrypt | 已实现 | sys_user 密文 $2b$10$（V2 种子）；Sa-Token BCrypt 校验 |
-| 站点隔离/越权防护 | 已实现 | assertSiteVisible + 403（GlobalExceptionHandler SecurityException handler） |
+| 站点隔离/越权防护 | 已实现；分入口验证 | assertSiteVisible + 403（GlobalExceptionHandler SecurityException handler）；SiteReadAuthorizationIT 覆盖充电会话列表、软删设备历史、设备 Key 元数据，检查显式站点、默认/0、空集合、跨租户与脱敏。此验证不代表已审计所有业务读入口 |
 | XSS 防护 | 已实现（输出端编码） | 2026-11-16 起以输出端编码为准：前端全部走 Vue 文本插值（自动转义），ESLint `vue/no-v-html: error` 禁止 `v-html`；后端无服务端 HTML 出口。原 XssFilter（只转义 query/form 参数，对 JSON body 无效且会改写搜索关键字中的 `& < ' "`）已删除 |
-| 登录限流 | 已实现（2026-11-17 改三层） | LoginRateLimiter 三层：账号+IP 60s/5 次（只拒该 IP，攻击者锁不住别处的真用户）；单 IP 跨账号 60s/20 次；账号全局 10min/30 次触发降级（仅放行 30 天内成功登录过的常用 IP，不硬锁）。客户端 IP 来自 `ClientIp`（仅在直连对端为回环/内网时信 `X-Real-IP`，不用 XFF）。fail-open（Redis 故障放行）。LoginRateLimiterTest 14 / ClientIpTest 5 / LoginRateLimitIT 3。部署注意：nginx 前有 Ingress 时须启用 real_ip |
+| 登录限流 | 已实现（2026-11-17 改三层） | LoginRateLimiter 三层：账号+IP 60s/5 次（只拒该 IP，攻击者锁不住别处的真用户）；单 IP 跨账号 60s/20 次；账号全局 10min/30 次触发降级（仅放行 30 天内成功登录过的常用 IP，不硬锁）。客户端 IP 来自 `ClientIp`（仅在直连对端为回环/内网时信 `X-Real-IP`，不用 XFF）。fail-open（Redis 故障放行）。计数与窗口 TTL 通过 Lua 原子更新。LoginRateLimiterTest 13 / ClientIpTest 5 / LoginRateLimitIT 4。部署注意：nginx 前有 Ingress 时须启用 real_ip |
 | 敏感信息环境变量化 | 已实现 | DB_PASSWORD/REDIS_PASSWORD 均 ${ENV:默认}（dev 带本地默认、prod 强制注入）；无明文 secret（G7 全仓核查） |
 | 遥测上报鉴权 | 已实现（11-16 复核更新） | HTTP 入口须持有效设备 API-Key 且归属上报 SN，否则 401（TelemetryService.java:64，DeviceApiKeyService）；MQTT 通道走 EMQX authn/authz（EmqxHookController） |
 | 备份策略 | 部分（11-16 复核更新） | deploy/backup-rotation.ps1：pg_dump -Fc 全量 + pg_restore -l 校验 + 30 天轮转；未接入 docker-compose，生产需自行配每日 02:00 计划任务 |

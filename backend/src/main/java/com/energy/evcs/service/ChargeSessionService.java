@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 充电会话状态机（遥测驱动）：把充电桩的瞬时功率流切成「一次一次的充电」。
@@ -206,13 +207,23 @@ public class ChargeSessionService {
     // ==================== 查询 API ====================
 
     /**
-     * 分页查询会话（租户隔离）：进行中的在前，其余按开始时间倒序。
+     * 分页查询会话（租户与可见站点隔离）：进行中的在前，其余按开始时间倒序。
      */
     public Map<String, Object> page(Long siteId, String status, long page, long size) {
         LambdaQueryWrapper<ChargeSession> qw = new LambdaQueryWrapper<>();
         qw.eq(ChargeSession::getTenantId, currentTenantId());
-        if (siteId != null) {
+        if (siteId != null && siteId != 0L) {
+            TenantContext.assertSiteVisible(siteId);
             qw.eq(ChargeSession::getSiteId, siteId);
+        } else {
+            Set<Long> visible = TenantContext.getVisibleSiteIds();
+            if (visible != null) {
+                // null/0 均为默认列表；空 IN 会被省略，必须先返回空页。
+                if (visible.isEmpty()) {
+                    return Map.of("records", List.of(), "total", 0);
+                }
+                qw.in(ChargeSession::getSiteId, visible);
+            }
         }
         if (status != null && !status.isBlank()) {
             qw.eq(ChargeSession::getStatus, status);

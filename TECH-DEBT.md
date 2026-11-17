@@ -155,6 +155,18 @@
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
 
+### 权限与模块走查（2026-11-17，第 3 站）
+
+已处理的读授权边界：无有效模块时可访问菜单路径为空；充电会话默认列表按可见站点过滤；软删设备历史按含删除行的租户内设备查询恢复站点守卫；设备 Key 元数据列表在 Service 内校验租户与站点。分别由 `MenuEmptyModuleCeilingIT` 与 `SiteReadAuthorizationIT` 验证，不代表全工程读授权已完成审计。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| 按钮权限码尚未参与实际鉴权 | `StpInterfaceImpl` 可返回 `sys_menu.perm`，但后端无实际 `@SaCheckPermission` 注解，前端未消费 perms；F 节点配置不能约束现有操作。角色注解、模块门与站点范围仍独立生效 | 产品需要按钮级授权时先定义接口权限清单、角色默认值与菜单覆盖语义，再统一落地后端与前端 |
+| 前端模块快照与菜单刷新不一致 | 登录 / initSession 写入 modules；BasicLayout 挂载仅刷新菜单。后台开通新模块后，前端旧快照可能继续拒绝。合法空菜单树也会回退静态菜单 | 增加统一会话权限刷新入口，并区分菜单树未加载与成功返回空树 |
+| 过期模块 locked 菜单未应用完整的分配裁剪 | visibleMenuTree 单独从过期模块推导 lockedPaths，可能显示用户未分配的锁定入口；后端仍拒绝过期模块调用 | 菜单计算重构时复用平台 / 管理员 / 用户 / 角色裁剪，不仅取过期模块路径 |
+| 租户自助激活尚无前端闭环 | status/activate 后端允许有效 dashboard 模块的本租户管理员；catalog 为平台门，现有 Licenses.vue 为 superOnly | 建设租户授权中心时一起评审目录规则、页面入口与开通后刷新；不直接放宽现有平台门 |
+| 授权缓存事务竞窗与到期边界 | LicenseService 在事务提交前 invalidate；并发请求可能用旧提交值重填。缓存固定 TTL 默认 60 秒，也可能延后识别临近到期授权 | 按一致性要求评审提交后失效、并发回填保护与到期时间对 TTL 的约束；现有 60 秒最终一致性债仍适用 |
+
 ### 登录到会话走查批次（2026-11-17，第 2 站）
 本批已修（不再算债）：登录线程 ThreadLocal 残留串显他租户白标（R179，fb657ff）；新建站点后同租户其他管理员会话不含新站点（25f8348）；登录限流仅按用户名可被恶意锁账号，改三层限流（c1b4e69）；充电曲线水位固定锚电表 activePower（fe950de）。
 

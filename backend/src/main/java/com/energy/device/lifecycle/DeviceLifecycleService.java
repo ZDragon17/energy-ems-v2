@@ -160,7 +160,10 @@ public class DeviceLifecycleService {
     }
 
     private Long getSiteId(Long deviceId) {
-        DeviceInstance device = deviceMapper.selectById(deviceId);
-        return device != null ? device.getSiteId() : null;
+        Long siteId = deviceMapper.selectSiteIdIncludingDeleted(deviceId);
+        if (siteId == null) {
+            throw new BusinessException(404, "设备不存在: " + deviceId);
+        }
+        return siteId;
     }
 }

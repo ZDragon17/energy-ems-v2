@@ -47,11 +47,15 @@ class DeviceLifecycleStateIT extends AbstractIT {
                 "create 应产生 register 事件");
         assertEquals("register", lifecycleService.events(created.getId()).get(0).getEventType());
 
-        // 档案：安装 + 巡检
-        lifecycleService.addAssetRecord(created.getId(), DeviceAssetRecord.INSTALL,
+        // 显式区分档案时间，避免同一时钟刻度内写入导致倒序断言不确定。
+        DeviceAssetRecord installed = lifecycleService.addAssetRecord(created.getId(), DeviceAssetRecord.INSTALL,
                 "3 号站 2 排安装", "张工");
-        lifecycleService.addAssetRecord(created.getId(), DeviceAssetRecord.INSPECT,
+        DeviceAssetRecord inspected = lifecycleService.addAssetRecord(created.getId(), DeviceAssetRecord.INSPECT,
                 "首次巡检正常", "李工");
+        jdbcTemplate.update("UPDATE device_asset_record SET record_time=TIMESTAMP '2025-01-01 00:00:00' WHERE id=?",
+                installed.getId());
+        jdbcTemplate.update("UPDATE device_asset_record SET record_time=TIMESTAMP '2025-01-02 00:00:00' WHERE id=?",
+                inspected.getId());
         assertEquals(2, lifecycleService.assetRecords(created.getId()).size());
         assertEquals(DeviceAssetRecord.INSPECT,
                 lifecycleService.assetRecords(created.getId()).get(0).getRecordType(),
