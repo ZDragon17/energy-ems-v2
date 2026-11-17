@@ -153,6 +153,24 @@
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
 
+### 公式引擎 / 启动运行 / 综合推演走查（2026-11-17，第 11～13 站）
+
+讲义见 `docs/FORMULA-ENGINE-WALKTHROUGH.md`、`docs/STARTUP-RUNTIME-WALKTHROUGH.md`、`docs/PROJECT-LEARNING-CAPSTONE.md`。本轮只加测试与文档，**未改生产代码**。`ComputedPointWalkthroughIT`（10 例）用随机租户、真实 HTTP 与嵌入 PG，覆盖跨设备聚合、缺数三态、day 折叠、非法输入、引用语义、四层门、改公式重算、源缺数故障恢复、启动旗标与 Flyway 失败切片。测试环境为普通 PG 物化视图分支，未实测 Timescale、真实 Redis 断连、Kafka、容器部署。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| 公式无依赖图与环检测 | `{code}` 只匹配原始遥测指标，引用其他虚拟点位或自引用不报错、取数得 null；用户可能误以为能嵌套 | 需要组合指标时先设计点位引用与环检测，或在创建时拒绝引用不存在的原始指标 |
+| 改公式即改写历史，无版本快照 | 查询期用当前公式重算历史窗口；若将来接入计费/收益，历史结果不可追溯。目前无生产模块消费 `ComputedPointService` | 接计费前先做公式版本化与结果落库 |
+| day 粒度窗口下界向下对齐、需 24 小时凑满 | `start` 非零点会扩窗到当日零点；任一小时缺数则整日 null；常量公式 hour 无桶、day 逐日 null 桶（既有单测背书该口径） | 如需精确窗口再改口径并同步单测 |
+| dashboard 直读聚合的历史 AVG 未按 `sample_count` 加权 | `DashboardQueryService` 对 `hourly_telemetry_agg` 取 AVG(avg_value)，各小时样本数不同时有偏差 | 改为加权平均或明确口径 |
+| 缺数在 JSON 中不带 `value` 字段 | `application.yml` 的 `default-property-inclusion: non_null` 使缺数桶只有 `time`；前端靠判空画断点，其他消费方需同样处理 | 在接口文档注明；新消费方按“缺字段=缺数” |
+| 模块停用有 60 秒缓存窗口 | `TenantModuleProviderImpl` 进程内缓存（`energy.tenant-module.cache-ttl-seconds`），直接改库后已缓存租户仍放行，须 `invalidate`；多实例各自滞后一个 TTL | 运营侧停用统一走服务层；多实例前改共享失效 |
+| 聚合刷新任务无旗标 | `TelemetryAggRefreshService` 的 `@Scheduled`（5 分钟，初始延迟 60 秒）无条件注册，测试必须 `@MockBean` 避免干扰 | 增加开关属性 |
+| 旗标“关闭”含义不一 | simulator/bus/mqtt 关闭是 bean 缺席（但 `telemetryInboundHandler` 仍在）；billing/strategy 是 bean 在、方法内跳过 | 排障先分清三类；新增旗标统一约定 |
+| Redis 降级不一致（仅源码证据） | Sa-Token 会话写 Redis 是硬依赖（Redis 全断时登录失败）；登录限流 fail-open 仅覆盖限流计数；遥测实时状态缓存写降级（丢实时状态，不丢命令日志）；`DeviceInstanceService` 状态读无局部 fallback；未做断连实验 | 做 Redis 故障联调后再定降级策略 |
+| 总线消费失败不保证送达（仅源码证据） | `TelemetryBusConsumer` 吞错转内存死信，成功发布后消费失败无直报 fallback | 如要可靠送达，加 outbox/重投并联调真实 Kafka |
+| 部署链静态核对发现的缺口（未实跑容器） | `deploy/emqx/emqx-auth.hocon` 回调端口 8080 而 compose 映射 8082；`backend/Dockerfile` 只拷贝预制 jar 而 README quickstart 漏后端打包与 MQTT 凭据；CI 部署 job 只打印指令；`StartupSummary` 只读配置不探活；备份脚本存在但未证明安装后自动执行与恢复演练 | 部署前按目标形态逐项核对并做一次真实容器联调 |
+
 ### 工单内部机制学习走查（2026-11-17，第 10 站）
 
 源码与实验解释见 `docs/WORKORDER-INTERNALS-WALKTHROUGH.md`。`WorkOrderInternalsIT` 七例覆盖状态机/重复派单、租户与站点/角色、告警重复转单、外围提交/回滚、事件插入故障、两个真实 HTTP 请求等待同一行后竞争 CAS。通知证据仅到真实事务提交后 `workOrderChanged` 调用；Kafka、多实例和浏览器行为为静态核对，不冒充部署联调。
