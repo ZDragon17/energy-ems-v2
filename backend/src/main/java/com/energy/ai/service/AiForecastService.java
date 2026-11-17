@@ -65,6 +65,10 @@ public class AiForecastService {
             // 半配置态：返回空建议，前端卡片走空态（不写错误日志，避免控制台噪音）
             return new DispatchOptimizer.Recommendation(List.of(), List.of(), BigDecimal.ZERO);
         }
+        if (window.peakPrice().compareTo(window.valleyPrice()) <= 0) {
+            // 单一电价：谷段=峰段=全天，计划会变成全天既充又放且套利为 0，按空态处理
+            return new DispatchOptimizer.Recommendation(List.of(), List.of(), BigDecimal.ZERO);
+        }
         return dispatchOptimizer.recommend(batteryKw, pcts[0], pcts[1], window, netLoadOrNull(site, target));
     }
 

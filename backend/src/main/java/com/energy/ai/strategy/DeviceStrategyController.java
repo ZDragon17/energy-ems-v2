@@ -2,11 +2,13 @@ package com.energy.ai.strategy;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.annotation.SaMode;
+import com.energy.common.exception.BusinessException;
 import com.energy.common.result.Result;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.service.DeviceInstanceService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -39,7 +41,12 @@ public class DeviceStrategyController {
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PutMapping("/api/devices/strategy")
     public Result<DispatchStrategy> dispatch(@Valid @RequestBody StrategyDispatchRequest req) {
-        return Result.success(strategyService.dispatch(req.getDeviceId(), req.getMode()));
+        try {
+            return Result.success(strategyService.dispatch(req.getDeviceId(), req.getMode()));
+        } catch (DuplicateKeyException e) {
+            // 版本号 read-max+1 与 UNIQUE(site_id, version_no) 并发竞窗：败者事务已回滚，转 409 让调用方重试
+            throw new BusinessException(409, "该站点策略正在被其他人下发，请刷新后重试");
+        }
     }
 
     /**

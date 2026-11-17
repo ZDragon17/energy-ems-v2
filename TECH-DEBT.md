@@ -153,6 +153,22 @@
 | 租户行级插件（`TenantRowFilterInterceptor`，3243c3f）只拦 MyBatis-Plus 路径；手写 `JdbcTemplate` SQL 的服务不经插件，仍只靠各自手工 `tenant_id` 条件：`ai/llm/InsightService`、`ai/service/AiForecastQueryService`、`billing/service/impl/TelemetryTariffComputeServiceImpl`、`billing/service/MonthlyDemandService`、`carbon/CarbonService`、`common/support/SiteScopeSupport`、`dashboard/service/DashboardQueryService`、`dashboard/service/SiteReadinessService`、`demand/DemandService` | JdbcTemplate 是原生 SQL，需逐条改写 SQL 或迁到 Mapper 才能受插件保护。2026-11-16 复核：全工程共 21 个文件用 JdbcTemplate（上列 9 个 + 业务读 2 个 `revenue/service/TelemetryRevenueInputAssembler`、`device/service/DeviceInstanceService` + 超管/平台级 4 个 `platform/PlatformOverviewController`、`system/service/TenantService`、`SysRoleServiceImpl`、`SysUserServiceImpl` + 摄入/调度/DDL 6 个 `TelemetryBuffer`、`TelemetrySimulator`、`TelemetryAggRefreshService`、`TimescaleContinuousAggInitializer`、`OperationLogRetentionService`、`evcs/service/ChargeSessionService`，后两类按设计跨租户）；已读到的业务查询入口均有 assertSiteVisible 或可见站点子句，未发现无守卫路径，但未逐条读完 DashboardQueryService 全部 32 处 SQL。两个小问题已于 01b8748 修复：`trailingWindow/latestTelemetryDay` 水位限可见设备 SN（`latestTelemetryDay` 由调用方传入已过滤 SN 集合）；SN 查重含软删行（`assertSnUsable`，409），软删 SN 不可复用 | 新增 JdbcTemplate 读写租户数据的代码评审时逐条核对租户条件；或迁 Mapper 时顺带收口 |
 | 共享目录表豁免（`product_template`/`thing_model_version`/`thing_register_map`/`tariff_scheme`）行上仍盖 tenant_id=1，但全租户共读 | 它们是平台级目录（tariff_scheme 含 siteId=0 全局默认），按租户过滤会让他租户读不到默认方案 | 目录改为租户私有时；`TenantRowFilterIT.everyTenantTableIsCoveredOrExplicitlyShared` 保证新增含 tenant_id 的表必须二选一登记 |
 
+### AI 与策略走查（2026-11-17，第 7 站）
+
+已验证并修复两处：① 策略下发（`PUT /api/devices/strategy`）版本号是「读最大值 +1」，并发下发撞 `UNIQUE(site_id, version_no)` 抛 `DuplicateKeyException`，落到全局兜底变成 500（6 并发实测 4 个 500）；现由 `DeviceStrategyController` 捕获转 409（事务在 Service 内已回滚，同站点仍至多一个 active）。② 单一电价（谷价=峰价）时 `AiForecastService.recommend` 返回「24 小时既充又放、套利 0」的计划，与 `resolveWindow` 旧 Javadoc 声称的「价差非正拒绝」相反；现按空态返回（空计划、套利 0），Javadoc 改为「推导不拒绝，是否出计划由调用方按价差判断」。由 `AiStrategyWalkthroughIT`（6 例：下发全量与旧版退位、未知模式/他租户设备/非管理员拒绝、6 并发下发、推荐按费率推导并按净负荷封顶、平价空建议、预测与洞察的站点/角色/数据边界）覆盖。
+
+| 项 | 当前边界与影响 | 后续处理 |
+|---|---|---|
+| 策略生命周期只有「一步全量」对外 | HTTP 只暴露 `PUT /api/devices/strategy`（draft→canary 99→active 同事务）与两个读接口；`toCanary` / `activate` / `rollbackTo` 仅服务层与测试可调，灰度与回滚没有产品入口，评估作业里「canary 优先」目前只会被手工数据触发 | 做灰度/回滚页面前先补控制器与权限；在此之前文档不宣称支持灰度发布 |
+| 「同站至多一个 active」靠代码而非约束 | `activate` 先把旧 active 置 retired 再置新 active，表上只有 `UNIQUE(site_id, version_no)`，没有 active 的部分唯一索引；经 HTTP 下发时版本冲突间接保护（本次已实测），但直接调服务层的并发 `activate` 理论上可能双 active（未复现） | 灰度/回滚上线前加部分唯一索引（`site_id WHERE status='active'`）并捕获冲突 |
+| 版本号仍是读最大值 +1 | 现在败者返回 409 而非 500，但调用方须重试；`StrategyService.create` 未加锁 | 如并发下发有真实场景，改站点行锁或序列 |
+| 执行引擎只做 dry-run | `energy.strategy.execute-enabled` 默认 false；开启后每 5 分钟只往 `device_command_log` 写 `result=dryRun`（站点每台 PCS 一条），不经协议层下发；用系统时区 `LocalDateTime.now().getHour()`；每条策略重复查 PCS 产品；跨租户遍历依赖行级插件在无会话上下文时旁路 | 真下发前补协议层、回执与时区口径（站点时区） |
+| 四个模式里只有「标准套利」会产出动作 | `strategy_mode` 字典里 `DEMAND_PROTECTION` / `BACKUP_POWER` / `CHARGE_FIRST` 没有 chargeHours/dischargeHours：下发成功并显示为当前策略，但执行引擎按 `no-params` 跳过、离线评估也跳过 | 前端对无时段参数的模式提示「仅记录模式，暂不自动执行」，或补这些模式的执行语义 |
+| 推荐的充放比例不读模式默认值 | `chargeDischargePct` 只读 active 策略 `params_json` 的 `chargePct/dischargePct`，而界面下发写入的只有 `mode/deviceId`，所以下发 `CHARGE_FIRST`（字典 chargePct=100）不影响推荐，推荐恒用 80/70 | 与执行引擎同口径合并字典默认值（`StrategyExecuteService.mergedParams`） |
+| 预测口径 | 负荷 = 站点全部 meter 类设备按小时均值再求和（与第 5 站计费同样不区分进线/分表）；某表某小时无读数则该小时被低估；光伏无天气输入，历史不足退回理论钟形曲线；日型只分工作日/周末，不识别节假日 | 业务确认口径后再调；准确率接口 `forecast/accuracy` 可用来观察 |
+| 洞察缓存 | `InsightService` 缓存是进程内 `ConcurrentHashMap<siteId, Insight>`，TTL 10 分钟但无容量上限/淘汰，多实例各自缓存；事实表走 `JdbcTemplate`，租户隔离靠控制器的站点可见校验 | 站点量大或多实例时换带上限的缓存 |
+| 离线评估是估算 | `hourly-soc-v1`：不读遥测、不计倒送/自放电/SOC 保留/需量，金额按全站容量潜力口径，未按 `canaryPct` 折算；只用于策略相对排序 | 对外展示须注明「估算，非结算口径」（明细 `assumptions` 已写明） |
+
 ### 告警评估走查（2026-11-17，第 6 站）
 
 已验证并修复：告警规则创建/更新（`AlertRuleService.create/update`）只校验站点可见，不校验 `deviceId`——可绑定他租户设备或不存在的设备并保存成功；评估按租户隔离，这类规则永远不会触发，只造成「已配置」的假象并让他租户设备 ID 的存在性可被探测。现要求设备属于当前租户、所属站点会话可见、且与规则站点一致（404 / 403 / 400）；alert 包不能依赖 device 包（`device→alert` 已存在，反向成环），故按表带 `tenant_id` 直查。由 `AlertWalkthroughIT`（独立租户 / 站点 / 设备，6 例：阈值触发+去重+确认+值回落恢复+再触发、静默与解除、停报超时恢复、非管理员只读、规则绑设备归属校验、停用规则级联恢复）覆盖。
