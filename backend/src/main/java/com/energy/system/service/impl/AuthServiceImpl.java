@@ -7,6 +7,7 @@ import com.energy.common.context.TenantContext;
 import com.energy.common.context.TenantContextHolder;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.spi.VisibleSitesProvider;
+import com.energy.common.support.ClientIp;
 import com.energy.system.dto.CurrentUserVO;
 import com.energy.system.dto.LoginReq;
 import com.energy.system.dto.LoginVO;
@@ -77,27 +78,28 @@ public class AuthServiceImpl implements IAuthService {
     @Override
     public LoginVO login(LoginReq req) {
         // 撞库防护：窗口内失败达阈值的账号直接拒绝，不再查库
-        loginRateLimiter.checkBlocked(req.getUsername());
+        String clientIp = ClientIp.current();
+        loginRateLimiter.checkBlocked(req.getUsername(), clientIp);
         // ThreadLocal 卫生（R179）：/api/auth/login 在拦截器 ANON 白名单内，此前
         // TenantContextInterceptor 对其整体跳过，本方法写入的租户上下文若不清理会随
         // Tomcat 线程回池串给下一个匿名请求（/api/white-label/public 按 tenantId 返回
         // 他人租户的品牌）。双保险：此处 finally 清理 + 拦截器不再排除 ANON。
         TenantContext.clear();
         try {
-            return doLogin(req);
+            return doLogin(req, clientIp);
         } finally {
             TenantContext.clear();
         }
     }
 
-    private LoginVO doLogin(LoginReq req) {
+    private LoginVO doLogin(LoginReq req, String clientIp) {
         // 登录是系统行为：按用户名查人时尚无租户身份，必须旁路租户行级插件
         TenantContext.setCrossTenant(true);
         LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
         qw.eq(SysUser::getUsername, req.getUsername());
         SysUser user = userMapper.selectOne(qw);
         if (user == null || !passwordEncoder.matches(req.getPassword(), user.getPassword())) {
-            loginRateLimiter.recordFailure(req.getUsername());
+            loginRateLimiter.recordFailure(req.getUsername(), clientIp);
             throw new BusinessException("用户名或密码错误");
         }
         if (user.getStatus() != null && user.getStatus() == 0) {
@@ -108,8 +110,8 @@ public class AuthServiceImpl implements IAuthService {
         tenantAccessService.requireActive(user.getTenantId());
 
         StpUtil.login(user.getId());
-        // 登录成功，清除该账号的失败计数
-        loginRateLimiter.reset(req.getUsername());
+        // 登录成功：清该「账号+IP」失败计数，并登记常用 IP
+        loginRateLimiter.recordSuccess(req.getUsername(), clientIp);
 
         // 可见站点集合：null=超管全部；非空集合=仅绑定站点。
         // 存入 Sa-Token 会话，供 TenantContextInterceptor 每请求恢复（跨请求可用）
