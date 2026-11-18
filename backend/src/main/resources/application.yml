@@ -112,6 +112,27 @@ energy:
     webhook-url: ${ALERT_WEBHOOK_URL:}
     # 接收方校验头 X-Webhook-Secret（可选）
     webhook-secret: ${ALERT_WEBHOOK_SECRET:}
+  logdiag:
+    # 只读日志诊断 + 通用出口（企业微信/agent 回调）。默认全关；生产需评估日志敏感性后开启
+    enabled: ${ENERGY_LOGDIAG_ENABLED:false}
+    # 只读目录（须与 logback LOG_PATH 对应；默认 logs）
+    directory: ${LOG_PATH:logs}
+    # 只看文件名匹配的常规日志（禁止路径分隔符，防任意文件读取）
+    file-patterns:
+      - energy-ems.log
+      - energy-ems-error.log
+      - energy-ems.*.log
+      - energy-ems-error.*.log
+    max-scan-bytes: 134217728   # 128MB
+    max-results: 200
+    max-lines: 1000000
+    max-line-chars: 2000
+    # 出口开关（总闸）；具体 webhook 地址另配，出站仅摘要、不转发原始日志
+    egress-enabled: ${ENERGY_LOGDIAG_EGRESS_ENABLED:false}
+    egress:
+      webhook-url: ${ENERGY_LOGDIAG_WEBHOOK_URL:}
+      webhook-secret: ${ENERGY_LOGDIAG_WEBHOOK_SECRET:}
+      format: markdown   # markdown=企业微信；text=通用文本
   bus:
     # 遥测消息总线（Kafka）：energy.bus.enabled=true 时接入层遥测经总线削峰解耦
     # （MQTT 接入→Kafka→消费落库）；关闭=直连落库（历史行为）。

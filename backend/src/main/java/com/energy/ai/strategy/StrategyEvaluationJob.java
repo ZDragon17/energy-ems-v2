@@ -5,6 +5,8 @@ import com.energy.ai.service.AiForecastQueryService;
 import com.energy.ai.service.DispatchOptimizer;
 import com.energy.ai.strategy.mapper.DispatchStrategyMapper;
 import com.energy.common.observability.BusinessMetrics;
+import com.energy.common.observability.LogContext;
+import com.energy.common.exception.BusinessException;
 import com.energy.tariff.entity.TariffTouPeriod;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -79,26 +81,47 @@ public class StrategyEvaluationJob {
         if (!evalEnabled) {
             return;
         }
-        List<Long> siteIds = strategyMapper.selectList(new LambdaQueryWrapper<DispatchStrategy>()
+        com.energy.common.context.TenantContext.clear();
+        try (LogContext ignored = LogContext.task("strategy.evaluation")) {
+            evaluateAllInScope();
+        } finally {
+            com.energy.common.context.TenantContext.clear();
+        }
+    }
+
+    private void evaluateAllInScope() {
+        List<Long> siteIds;
+        try {
+            siteIds = strategyMapper.selectList(new LambdaQueryWrapper<DispatchStrategy>()
                         .select(DispatchStrategy::getSiteId)
                         .in(DispatchStrategy::getStatus, "canary", "active"))
                 .stream().map(DispatchStrategy::getSiteId).distinct().toList();
+        } catch (Exception e) {
+            log.error("event=strategy.evaluation.query.failed", e);
+            return;
+        }
         if (siteIds.isEmpty()) {
-            log.debug("策略评估调度：无 canary/active 策略站点，跳过");
+            log.info("event=strategy.evaluation.completed sites=0 evaluated=0 failed=0");
             return;
         }
         EvalWindow window = EvalWindow.endingYesterday(LocalDate.now(), evalWindowDays);
         int evaluated = 0;
+        int failed = 0;
         for (Long siteId : siteIds) {
             try {
                 if (evaluateSite(siteId, window)) {
                     evaluated++;
                 }
             } catch (Exception e) {
-                log.error("策略评估失败, siteId={}, window=[{},{}]", siteId, window.start(), window.end(), e);
+                failed++;
+                log.error("event=strategy.evaluation.site.failed siteId={} window=[{},{}]", siteId, window.start(), window.end(), e);
+            } finally {
+                com.energy.common.context.TenantContext.clear();
+                org.slf4j.MDC.remove("tenantId");
+                org.slf4j.MDC.remove("userId");
             }
         }
-        log.info("策略离线评估完成: sites={}, evaluated={}", siteIds.size(), evaluated);
+        log.info("event=strategy.evaluation.completed sites={} evaluated={} failed={}", siteIds.size(), evaluated, failed);
     }
 
     /**
@@ -128,7 +151,10 @@ public class StrategyEvaluationJob {
             List<TariffTouPeriod> periods = forecastQuery.effectiveTouPeriods(siteId);
             tou = DispatchOptimizer.resolveWindow(periods);
             prices = DispatchOptimizer.hourlyPrices(periods);
-        } catch (Exception e) {
+        } catch (BusinessException e) {
+            if (e.getCode() != 400 && e.getCode() != 422) {
+                throw e;
+            }
             metrics.strategyEvalSkipped("no-scheme");
             log.warn("策略评估跳过（无生效费率方案或时段不可用）, siteId={}, reason={}", siteId, e.getMessage());
             return false;
@@ -136,7 +162,10 @@ public class StrategyEvaluationJob {
         BigDecimal batteryKw;
         try {
             batteryKw = forecastQuery.storagePowerKw(forecastQuery.mustGetSite(siteId));
-        } catch (Exception e) {
+        } catch (BusinessException e) {
+            if (e.getCode() != 422) {
+                throw e;
+            }
             metrics.strategyEvalSkipped("no-storage");
             log.warn("策略评估跳过（未配置储能功率）, siteId={}, reason={}", siteId, e.getMessage());
             return false;

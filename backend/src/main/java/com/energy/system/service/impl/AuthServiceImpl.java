@@ -16,6 +16,7 @@ import com.energy.system.mapper.SysUserMapper;
 import com.energy.system.service.IAuthService;
 import com.energy.system.service.ISysUserService;
 import com.energy.system.service.LoginRateLimiter;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +31,7 @@ import java.util.stream.Collectors;
  * <p>登录成功后写入 TenantContext（租户、用户、可见站点集合），
  * 后续模块查询业务数据时按站点集合做数据隔离。</p>
  */
+@Slf4j
 @Service
 public class AuthServiceImpl implements IAuthService {
 
@@ -121,9 +123,11 @@ public class AuthServiceImpl implements IAuthService {
         vo.setToken(StpUtil.getTokenValue());
         vo.setUser(toCurrentUserVO(user));
         vo.setPermissions(perms);
-        // 角色码同步返回（前端 store 用它替代 user.id===1 的硬编码判定）
         vo.setRoles(sysRoleMapper.selectRoleCodesByUserId(user.getId()));
         vo.setModules(modules);
+        // 只写诊断身份，不改变登录期间的租户权限上下文；待完整响应构造成功才记成功。
+        com.energy.common.config.TenantContextInterceptor.recordLogIdentity(user.getTenantId(), user.getId());
+        log.info("event=auth.login.succeeded tenantId={} userId={}", user.getTenantId(), user.getId());
         return vo;
     }
 

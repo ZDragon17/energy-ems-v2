@@ -243,6 +243,7 @@ npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
 | [docs/handbook.html](docs/handbook.html) | **完整手册（单文件，三标签）**：🚀 快速上手 19 步 · 🗺️ 架构图解（分层总览/主链路 6 站/五条旁支 SVG）· 📚 架构地图（目录定义/设计决策/新人第一周） |
 | [docs/ARCHITECTURE-OVERVIEW.md](docs/ARCHITECTURE-OVERVIEW.md) | 架构总览 |
 | [docs/platform-ops.md](docs/platform-ops.md) | 运维手册（部署清单/积木授权运营） |
+| [docs/PRODUCTION-LOGGING.md](docs/PRODUCTION-LOGGING.md) | 生产日志：报障 traceId、请求/后台任务关联、文件留存与进程崩溃取证 |
 | [docs/protocol-spi.md](docs/protocol-spi.md) | 设备协议 SPI 扩展指南 |
 | [docs/timescale-design.md](docs/timescale-design.md) | TimescaleDB 超表/压缩/保留设计 |
 | [TECH-DEBT.md](TECH-DEBT.md) | 技术债账本（每项含推迟理由/决策时点/证据） |

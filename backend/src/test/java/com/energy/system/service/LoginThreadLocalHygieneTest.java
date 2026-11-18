@@ -43,6 +43,8 @@ class LoginThreadLocalHygieneTest {
     @AfterEach
     void tearDown() {
         TenantContext.clear();
+        org.slf4j.MDC.clear();
+        org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -61,13 +63,31 @@ class LoginThreadLocalHygieneTest {
         LoginReq req = new LoginReq();
         req.setUsername("tenant2_user");
         req.setPassword("right-pass");
-        // login 内部会写满 TenantContext（tenantId=2/crossTenant=true 等），
-        // 返回后必须由 finally 清空——拦截器对 /api/auth/login 不跑 afterCompletion。
-        // StpUtil 静态调用（login/getTokenValue/getSession）mock 掉即可走通全流程。
-        try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
-            stp.when(StpUtil::getTokenValue).thenReturn("mock-token");
+        var request = new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/auth/login");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        org.slf4j.MDC.put("traceId", "login-trace");
+        // Successful login records diagnostic identity without granting thread-local authority.
+        try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class);
+             var logs = new com.energy.common.logging.CapturedLogs(AuthServiceImpl.class)) {
+            stp.when(StpUtil::getTokenValue).thenReturn("TOKEN_SECRET");
             stp.when(StpUtil::getSession).thenReturn(mock(SaSession.class));
-            svc.login(req);
+            var response = svc.login(req);
+            org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of("site:read"), response.getPermissions());
+            org.junit.jupiter.api.Assertions.assertEquals("TOKEN_SECRET", response.getToken());
+            org.junit.jupiter.api.Assertions.assertEquals(77L, response.getUser().getId());
+            org.junit.jupiter.api.Assertions.assertEquals(List.of("TENANT_ADMIN", "SITE_OPERATOR"), response.getRoles());
+            org.junit.jupiter.api.Assertions.assertEquals(List.of("billing"), response.getModules());
+            org.junit.jupiter.api.Assertions.assertEquals(2L, request.getAttribute(com.energy.common.config.TenantContextInterceptor.MDC_TENANT_ATTR));
+            org.junit.jupiter.api.Assertions.assertEquals(77L, request.getAttribute(com.energy.common.config.TenantContextInterceptor.MDC_USER_ATTR));
+            var event = logs.single("event=auth.login.succeeded");
+            org.junit.jupiter.api.Assertions.assertEquals(ch.qos.logback.classic.Level.INFO, event.getLevel());
+            org.junit.jupiter.api.Assertions.assertEquals("login-trace", event.getMDCPropertyMap().get("traceId"));
+            org.junit.jupiter.api.Assertions.assertEquals("2", event.getMDCPropertyMap().get("tenantId"));
+            org.junit.jupiter.api.Assertions.assertEquals("77", event.getMDCPropertyMap().get("userId"));
+            for (String secret : java.util.List.of("right-pass", "TOKEN_SECRET", "tenant2_user"))
+                assertFalse(event.getFormattedMessage().contains(secret));
+            stp.verify(() -> StpUtil.login(77L), org.mockito.Mockito.times(1));
         }
         assertEmpty("登录成功返回后不得残留租户上下文");
     }
@@ -97,16 +117,16 @@ class LoginThreadLocalHygieneTest {
         when(userMapper.selectById(any(Long.class))).thenReturn(user);
 
         ISysUserService userService = mock(ISysUserService.class);
-        when(userService.getPerms(any())).thenReturn(java.util.Set.of());
+        when(userService.getPerms(any())).thenReturn(java.util.Set.of("site:read"));
 
         VisibleSitesProvider sites = mock(VisibleSitesProvider.class);
         when(sites.visibleSiteIds(any())).thenReturn(java.util.List.of());
 
         TenantModuleProvider modules = mock(TenantModuleProvider.class);
-        when(modules.enabledModules(any())).thenReturn(java.util.Set.of());
+        when(modules.enabledModules(any())).thenReturn(java.util.Set.of("billing"));
 
         SysRoleMapper roleMapper = mock(SysRoleMapper.class);
-        when(roleMapper.selectRoleCodesByUserId(any())).thenReturn(List.of());
+        when(roleMapper.selectRoleCodesByUserId(any())).thenReturn(List.of("TENANT_ADMIN", "SITE_OPERATOR"));
 
         LoginRateLimiter limiter = mock(LoginRateLimiter.class);
         TenantAccessService access = mock(TenantAccessService.class);

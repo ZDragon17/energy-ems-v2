@@ -107,6 +107,7 @@ services:
       # 与 Dockerfile EXPOSE 8082 / ports 8082:8082 对齐：prod profile 未写 server.port，
       # 不设此项应用在容器内回落 8080，宿主 8082 映射到的端口无进程监听
       SERVER_PORT: "8082"
+      LOG_PATH: /app/logs
       # 管理端点暴露面（R07）：默认仅 health 不变；启用监控 profile 时在 .env 里设
       # MANAGEMENT_EXPOSE=health,info,metrics,prometheus —— prometheus 服务在 compose
       # 内网直连 energy-admin:8082 抓取，不经 nginx（公网侧不暴露管理端点）
@@ -116,6 +117,15 @@ services:
       MQTT_PASSWORD: ${MQTT_PASSWORD:?请在 .env 中设置 MQTT_PASSWORD}
     ports:
       - "8082:8082"
+    volumes:
+      # 重建应用容器后保留应用日志与 JVM fatal error 文件（docker compose down -v 会删除）。
+      - app_logs:/app/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    stop_grace_period: 30s
 
   # 监控（R07）：本地可复现监控 profile
   #   docker compose --profile monitoring up -d prometheus
@@ -153,3 +163,4 @@ volumes:
   pg_data:
   redis_data:
   prom_data:
+  app_logs:

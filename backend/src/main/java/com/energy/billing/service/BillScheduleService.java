@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
-import java.util.UUID;
+import com.energy.common.observability.LogContext;
 
 /**
  * 账单定时任务：每日生成前一日日账单，每月 1 日汇总上月月账单。
@@ -74,11 +74,7 @@ public class BillScheduleService {
                 return;
             }
             billingJobService.runDailyBill(site.getId(), yesterday, 1);
-        });
-        if (skipped[0] > 0) {
-            log.info("BillSchedule[日账单 {}]: 跳过已有账单站点 {} 个（历史修订须管理员显式触发并受账期锁约束）",
-                    yesterday, skipped[0]);
-        }
+        }, skipped);
     }
 
     /**
@@ -103,11 +99,7 @@ public class BillScheduleService {
                 return;
             }
             billingJobService.runMonthlyBill(site.getId(), lastMonth, 1);
-        });
-        if (skipped[0] > 0) {
-            log.info("BillSchedule[月账单 {}]: 跳过已有账单站点 {} 个（月单变更须管理员显式触发并按更正流程处理）",
-                    lastMonth, skipped[0]);
-        }
+        }, skipped);
     }
 
     /**
@@ -130,35 +122,44 @@ public class BillScheduleService {
 
     /** 逐站点执行账单生成的公共骨架：筛选站点、隔离异常、汇总结果。 */
     private void runForAllSites(String billType, String period, SiteBillGenerator generator) {
-        List<Site> sites = siteMapper.selectList(new LambdaQueryWrapper<Site>()
-                .eq(Site::getDeleted, 0)
-                .eq(Site::getStatus, 1));
-        if (sites.isEmpty()) {
-            log.info("BillSchedule[{} {}]: 无启用站点，跳过", billType, period);
-            return;
-        }
-        // 调度线程无请求链路，本次任务自造 traceId 便于日志串联（与 TraceIdFilter 同一 MDC key）
-        MDC.put("traceId", UUID.randomUUID().toString().replace("-", "").substring(0, 8));
-        int success = 0;
-        int failed = 0;
-        try {
+        runForAllSites(billType, period, generator, new int[]{0});
+    }
+
+    private void runForAllSites(String billType, String period, SiteBillGenerator generator, int[] skipped) {
+        try (LogContext ignored = LogContext.task("billing.schedule")) {
+            TenantContext.clear();
+            List<Site> sites;
+            try {
+                sites = siteMapper.selectList(new LambdaQueryWrapper<Site>()
+                        .eq(Site::getDeleted, 0).eq(Site::getStatus, 1));
+            } catch (Exception e) {
+                log.error("event=billing.schedule.query.failed billType={} period={}", billType, period, e);
+                return;
+            }
+            int processed = 0;
+            int failed = 0;
             for (Site site : sites) {
                 try {
                     TenantContext.setTenantId(site.getTenantId());
+                    if (site.getTenantId() != null) {
+                        MDC.put("tenantId", site.getTenantId().toString());
+                    }
                     generator.generate(site);
-                    success++;
+                    processed++;
                 } catch (Exception e) {
-                    // 单站点失败不阻断其他站点，失败站点靠次日重跑（幂等）补齐
                     failed++;
-                    log.error("BillSchedule[{} {}]: 站点账单生成失败 siteId={}", billType, period, site.getId(), e);
+                    log.error("event=billing.schedule.site.failed billType={} period={} siteId={}",
+                            billType, period, site.getId(), e);
+                } finally {
+                    TenantContext.clear();
+                    MDC.remove("tenantId");
                 }
             }
+            log.info("event=billing.schedule.completed billType={} period={} success={} skipped={} failed={} total={}",
+                    billType, period, processed - skipped[0], skipped[0], failed, sites.size());
         } finally {
-            // 调度线程池复用，必须清理防止串租户
             TenantContext.clear();
-            MDC.remove("traceId");
         }
-        log.info("BillSchedule[{} {}]: 完成 success={} failed={} total={}", billType, period, success, failed, sites.size());
     }
 
     /** 单站点账单生成动作的函数式抽象 */

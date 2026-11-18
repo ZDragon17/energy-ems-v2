@@ -147,8 +147,18 @@ async function readEnvelope(data: unknown): Promise<Envelope | null> {
   return null
 }
 
-/** 业务错误统一出口：401 清会话跳登录，403 越权提示，其余按后端文案提示 */
-function rejectEnvelope(code: number, message?: string): Promise<never> {
+/** 优先使用服务端响应 ID：开启 OTel 后服务端 ID 可能与浏览器生成的 ID 不同。 */
+function responseTrace(response?: AxiosResponse, config?: InternalAxiosRequestConfig): string | undefined {
+  const id = response?.headers?.['x-trace-id'] ?? response?.headers?.['X-Trace-Id'] ??
+    config?.headers?.['X-Trace-Id'] ?? response?.config?.headers?.['X-Trace-Id']
+  return typeof id === 'string' && /^[a-zA-Z0-9._-]{1,64}$/.test(id) ? id : undefined
+}
+
+/** 预期 4xx 保留原提示；服务器故障附报障编号，包括普通信封和导出错误。 */
+function rejectEnvelope(code: number, message?: string, traceId?: string): Promise<never> {
+  if (code >= 500 && traceId) {
+    message = `${message || '请求失败'} trace=${traceId}`
+  }
   if (code === 401) {
     expireSession()
     return Promise.reject(new Error(message || 'Error'))
@@ -177,14 +187,7 @@ service.interceptors.response.use(
           } catch {
             parsed = {}
           }
-          const message = parsed.message || '导出失败'
-          if (parsed.code === 401) {
-            expireSession()
-          } else {
-            toastError(message)
-            console.error('Blob API Error:', parsed.code, message)
-          }
-          return Promise.reject(new Error(message))
+          return rejectEnvelope(parsed.code ?? 500, parsed.message || '导出失败', responseTrace(response))
         })
       }
       return blob
@@ -195,7 +198,7 @@ service.interceptors.response.use(
       if (data.code === 0 || data.code === 200) {
         return data.data
       }
-      return rejectEnvelope(data.code, data.message)
+      return rejectEnvelope(data.code, data.message, responseTrace(response))
     }
     return data
   },
@@ -208,7 +211,7 @@ service.interceptors.response.use(
     // 后端错误现在带真实 HTTP 状态码，同时 body 仍是 { code, message } 信封：优先取后端原文
     const env = await readEnvelope(error.response?.data)
     if (env) {
-      return rejectEnvelope(env.code, env.message)
+      return rejectEnvelope(env.code, env.message, responseTrace(error.response, error.config))
     }
     const status = error.response?.status
     if (status === 401) {
@@ -221,8 +224,7 @@ service.interceptors.response.use(
       return Promise.reject(error)
     }
     // HTTP 4xx/5xx：统一提示（401/403 已在上面分支处理）；附 traceId 供报障关联后端日志
-    const traceId = (error.response?.headers?.['x-trace-id'] ??
-      error.config?.headers?.['X-Trace-Id']) as string | undefined
+    const traceId = responseTrace(error.response, error.config)
     toastError(`请求失败(${status ?? 'network'})${traceId ? ` trace=${traceId}` : ''}`)
     console.error('Request Error:', status, error.message)
     return Promise.reject(error)

@@ -8,9 +8,9 @@ vi.mock('element-plus', () => ({ ElMessage: { error: errorToast } }))
 import service, { SESSION_EXPIRED_FLAG } from './request'
 
 /** 用自定义 adapter 代替网络：直接返回给定响应，走真实拦截器链 */
-function respond(data: unknown, status = 200): AxiosAdapter {
+function respond(data: unknown, status = 200, headers: AxiosResponse['headers'] = {}): AxiosAdapter {
   return async (config: InternalAxiosRequestConfig) => {
-    const res: AxiosResponse = { data, status, statusText: '', headers: {}, config }
+    const res: AxiosResponse = { data, status, statusText: '', headers, config }
     if (status >= 400) {
       throw new AxiosError('fail', String(status), config, null, res)
     }
@@ -74,10 +74,41 @@ describe('request 拦截器', () => {
     expect(errorToast).toHaveBeenCalledWith(expect.stringMatching(/^请求失败\(500\)( trace=[0-9a-f]+)?$/))
   })
 
+  it.each([
+    { status: 200, blob: false },
+    { status: 500, blob: false },
+    { status: 200, blob: true },
+    { status: 503, blob: true }
+  ])('系统错误展示服务端 traceId（HTTP $status，blob=$blob）', async ({ status, blob }) => {
+    const serverId = 'a123456789abcdef0123456789abcdef'
+    const envelope = { code: 500, message: '服务暂不可用' }
+    const json = JSON.stringify(envelope)
+    const data = blob
+      ? Object.assign(new Blob([json], { type: 'application/json' }), { text: async () => json })
+      : envelope
+    const message = `服务暂不可用 trace=${serverId}`
+    await expect(service.get('/server-failure', {
+      responseType: blob ? 'blob' : 'json',
+      adapter: respond(data, status, { 'x-trace-id': serverId })
+    })).rejects.toThrow(message)
+    expect(errorToast).toHaveBeenCalledWith(message)
+  })
+
+  it('系统错误响应缺少追踪头时保留可用的请求编号', async () => {
+    const traceId = 'client-request-12345'
+    await expect(service.get('/headerless-failure', {
+      adapter: async (config) => {
+        config.headers['X-Trace-Id'] = traceId
+        return { data: { code: 500, message: '系统异常' }, status: 200, statusText: '', headers: {}, config }
+      }
+    })).rejects.toThrow(`系统异常 trace=${traceId}`)
+    expect(errorToast).toHaveBeenCalledWith(`系统异常 trace=${traceId}`)
+  })
+
   it('HTTP 409 + 信封：提示后端原文而不是状态码', async () => {
     const msg = '站点绑定正在被其他人修改，请刷新后重试'
     await expect(
-      service.post('/x', {}, { adapter: respond({ code: 409, message: msg }, 409) })
+      service.post('/x', {}, { adapter: respond({ code: 409, message: msg }, 409, { 'x-trace-id': 'expected-business-id' }) })
     ).rejects.toThrow(msg)
     expect(errorToast).toHaveBeenCalledWith(msg)
   })

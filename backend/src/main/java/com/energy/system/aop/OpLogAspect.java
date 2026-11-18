@@ -18,7 +18,14 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import java.util.HashSet;
+import com.energy.common.observability.LogContext;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.util.Locale;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,23 +47,17 @@ public class OpLogAspect {
     private static final int MAX_PARAMS_LENGTH = 2000;
 
     /** 需要脱敏的字段名（code：激活码等一次性凭证；secret：webhook 密钥——均不应明文入审计日志） */
-    private static final Set<String> SENSITIVE_KEYS = new HashSet<>(Set.of("password", "oldPassword", "newPassword", "code", "secret"));
+    private static final Set<String> SENSITIVE_KEYS = Set.of("password", "oldpassword", "newpassword",
+            "code", "secret", "token", "accesstoken", "refreshtoken", "authorization", "apikey",
+            "clientsecret", "credential");
 
     private final ISysOperationLogService operationLogService;
     private final SysUserMapper userMapper;
     private final ObjectMapper objectMapper;
 
-    /** 日志落库专用单线程池：异步且保序，队列满时丢弃（日志可丢不可阻塞业务） */
-    private final java.util.concurrent.ExecutorService logExecutor =
-            new java.util.concurrent.ThreadPoolExecutor(1, 1,
-                    60L, java.util.concurrent.TimeUnit.SECONDS,
-                    new java.util.concurrent.LinkedBlockingQueue<>(1000),
-                    r -> {
-                        Thread t = new Thread(r, "op-log-writer");
-                        t.setDaemon(true);
-                        return t;
-                    },
-                    new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
+    /** 有界队列，满时拒绝新记录并明确报警，业务线程不等待数据库。 */
+    private final ThreadPoolExecutor logExecutor;
+    private final AtomicLong dropped = new AtomicLong();
 
     /**
      * 构造注入日志服务、用户 Mapper 与 Jackson。
@@ -65,12 +66,44 @@ public class OpLogAspect {
      * @param userMapper          用户 Mapper
      * @param objectMapper        Jackson
      */
+    @Autowired
     public OpLogAspect(ISysOperationLogService operationLogService,
                       SysUserMapper userMapper,
                       ObjectMapper objectMapper) {
+        this(operationLogService, userMapper, objectMapper, 1000);
+    }
+
+    OpLogAspect(ISysOperationLogService operationLogService, SysUserMapper userMapper,
+                ObjectMapper objectMapper, int capacity) {
         this.operationLogService = operationLogService;
         this.userMapper = userMapper;
         this.objectMapper = objectMapper;
+        this.logExecutor = new ThreadPoolExecutor(1, 1, 60L, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(capacity), r -> {
+                    Thread thread = new Thread(r, "op-log-writer");
+                    thread.setDaemon(true);
+                    return thread;
+                }, (task, executor) -> {
+                    long count = dropped.incrementAndGet();
+                    log.error("event=audit.write.dropped reason={} droppedTotal={} queueSize={}",
+                            executor.isShutdown() ? "shutdown" : "queue-full", count, executor.getQueue().size());
+                });
+    }
+
+    /** 正常关闭有限等待；SIGKILL 无法执行回调，未写入记录仍可能丢失。 */
+    @PreDestroy
+    public void close() {
+        logExecutor.shutdown();
+        try {
+            if (!logExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
+                int pending = logExecutor.shutdownNow().size();
+                log.error("event=audit.shutdown.timeout pending={} droppedTotal={}", pending, dropped.addAndGet(pending));
+            }
+        } catch (InterruptedException e) {
+            int pending = logExecutor.shutdownNow().size();
+            log.error("event=audit.shutdown.interrupted pending={} droppedTotal={}", pending, dropped.addAndGet(pending));
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**
@@ -118,17 +151,20 @@ public class OpLogAspect {
         } finally {
             try {
                 SysOperationLog entity = buildLog(joinPoint, module, action, System.currentTimeMillis() - start, error);
-                logExecutor.execute(() -> {
+                logExecutor.execute(LogContext.wrap(() -> {
                     try {
-                        operationLogService.save(entity);
+                        if (!operationLogService.save(entity)) {
+                            log.error("event=audit.write.failed reason=save-returned-false module={} action={} method={}",
+                                    entity.getModule(), entity.getAction(), entity.getMethod());
+                        }
                     } catch (Exception e) {
-                        // 落库失败只记 warn，不影响业务与后续日志
-                        log.warn("async save op log failed: {}", e.getMessage());
+                        log.error("event=audit.write.failed module={} action={} method={}",
+                                entity.getModule(), entity.getAction(), entity.getMethod(), e);
                     }
-                });
+                }));
             } catch (Exception e) {
                 // 组装失败不能影响主流程
-                log.warn("build op log failed: {}", e.getMessage());
+                log.error("event=audit.build.failed", e);
             }
         }
     }
@@ -225,7 +261,7 @@ public class OpLogAspect {
             java.util.Map<String, Object> copy = new java.util.HashMap<>();
             map.forEach((k, v) -> {
                 String key = String.valueOf(k);
-                if (SENSITIVE_KEYS.contains(key)) {
+                if (SENSITIVE_KEYS.contains(key.replace("_", "").replace("-", "").toLowerCase(Locale.ROOT))) {
                     copy.put(key, "******");
                 } else {
                     copy.put(key, maskArgs(v));

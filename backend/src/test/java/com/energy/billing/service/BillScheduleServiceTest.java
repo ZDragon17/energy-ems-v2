@@ -63,6 +63,80 @@ class BillScheduleServiceTest {
         return s;
     }
 
+    @org.junit.jupiter.api.AfterEach
+    void clearThreadState() {
+        com.energy.common.context.TenantContext.clear();
+        org.slf4j.MDC.clear();
+    }
+
+    @Test
+    void queryFailureAndEmptyRunHaveIndependentContextBeforeQueryAndRestoreCallerMdc() {
+        var original = java.util.Map.of("traceId", "existing-observation", "tenantId", "stale", "task", "outer");
+        org.slf4j.MDC.setContextMap(original);
+        com.energy.common.context.TenantContext.setTenantId(999L);
+        var failure = new org.springframework.dao.QueryTimeoutException("database unavailable");
+        var runs = new java.util.ArrayList<String>();
+        when(siteMapper.selectList(any())).thenAnswer(inv -> {
+            org.junit.jupiter.api.Assertions.assertNull(com.energy.common.context.TenantContext.getTenantId());
+            org.junit.jupiter.api.Assertions.assertNull(org.slf4j.MDC.get("tenantId"));
+            org.junit.jupiter.api.Assertions.assertEquals("existing-observation", org.slf4j.MDC.get("traceId"));
+            org.junit.jupiter.api.Assertions.assertEquals("billing.schedule", org.slf4j.MDC.get("task"));
+            runs.add(org.slf4j.MDC.get("runId"));
+            if (runs.size() == 1) throw failure;
+            return List.of();
+        });
+        try (var logs = new com.energy.common.logging.CapturedLogs(BillScheduleService.class)) {
+            billScheduleService.generateDailyBills();
+            org.junit.jupiter.api.Assertions.assertEquals(original, org.slf4j.MDC.getCopyOfContextMap());
+            org.junit.jupiter.api.Assertions.assertNull(com.energy.common.context.TenantContext.getTenantId());
+            billScheduleService.generateDailyBills();
+            org.junit.jupiter.api.Assertions.assertNotEquals(runs.get(0), runs.get(1));
+            org.junit.jupiter.api.Assertions.assertTrue(runs.stream().allMatch(id -> id.matches("[0-9a-f]{32}")));
+            var failed = logs.single("event=billing.schedule.query.failed");
+            org.junit.jupiter.api.Assertions.assertEquals(ch.qos.logback.classic.Level.ERROR, failed.getLevel());
+            org.junit.jupiter.api.Assertions.assertNotNull(failed.getThrowableProxy());
+            org.junit.jupiter.api.Assertions.assertEquals(runs.get(0), failed.getMDCPropertyMap().get("runId"));
+            var summary = logs.single("event=billing.schedule.completed");
+            org.junit.jupiter.api.Assertions.assertEquals(runs.get(1), summary.getMDCPropertyMap().get("runId"));
+            org.junit.jupiter.api.Assertions.assertTrue(summary.getFormattedMessage().contains("total=0"));
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(original, org.slf4j.MDC.getCopyOfContextMap());
+    }
+
+    @Test
+    void failingSiteDoesNotContaminateNextTenantAndSummaryExcludesSkippedFromSuccess() {
+        Site first = site(1L);
+        Site second = site(2L);
+        second.setTenantId(2L);
+        Site third = site(3L);
+        third.setTenantId(3L);
+        when(siteMapper.selectList(any())).thenReturn(List.of(first, second, third));
+        when(billDailyService.hasActiveBill(any(), any())).thenAnswer(inv -> Long.valueOf(3L).equals(inv.getArgument(0)));
+        org.mockito.Mockito.doAnswer(inv -> {
+            Long siteId = inv.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(siteId, com.energy.common.context.TenantContext.getTenantId());
+            org.junit.jupiter.api.Assertions.assertEquals(siteId.toString(), org.slf4j.MDC.get("tenantId"));
+            org.junit.jupiter.api.Assertions.assertNull(com.energy.common.context.TenantContext.getUserId());
+            if (siteId == 1L) {
+                com.energy.common.context.TenantContext.setUserId(999L);
+                throw new IllegalStateException("site one failed");
+            }
+            return null;
+        }).when(billingJobService).runDailyBill(any(), any(), anyInt());
+        try (var logs = new com.energy.common.logging.CapturedLogs(BillScheduleService.class)) {
+            billScheduleService.generateDailyBills();
+            var failed = logs.single("event=billing.schedule.site.failed");
+            org.junit.jupiter.api.Assertions.assertNotNull(failed.getThrowableProxy());
+            org.junit.jupiter.api.Assertions.assertEquals("1", failed.getMDCPropertyMap().get("tenantId"));
+            var summary = logs.single("event=billing.schedule.completed");
+            org.junit.jupiter.api.Assertions.assertTrue(summary.getFormattedMessage().contains("success=1 skipped=1 failed=1 total=3"));
+            org.junit.jupiter.api.Assertions.assertNull(summary.getMDCPropertyMap().get("tenantId"));
+        }
+        verify(billingJobService).runDailyBill(eq(2L), any(), anyInt());
+        org.junit.jupiter.api.Assertions.assertNull(com.energy.common.context.TenantContext.getTenantId());
+        org.junit.jupiter.api.Assertions.assertNull(com.energy.common.context.TenantContext.getUserId());
+    }
+
     @Test
     @DisplayName("日账单：逐站点走幂等引擎且日期为昨日、version=1")
     void should_generateDailyBillForEachSite_withYesterdayDate() {

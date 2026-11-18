@@ -148,6 +148,125 @@ class StrategyEvaluationJobTest {
         return detail.getValue();
     }
 
+    @org.junit.jupiter.api.AfterEach
+    void clearThreadState() {
+        org.slf4j.MDC.clear();
+        com.energy.common.context.TenantContext.clear();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {400, 422, 500})
+    void onlyKnownMissingTariffConfigurationIsSkipped(int code) {
+        given(strategy(11, "active", 1), VALLEY_PEAK, null, null);
+        var failure = new com.energy.common.exception.BusinessException(code, "tariff failure");
+        when(forecastQuery.effectiveTouPeriods(SITE)).thenThrow(failure);
+        if (code == 500) {
+            org.junit.jupiter.api.Assertions.assertSame(failure, org.junit.jupiter.api.Assertions.assertThrows(
+                    com.energy.common.exception.BusinessException.class, () -> job.evaluateSite(SITE, WINDOW)));
+            assertEquals(0, skipped("no-scheme"));
+        } else {
+            assertFalse(job.evaluateSite(SITE, WINDOW));
+            assertEquals(1, skipped("no-scheme"));
+        }
+    }
+
+    @Test
+    void sqlTariffFailureAndServerStorageFailureAreNeverMisreportedAsMissingConfiguration() {
+        given(strategy(11, "active", 1), VALLEY_PEAK, null, null);
+        var sql = new org.springframework.dao.QueryTimeoutException("SQL timed out");
+        when(forecastQuery.effectiveTouPeriods(SITE)).thenThrow(sql);
+        org.junit.jupiter.api.Assertions.assertSame(sql, org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.dao.QueryTimeoutException.class, () -> job.evaluateSite(SITE, WINDOW)));
+        org.mockito.Mockito.doReturn(tou("0.30", "1.10", "0.70")).when(forecastQuery).effectiveTouPeriods(SITE);
+        var server = new com.energy.common.exception.BusinessException(500, "storage database failed");
+        when(forecastQuery.storagePowerKw(any())).thenThrow(server);
+        org.junit.jupiter.api.Assertions.assertSame(server, org.junit.jupiter.api.Assertions.assertThrows(
+                com.energy.common.exception.BusinessException.class, () -> job.evaluateSite(SITE, WINDOW)));
+        org.mockito.Mockito.doThrow(new com.energy.common.exception.BusinessException(422, "no storage"))
+                .when(forecastQuery).storagePowerKw(any());
+        assertFalse(job.evaluateSite(SITE, WINDOW));
+        assertEquals(0, skipped("no-scheme"));
+        assertEquals(1, skipped("no-storage"));
+    }
+
+    @Test
+    void queryFailureAndEmptyRunHaveDistinctIdsAtPrequeryAndRestoreCallerTrace() {
+        enableScheduledEntry();
+        var caller = Map.of("traceId", "outer-observation", "tenantId", "stale", "path", "/api/original");
+        org.slf4j.MDC.setContextMap(caller);
+        com.energy.common.context.TenantContext.setTenantId(999L);
+        var ids = new java.util.ArrayList<String>();
+        var failure = new org.springframework.dao.QueryTimeoutException("site query timed out");
+        when(strategyMapper.selectList(any())).thenAnswer(inv -> {
+            assertEquals("outer-observation", org.slf4j.MDC.get("traceId"));
+            assertEquals("strategy.evaluation", org.slf4j.MDC.get("task"));
+            org.junit.jupiter.api.Assertions.assertNull(com.energy.common.context.TenantContext.getTenantId());
+            org.junit.jupiter.api.Assertions.assertNull(org.slf4j.MDC.get("tenantId"));
+            ids.add(org.slf4j.MDC.get("runId"));
+            if (ids.size() == 1) throw failure;
+            return List.of();
+        });
+        try (var logs = new com.energy.common.logging.CapturedLogs(StrategyEvaluationJob.class)) {
+            job.evaluateAll();
+            assertEquals(caller, org.slf4j.MDC.getCopyOfContextMap());
+            job.evaluateAll();
+            assertEquals(2, ids.size());
+            assertTrue(ids.stream().allMatch(id -> id.matches("[0-9a-f]{32}")));
+            org.junit.jupiter.api.Assertions.assertNotEquals(ids.get(0), ids.get(1));
+            var failed = logs.single("event=strategy.evaluation.query.failed");
+            assertEquals(ch.qos.logback.classic.Level.ERROR, failed.getLevel());
+            org.junit.jupiter.api.Assertions.assertNotNull(failed.getThrowableProxy());
+            assertEquals(ids.get(0), failed.getMDCPropertyMap().get("runId"));
+            var summary = logs.single("event=strategy.evaluation.completed");
+            assertTrue(summary.getFormattedMessage().contains("sites=0 evaluated=0 failed=0"));
+            assertEquals(ids.get(1), summary.getMDCPropertyMap().get("runId"));
+        }
+        assertEquals(caller, org.slf4j.MDC.getCopyOfContextMap());
+    }
+
+    @Test
+    void oneSiteFailureDoesNotPreventNextAndSummaryKeepsSameRunIdentity() {
+        enableScheduledEntry();
+        DispatchStrategy first = strategy(11, "active", 1);
+        DispatchStrategy second = strategy(12, "active", 1);
+        second.setSiteId(8L);
+        when(strategyMapper.selectList(any())).thenReturn(List.of(first, second));
+        var siteFailure = new IllegalStateException("site failed");
+        when(strategyService.findActive(7L)).thenAnswer(inv -> {
+            com.energy.common.context.TenantContext.setTenantId(99L);
+            com.energy.common.context.TenantContext.setUserId(88L);
+            org.slf4j.MDC.put("tenantId", "99");
+            org.slf4j.MDC.put("userId", "88");
+            throw siteFailure;
+        });
+        var localJob = org.mockito.Mockito.spy(job);
+        org.mockito.Mockito.doAnswer(inv -> {
+            org.junit.jupiter.api.Assertions.assertNull(com.energy.common.context.TenantContext.getTenantId());
+            org.junit.jupiter.api.Assertions.assertNull(com.energy.common.context.TenantContext.getUserId());
+            org.junit.jupiter.api.Assertions.assertNull(org.slf4j.MDC.get("tenantId"));
+            org.junit.jupiter.api.Assertions.assertNull(org.slf4j.MDC.get("userId"));
+            return true;
+        }).when(localJob).evaluateSite(eq(8L), any());
+        try (var logs = new com.energy.common.logging.CapturedLogs(StrategyEvaluationJob.class)) {
+            localJob.evaluateAll();
+            verify(localJob).evaluateSite(eq(8L), any());
+            var failed = logs.single("event=strategy.evaluation.site.failed");
+            assertEquals(ch.qos.logback.classic.Level.ERROR, failed.getLevel());
+            org.junit.jupiter.api.Assertions.assertNotNull(failed.getThrowableProxy());
+            var summary = logs.single("event=strategy.evaluation.completed");
+            assertTrue(summary.getFormattedMessage().contains("sites=2 evaluated=1 failed=1"));
+            assertEquals(failed.getMDCPropertyMap().get("runId"), summary.getMDCPropertyMap().get("runId"));
+        }
+    }
+
+    private void enableScheduledEntry() {
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "evalEnabled", true);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "evalWindowDays", 7);
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                DispatchStrategy.class);
+    }
+
     @Test
     @DisplayName("首次评估：明细与输入指纹随记录一条 INSERT 写入，窗口为截至昨日的 7 个自然日")
     void firstEvaluationWritesDetailAtomically() throws Exception {

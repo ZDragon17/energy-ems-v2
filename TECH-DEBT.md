@@ -294,3 +294,24 @@
 | 无测试专门钉住「`TenantContextInterceptor` 不再排除匿名路径」这一注册变更（`TenantContextInterceptorTest` 在注册被改回去时仍会通过） | 行为有 `LoginThreadLocalHygieneTest` 兜底（`login` 全程不写 TenantContext）；注册变更是第二道保险 | 补一条走真实 MVC 的 IT（匿名请求后线程上下文为空）时 |
 | 租户管理员的可见站点集合是登录时会话快照：建站已同步其他管理员会话（25f8348），但删站点不同步（多余 ID 无害，访问时站点不存在）；其他会引起集合变化的路径（改角色、解绑等）走踢下线，未逐一核对 | 当前仅建站会让集合「变大且用户无感知」，其余路径靠重登收敛 | 新增会改变租户全站点集合的操作（如迁站）时一并同步 |
 | 未加 5xx 率告警（`deploy/monitoring/alerts.yml`）；`IdempotencyFilter` 不覆盖 multipart / 表单 / >1MB，且在 Sa-Token 之前（已登出 token 10 分钟内可能拿到自己先前的缓存响应），无「同键换用户」用例 | `ResultStatusAdvice`（1e95bbf）与 `IdempotencyFilter`（a9ae49d）刚落地，监控与边角用例待接 | 接入监控栈 / 有写接口需要 multipart 幂等时 |
+
+### 日志诊断（logdiag）复审批次（2026-11-18，门④⑥⑦全放行后的 follow-up 清单）
+
+> 门④（codex/gpt-6.1-sol 代跑，claude-sonnet 5h 窗口满）0 blocker / 0 major / 1 minor；
+> 门⑥（group/review-cheap）0/0/5；门⑦（group/review）0/0/5。全部 minor 转 follow-up。
+> 凭证：/d/Temp/claude/gate4-logdiag-review-final2.log、gate6-logdiag-review-final.log、gate7-logdiag-review-final.log。
+
+| 项 | 来源 | 后续处理 |
+|---|---|---|
+| 旧格式日志（yyyy-MM-dd HH:mm:ss.SSS，升级前生成）不被扫描器识别，静默忽略且不计入 malformedHeaders | 门④-1 | 升级部署后首次诊断前轮换/清理旧日志，或补旧格式头识别并提示扫描不完整 |
+| `disabledByDefault` 未直接验证 `LogDiagProperties.enabled` 字段默认值为 false | 门⑥-1 | 补一条 `new LogDiagProperties()` 断言默认值即可 |
+| `OpLogAspectLoggingTest` 三个用例 try 内 close 后 finally 重复 close，隐式依赖 close() 幂等 | 门⑥-2 | 重构成单点 close 或断言幂等 |
+| 权限负向仅覆盖 GET /tools；/diagnose、/egress/send 的非超管 403 无 HTTP 层用例；USER_ID=9350 测试用户无 @AfterEach 清理 | 门⑥-3 | 扩 LogDiagAccessIT：POST 端点 403 + 测试用户清理 |
+| `StrategyEvaluationJobTest` 经 TableInfoHelper 写 MyBatis-Plus 全局静态表缓存（跨测试共享） | 门⑥-4 | 仅记录；低风险幂等 |
+| `LogbackConfigurationTest` 子进程 -cp 复用 java.class.path，Windows >32K 命令行可能启动失败（IDE 直跑场景） | 门⑥-5 | 改 @argfile 或 manifest jar 传 classpath |
+| 文档断言 4 端点过 ModuleCoverageValidator 模块门，diff 无注册改动；LogDiagAccessIT 仅实证角色层 403 | 门⑦-1 | 上线前以启动校验日志确认模块门覆盖 |
+| egress 总闸关闭（egress-enabled=false）时 503 分支无直测；/diagnose、/egress/send 无 HTTP 层用例 | 门⑦-2 | 扩 LogDiagAccessIT 覆盖 503 分支（与门⑥-3 同一扩展点） |
+| `boundContent` 把测试占位符 `{{SECRET_` 语义固化进生产代码（截断回退保护） | 门⑦-3 | 可选清理：把截断回退改为纯码点扫描，去掉测试字面量特判 |
+| docker-compose 未透传 `ENERGY_LOGDIAG_*` 环境变量进容器（仅新增 LOG_PATH） | 门⑦-4 | compose 部署启用 logdiag 时补 environment/env_file 条目 |
+| 文档"统一事件入口"表漏列 `http.request.chain.failed`、`req.business.failed/rejected`、`req.client.aborted` | 门⑦-5 | 文档表格补行 |
+| webhook 强制 https / DNS pinning（共享 OutboundUrlGuard，与告警渠道 webhook 共守卫，不宜单侧收紧） | 门⑦不受理项 | 告警渠道与诊断出口统一评估时一并处理 |

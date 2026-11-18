@@ -25,11 +25,17 @@ public class TelemetryAggRefreshService {
      */
     @Scheduled(fixedRate = 5 * 60 * 1000L, initialDelay = 60 * 1000L)
     public void refreshAggs() {
-        try {
-            jdbcTemplate.execute("SELECT refresh_telemetry_aggs()");
-        } catch (Exception e) {
-            // 刷新失败不影响业务：查询层仍可读旧聚合或（未来）回退原表
-            log.warn("遥测聚合刷新失败: {}", e.getMessage());
+        com.energy.common.context.TenantContext.clear();
+        try (com.energy.common.observability.LogContext ignored =
+                     com.energy.common.observability.LogContext.task("telemetry.aggregate.refresh")) {
+            try {
+                jdbcTemplate.execute("SELECT refresh_telemetry_aggs()");
+                log.debug("event=telemetry.aggregate.refresh.completed");
+            } catch (Exception e) {
+                log.error("event=telemetry.aggregate.refresh.failed", e);
+            }
+        } finally {
+            com.energy.common.context.TenantContext.clear();
         }
     }
 }

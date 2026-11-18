@@ -51,6 +51,31 @@ class TenantContextInterceptorTest {
     }
 
     @Test
+    void asyncHandoffImmediatelyClearsAllAuthorizationThreadLocals() {
+        TenantContext.setTenantId(5L);
+        TenantContext.setUserId(9L);
+        TenantContext.setVisibleSiteIds(Set.of(1L));
+        TenantContext.setCrossTenant(true);
+        interceptor.afterConcurrentHandlingStarted(new MockHttpServletRequest(), new MockHttpServletResponse(), new Object());
+        assertNull(TenantContext.getTenantId());
+        assertNull(TenantContext.getUserId());
+        assertNull(TenantContext.getVisibleSiteIds());
+        assertFalse(TenantContext.isCrossTenant());
+    }
+
+    @Test
+    void afterCompletionRetainsDiagnosticIdentityBeforeClearingAuthorization() {
+        TenantContext.setTenantId(5L);
+        TenantContext.setUserId(9L);
+        var request = new MockHttpServletRequest();
+        interceptor.afterCompletion(request, new MockHttpServletResponse(), new Object(), null);
+        org.junit.jupiter.api.Assertions.assertEquals(5L, request.getAttribute(TenantContextInterceptor.MDC_TENANT_ATTR));
+        org.junit.jupiter.api.Assertions.assertEquals(9L, request.getAttribute(TenantContextInterceptor.MDC_USER_ATTR));
+        assertNull(TenantContext.getTenantId());
+        assertNull(TenantContext.getUserId());
+    }
+
+    @Test
     void afterCompletionClearsContext() {
         TenantContext.setTenantId(5L);
         TenantContext.setCrossTenant(true);

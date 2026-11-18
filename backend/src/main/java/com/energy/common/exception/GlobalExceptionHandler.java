@@ -17,6 +17,10 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 /**
  * 全局异常处理器：把异常统一转成 Result。
+ *
+ * <p>日志口径：稳定事件名（event=…）+ 原因码，不记请求体/请求头；预期 4xx 业务拒绝
+ * WARN 不带栈；服务器侧故障（未知异常、Redis 依赖、code≥500 业务异常、已提交后的
+ * 真实异常）ERROR 带全栈；纯客户端断连 WARN 不带栈。对外文案与 Result 结构不变。</p>
  */
 @Slf4j
 @RestControllerAdvice
@@ -30,7 +34,13 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(BusinessException.class)
     public Result<Void> handleBusiness(BusinessException e) {
-        log.warn("business error: {}", e.getMessage());
+        if (e.getCode() >= 500) {
+            // 服务器侧业务故障（解析/序列化失败等显式 500）：ERROR 带全栈；对外文案不变
+            log.error("event=req.business.failed code={} reason={}", e.getCode(), e.getMessage(), e);
+        } else {
+            // 预期业务拒绝（4xx）：WARN 不带栈，稳定事件名 + 原因码，不记请求体
+            log.warn("event=req.business.rejected code={} reason={}", e.getCode(), e.getMessage());
+        }
         return Result.fail(e.getCode(), e.getMessage());
     }
 
@@ -179,39 +189,45 @@ public class GlobalExceptionHandler {
     /**
      * 兜底未知异常。
      *
-     * <p>客户端断连（SSE 长连接客户端中途退出是常态）时响应已提交/不可写——
+     * <p>纯客户端断连（SSE 长连接客户端中途退出是常态）时响应可能已提交/不可写——
      * 此时任何 Result 写入都会再抛 HttpMessageNotWritableException，噪音翻倍；
-     * 检测到即降级为 warn 并返回 null（Spring 跳过写入）。</p>
+     * 检测到即降级为 warn（不带栈）并返回 null（Spring 跳过写入）。已提交 + 真实异常
+     * 则 ERROR 带全栈留证后同样返回 null（正文已发出，无法再写错误信封）。</p>
      *
      * @param e        未知异常
      * @param response 当前响应（判断提交状态）
-     * @return 500；响应已提交/断连时为 null
+     * @return 500；断连/已提交时为 null；Redis 依赖故障为 503
      */
     @ExceptionHandler(Exception.class)
     public Result<Void> handleOther(Exception e, HttpServletResponse response) {
-        if (response.isCommitted() || isClientAbort(e)) {
-            log.warn("client aborted connection, skip error response: {}", rootMessage(e));
+        // 纯客户端断连（无论响应是否已提交）：常态噪音，WARN 不带栈
+        if (isClientAbort(e)) {
+            log.warn("event=req.client.aborted reason={}", rootMessage(e));
             return null;
         }
-        // Redis 故障特判（R29 实测）：Sa-Token 会话存 Redis，Redis 停服时所有带会话校验的
-        // 请求抛 QueryTimeoutException（Lettuce 2s 超时，Spring DAO 转换）——
-        // 返回 503 + 明确语义（依赖暂不可用），而非误导性的 500「系统内部错误」；
-        // K8s 清单已配 Redis 探针与启动依赖，停服窗口由编排层重启承接
+        // 响应已提交 + 真实异常：正文已发出、Result 写入只会二次抛错——ERROR 全栈留证后跳过写入
+        if (response.isCommitted()) {
+            log.error("event=req.error.after.commit httpStatus={}", response.getStatus(), e);
+            return null;
+        }
+        // Redis 故障特判（R29 实测）：Sa-Token 会话存 Redis，Redis 停服时带会话校验的请求
+        // 全部失败——返回 503 + 明确语义（依赖暂不可用），而非误导性的 500「系统内部错误」；
+        // K8s 清单已配 Redis 探针与启动依赖，停服窗口由编排层重启承接。
+        // 识别口径：异常链上的 Redis/Lettuce 异常类型——不按消息文本匹配（第三方文案不可控），
+        // 也不再泛化到 Spring DAO 的 QueryTimeoutException（SQL 查询超时会被误判成 Redis 故障）
         if (isRedisFailure(e)) {
-            log.error("redis dependency unavailable: {}", rootMessage(e));
+            log.error("event=dependency.redis.unavailable reason={}", rootMessage(e), e);
             return Result.fail(503, "缓存服务暂不可用，请稍后重试");
         }
-        log.error("unhandled error", e);
+        log.error("event=req.unhandled.error", e);
         return Result.fail(500, "系统内部错误");
     }
 
-    /** Redis 故障识别：异常类型/消息/根因链任一命中 Redis/QueryTimeout 特征 */
+    /** Redis 故障识别：异常链上任一类型属于 Redis/Lettuce 客户端族（SQL 超时等 DAO 异常不算） */
     private static boolean isRedisFailure(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
             String cls = t.getClass().getName().toLowerCase();
-            String msg = String.valueOf(t.getMessage()).toLowerCase();
-            if (cls.contains("redis") || msg.contains("redis")
-                    || t instanceof org.springframework.dao.QueryTimeoutException) {
+            if (cls.contains("redis") || cls.startsWith("io.lettuce.")) {
                 return true;
             }
         }
@@ -227,8 +243,10 @@ public class GlobalExceptionHandler {
             }
             if (t instanceof java.io.IOException io) {
                 String msg = String.valueOf(io.getMessage()).toLowerCase();
-                if (msg.contains("abort") || msg.contains("中止") || msg.contains("connection reset")
-                        || msg.contains("broken pipe")) {
+                if (io instanceof org.apache.catalina.connector.ClientAbortException
+                        || msg.contains("connection reset") || msg.contains("broken pipe")
+                        || msg.contains("connection aborted") || msg.contains("forcibly closed")
+                        || msg.contains("远程主机强迫关闭") || msg.contains("中止了一个已建立的连接")) {
                     return true;
                 }
             }
