@@ -2,6 +2,7 @@ package com.energy.system.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.exception.BusinessException;
+import com.energy.common.support.ClusterSignals;
 import com.energy.system.entity.TenantModule;
 import com.energy.system.mapper.TenantModuleMapper;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -53,18 +54,18 @@ public class LicenseService {
 
 
     private final TenantModuleMapper mapper;
-    private final com.energy.common.spi.TenantModuleProvider tenantModuleProvider;
+    private final ClusterSignals clusterSignals;
     private final ObjectMapper objectMapper;
     /** 签名密钥：yml 配置固定值（生产），未配置则启动随机（dev；重启后未激活码作废） */
     private final byte[] secret;
 
     public LicenseService(TenantModuleMapper mapper,
                           ObjectMapper objectMapper,
-                          com.energy.common.spi.TenantModuleProvider tenantModuleProvider,
+                          ClusterSignals clusterSignals,
                           @Value("${energy.license.secret:}") String configuredSecret) {
         this.mapper = mapper;
         this.objectMapper = objectMapper;
-        this.tenantModuleProvider = tenantModuleProvider;
+        this.clusterSignals = clusterSignals;
         if (configuredSecret == null || configuredSecret.isBlank()) {
             byte[] random = new byte[32];
             new SecureRandom().nextBytes(random);
@@ -242,7 +243,7 @@ public class LicenseService {
         }
         log.info("模块激活: tenantId={}, modules={}, expiry={}", tenantId, modules, expiry);
         // 复审 P1-2：与 grant/revoke 同口径立即生效，不等 60s TTL
-        tenantModuleProvider.invalidate(tenantId);
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.TENANT_MODULE, tenantId.toString());
         return Map.of("activated", modules, "expiresAt", expiry.toString());
     }
 
@@ -264,7 +265,7 @@ public class LicenseService {
         // grant 允许 admin 主动调整（含缩短/清空为永久），故不复用 upsert 的 GREATEST 保留语义
         mapper.upsertGrantRaw(tenantId, moduleCode, def.name(), expiresAt);
         log.info("模块开通: tenantId={}, module={}, expiry={}", tenantId, moduleCode, expiry);
-        tenantModuleProvider.invalidate(tenantId);
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.TENANT_MODULE, tenantId.toString());
     }
 
     /** 吊销（停用付费模块；免费模块不可吊销）。
@@ -286,7 +287,7 @@ public class LicenseService {
         row.setExpiresAt(null);
         mapper.updateById(row);
         log.info("模块吊销: tenantId={}, module={}", tenantId, moduleCode);
-        tenantModuleProvider.invalidate(tenantId);
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.TENANT_MODULE, tenantId.toString());
     }
 
     // ==================== 内部 ====================

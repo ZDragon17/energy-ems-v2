@@ -1,16 +1,25 @@
 package com.energy.device.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.exception.BusinessException;
 import com.energy.common.observability.BusinessMetrics;
+import com.energy.common.spi.DeviceKeyVerifier;
 import com.energy.device.dto.TelemetryReportRequest;
-import com.energy.device.entity.DeviceInstance;
-import com.energy.device.mapper.DeviceInstanceMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 遥测上报入口：校验设备注册 → 入批量缓冲 → 写 Redis 实时状态缓存。
@@ -23,24 +32,25 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class TelemetryService {
 
-    private final DeviceInstanceMapper deviceInstanceMapper;
+    private static final Set<String> STATE_METRICS = Set.of("soc", "activePower", "temperature");
+    private static final long EXTERNAL_REPORT_WINDOW_MS = 600_000L;
+    private static final int YIELD_BATCH_SIZE = 1_000;
+    private static final int MAX_PENDING_YIELDS = 20_000;
+
     private final TelemetryBuffer telemetryBuffer;
     private final DeviceStateWriter deviceStateWriter;
-    private final com.energy.common.spi.DeviceKeyVerifier deviceKeyVerifier;
+    private final DeviceKeyVerifier deviceKeyVerifier;
     private final BusinessMetrics metrics;
+    private final StringRedisTemplate yieldRedis;
 
-    /** 需要进入实时状态缓存的指标白名单 */
-    private static final Set<String> STATE_METRICS = Set.of("soc", "activePower", "temperature");
+    private final ConcurrentHashMap<String, Long> externalLastReport = new ConcurrentHashMap<>();
+    private final LinkedHashSet<String> pendingYields = new LinkedHashSet<>();
 
-    /**
-     * 最近被<b>非模拟器</b>通道（MQTT 设备/HTTP API-Key）上报过的 SN → 最近时刻。
-     * 模拟器据此让位真实设备（见 {@link #recentlyExternallyReported}）。
-     */
-    private final java.util.concurrent.ConcurrentHashMap<String, java.time.Instant> externalLastReport =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    @Value("${energy.cluster.enabled:false}")
+    private boolean clusterEnabled;
 
     /** Redis 状态缓存 TTL（秒） */
-    @org.springframework.beans.factory.annotation.Value("${energy.redis-state-ttl-seconds:5}")
+    @Value("${energy.redis-state-ttl-seconds:5}")
     private long stateTtlSeconds;
 
     /**
@@ -61,9 +71,8 @@ public class TelemetryService {
      */
     public void report(TelemetryReportRequest req, String plainKey) {
         if (plainKey == null || !deviceKeyVerifier.verifyForSn(plainKey, req.getSn())) {
-            throw new com.energy.common.exception.BusinessException(401, "遥测上报需有效的设备 API-Key");
+            throw new BusinessException(401, "遥测上报需有效的设备 API-Key");
         }
-        externalLastReport.put(req.getSn(), java.time.Instant.now());
         doReport(req, "http");
     }
 
@@ -75,33 +84,89 @@ public class TelemetryService {
         doReport(req, "simulator");
     }
 
-    /** 让位窗口（秒）：真实上报停止该时长后模拟器恢复（同 simulate() 的恢复节奏）。 */
-    private static final long EXTERNAL_REPORT_WINDOW_SECONDS = 600;
-
-    /**
-     * 该 SN 最近 10 分钟内是否被真实设备通道（MQTT/API-Key）上报过——
-     * 模拟器对这类桩停止合成上报，避免两路数据源对同一累计量写不同基线
-     * （0→1 走查 R65 实测：模拟器 idle=0 与 API-Key 的充电读数交错，
-     * charge_session 电量差分被污染）。
-     *
-     * <p>顺带做过期淘汰：模拟器每 30 秒对全量 SN 调本方法，10 分钟前的陈旧
-     * entry（设备已删除/已停报）在此时清理——map 不随设备删除残留（R92 走查）。</p>
-     */
-    public boolean recentlyExternallyReported(String sn) {
-        java.time.Instant cutoff = java.time.Instant.now().minusSeconds(EXTERNAL_REPORT_WINDOW_SECONDS);
-        if (externalLastReport.size() > 64) {
-            externalLastReport.values().removeIf(t -> t.isBefore(cutoff));
+    /** 返回让位窗口内的设备。Redis 批量查询失败时保留本机已知结果。 */
+    public Set<String> recentlyExternallyReported(Collection<String> serials) {
+        long cutoff = System.currentTimeMillis() - EXTERNAL_REPORT_WINDOW_MS;
+        Set<String> reported = new HashSet<>();
+        List<String> remote = new ArrayList<>();
+        for (String sn : serials) {
+            if (externalLastReport.getOrDefault(sn, 0L) > cutoff) {
+                reported.add(sn);
+            } else if (clusterEnabled) {
+                remote.add(sn);
+            }
         }
-        java.time.Instant t = externalLastReport.get(sn);
-        return t != null && t.isAfter(cutoff);
+        try {
+            for (int from = 0; from < remote.size(); from += YIELD_BATCH_SIZE) {
+                List<String> batch = remote.subList(from, Math.min(from + YIELD_BATCH_SIZE, remote.size()));
+                List<String> markers = yieldRedis.opsForValue().multiGet(batch.stream().map(TelemetryService::yieldKey).toList());
+                if (markers != null) {
+                    for (int i = 0; i < markers.size(); i++) {
+                        if (markers.get(i) != null) {
+                            reported.add(batch.get(i));
+                        }
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            log.debug("event=simulator.yield.read.failed cause={}", e.getClass().getSimpleName());
+        }
+        return reported;
+    }
+
+    private static String yieldKey(String sn) {
+        return "sim:yield:" + sn;
+    }
+
+    private void markYield(String sn) {
+        externalLastReport.merge(sn, System.currentTimeMillis(), Math::max);
+        if (clusterEnabled) {
+            synchronized (pendingYields) {
+                if (pendingYields.add(sn) && pendingYields.size() > MAX_PENDING_YIELDS) {
+                    pendingYields.removeFirst();
+                }
+            }
+        }
+    }
+
+    @Scheduled(fixedDelay = 60_000L)
+    void pruneYieldHistory() {
+        long cutoff = System.currentTimeMillis() - EXTERNAL_REPORT_WINDOW_MS;
+        externalLastReport.entrySet().removeIf(entry -> entry.getValue() <= cutoff);
+    }
+
+    /** 在调度线程合并同一设备的上报，每批一次 Redis pipeline。 */
+    @Scheduled(fixedDelay = 1_000L)
+    void flushYieldMarkers() {
+        List<String> batch;
+        synchronized (pendingYields) {
+            if (pendingYields.isEmpty()) {
+                return;
+            }
+            batch = new ArrayList<>(Math.min(YIELD_BATCH_SIZE, pendingYields.size()));
+            while (batch.size() < YIELD_BATCH_SIZE && !pendingYields.isEmpty()) {
+                batch.add(pendingYields.removeFirst());
+            }
+        }
+        try {
+            yieldRedis.executePipelined((RedisCallback<Object>) connection -> {
+                for (String sn : batch) {
+                    long remaining = externalLastReport.getOrDefault(sn, 0L)
+                            + EXTERNAL_REPORT_WINDOW_MS - System.currentTimeMillis();
+                    if (remaining > 0) {
+                        connection.stringCommands().pSetEx(yieldRedis.getStringSerializer().serialize(yieldKey(sn)),
+                                remaining, new byte[]{'1'});
+                    }
+                }
+                return null;
+            });
+        } catch (RuntimeException e) {
+            log.debug("event=simulator.yield.write.failed cause={}", e.getClass().getSimpleName());
+        }
     }
 
     /** 快速路径主体：校验注册入批量缓冲 + 白名单指标进 Redis 实时状态缓存 */
     private void doReport(TelemetryReportRequest req, String source) {
-        // 真实设备通道（mqtt/http）记录最近上报时刻，供模拟器让位判定（simulator 通道不计）
-        if (!"simulator".equals(source)) {
-            externalLastReport.put(req.getSn(), java.time.Instant.now());
-        }
         // DTO 级校验（P1）：MQTT/Kafka 路径程序化构造 DTO 绕过 HTTP @Valid，
         // 超长 metric / 超宽 value 直插入队会让 batchUpdate 抛 SQLException →
         // 整批好帧回灌队尾反复炸批，队列只进不出直至打满开始丢帧（毒帧冻结管道）。
@@ -109,7 +174,10 @@ public class TelemetryService {
         validateFrame(req);
         // 校验注册并入批量缓冲（未知 SN 直接拒绝）
         if (!telemetryBuffer.offer(req)) {
-            throw new com.energy.common.exception.BusinessException(404, "设备未注册: " + req.getSn());
+            throw new BusinessException(404, "设备未注册: " + req.getSn());
+        }
+        if (!"simulator".equals(source)) {
+            markYield(req.getSn());
         }
         metrics.telemetryReceived(source);
 

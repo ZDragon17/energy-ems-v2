@@ -65,6 +65,7 @@ public class StrategyEvaluationJob {
     private final StrategyArbitrageEstimator estimator;
     private final BusinessMetrics metrics;
     private final ObjectMapper objectMapper;
+    private final com.energy.common.support.LeaseLock leaseLock;
 
     @Value("${energy.strategy.eval-enabled:true}")
     private boolean evalEnabled;
@@ -75,12 +76,19 @@ public class StrategyEvaluationJob {
 
     /**
      * 定时入口：遍历全部有策略的站点，逐个评估；单站失败不中断其余站点。
+     * 多实例（v4.1 §2）：LeaseLock fail-open——Redis 故障时双跑的重复评估行
+     * 属部署残余（无唯一约束），follow-up 加指纹唯一索引。
      */
     @Scheduled(cron = "${energy.strategy.eval-cron:0 30 1 * * ?}")
     public void evaluateAll() {
         if (!evalEnabled) {
             return;
         }
+        leaseLock.tryWithLease("energy:lease:strategy-evaluation",
+                java.time.Duration.ofMinutes(30), this::evaluateAllUnderLease);
+    }
+
+    private void evaluateAllUnderLease() {
         com.energy.common.context.TenantContext.clear();
         try (LogContext ignored = LogContext.task("strategy.evaluation")) {
             evaluateAllInScope();

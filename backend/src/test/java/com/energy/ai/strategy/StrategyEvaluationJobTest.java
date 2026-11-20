@@ -83,7 +83,8 @@ class StrategyEvaluationJobTest {
     @BeforeEach
     void setUp() {
         job = new StrategyEvaluationJob(strategyMapper, strategyService, executeService, forecastQuery,
-                new StrategyArbitrageEstimator(2, 0.85), new BusinessMetrics(registry), objectMapper);
+                new StrategyArbitrageEstimator(2, 0.85), new BusinessMetrics(registry), objectMapper,
+                new com.energy.common.support.LeaseLock(null));
         Site site = new Site();
         site.setId(SITE);
         when(forecastQuery.mustGetSite(SITE)).thenReturn(site);

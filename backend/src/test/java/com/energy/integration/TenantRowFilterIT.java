@@ -35,8 +35,11 @@ class TenantRowFilterIT extends AbstractIT {
     private static final long SITE_A = 9701L;
     private static final long SITE_B = 9702L;
 
-    /** 有 tenant_id 列但不挂 MyBatis 实体的表（只经 JdbcTemplate/原生 SQL 访问），需在此显式登记，不得悄悄漏防。 */
-    private static final Set<String> UNMAPPED_TENANT_TABLES = Set.of();
+    /** 有 tenant_id 列但不挂 MyBatis 实体的表（只经 JdbcTemplate/原生 SQL 访问），需在此显式登记，不得悄悄漏防。
+     *  work_order_event_outbox（V77）：基础设施投递队列，中继经原生 SQL 读写（含 SKIP LOCKED），
+     *  读写路径都在无租户上下文的调度/事务线程——不受租户插件过滤，租户隔离由写入侧携带的 tenant_id 保证可追溯。 */
+    private static final Set<String> UNMAPPED_TENANT_TABLES = Set.of(
+            "work_order_event_outbox");
 
     @Autowired
     private SiteMapper siteMapper;

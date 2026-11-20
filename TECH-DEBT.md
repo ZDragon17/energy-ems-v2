@@ -315,3 +315,69 @@
 | docker-compose 未透传 `ENERGY_LOGDIAG_*` 环境变量进容器（仅新增 LOG_PATH） | 门⑦-4 | compose 部署启用 logdiag 时补 environment/env_file 条目 |
 | 文档"统一事件入口"表漏列 `http.request.chain.failed`、`req.business.failed/rejected`、`req.client.aborted` | 门⑦-5 | 文档表格补行 |
 | webhook 强制 https / DNS pinning（共享 OutboundUrlGuard，与告警渠道 webhook 共守卫，不宜单侧收紧） | 门⑦不受理项 | 告警渠道与诊断出口统一评估时一并处理 |
+
+### 横向扩展批次方案评审（2026-11-20，门②四轮后的兜底处置）
+
+> 门②（方案评审，模型 magpie/group/plan，跨家族）四轮全 fail：v1 3B/4M/2m → v2 2B/8M → v3 2B/12M →
+> v4 1B/8M/2m。日志：/d/Temp/claude/gate2-hscale-review{,2,3,4}.log。
+> 用户 2026-11-20 拍板（AskUserQuestion 真实回答）：四轮兜底=「转 TECH-DEBT 直接开写（推荐）」——
+> v4 可修项并入 ③ 编码基线，下表残余项连同验收标准记档，不再送门②。
+> 分拣原则：凡静态评审指出的**可执行修正**（谓词、列、迁移收敛、部署清单）并入编码；
+> 只剩**理论交错窗口**且后果=状态抖动/重复投递（at-least-once 已声明）、无资损方向的，按残余记档。
+
+**并入 ③ 编码基线的修正（v4→v4.1，实现时落实）**：
+
+| # | 修正 | 落点 |
+|---|---|---|
+| F1 | V77 清扫谓词补有效租约豁免：`AND (claimed_until IS NULL OR claimed_until < now())`——不清第 20 次合法认领的在途行 | OutboxRelay 清扫 SQL |
+| F2 | V77 发前续租同时校验 token 与租约未过期（`AND claimed_until > now()`），过期持有者续租 0 行即停 | OutboxRelay 续租 SQL |
+| F3 | V74 冲突分支终止条件钉死：ON CONFLICT 0 行→回查**恰一次**，回查空或已 recovered=他实例已建+已恢复→只记日志终止，**绝不沿用任何创建侧副作用**（SSE/webhook/计数） | NotifyNode |
+| F4 | 生产迁移收敛：CREATE UNIQUE INDEX 前 `DROP INDEX IF EXISTS`（清 CONCURRENTLY 失败残留的 INVALID 同名索引）+ `CREATE UNIQUE INDEX IF NOT EXISTS`；手册明确 Flyway 与手工索引**不并存**（生产禁扫 classpath 迁移或先删 V74/V75 再手工） | §9 手册 + V74/V75 SQL |
+| F5 | 双实例放行清单补 MQTT 层：两实例实际订阅 client-id 必须唯一（`mqtt.client-id-suffix` 逐实例配置，默认空=单实例）；bus client-id 唯一不覆盖 MQTT 通道 | docs/HORIZONTAL-SCALE.md + 启动自检 |
+| F6 | 模拟器 MQTT 模式（mqttPublish=true 经真实 topic 回环）列入双实例**不放行**范围：模拟器自发帧被入站链标 mqtt 来源，跨实例会自写 600s 让位标记；单实例+HTTP 直发模式不受影响 | §7 部署清单 + 让位 IT 用 HTTP 路径验证 |
+| F7 | §8 验收分层化：结算前已落库遥测 / 已持久化告警 / 已确认 Kafka 事件 / 目标 HTTP 收件分别给通过标准；webhook 组切换须**订阅就绪（assignment 回调）后**才置 latest 起点切流；「告警不丢、重复≤2」改为按层断言 | §8 + OutboxRelay/AlertWebhook IT |
+| F8 | 文档口径两处：DedupNode 实际口径=ruleId 非空才查、deviceId 为 null 时省略设备谓词（仍按整条规则抑制）；缓存陈旧上界以**最后一次陈旧回填**为 TTL 起点，不承诺提交后墙钟上界 | §1 V74 注记 + §5 表注 |
+
+**残余项（记档，随批次交付声明）**：
+
+| 项 | 边界与影响 | 验收标准（何时必须回来修） |
+|---|---|---|
+| READ COMMITTED 下扫描器互抢的语句快照竞态（V75 结算 / 停报恢复跨表窗口） | A 的结算/恢复 UPDATE 取快照后等行锁，B 提交新帧/新恢复，A 仍按旧快照写完；后果=会话被切碎一帧间隙、告警状态一次抖动，无资损方向；扫描侧 `pg_advisory_xact_lock(device_id)` 已并入编码把窗口压到帧级交错 | 单实例部署窗口=0；双实例下出现「充电会话 <60s 碎片」或「已恢复告警被反复恢复」类工单时，升级对应 UPDATE 的快照隔离（SELECT … FOR UPDATE 复验或 SERIALIZABLE） |
+| V77 暂停后旧持有者仍可发送（token 未换时续租/写回可成功） | 线程暂停超 30s 后恢复仍发送一次；Kafka at-least-once 兜底，消费侧幂等（列表刷新） | 下游出现对重复工单事件敏感的消费方（如对外回调计费）时，改发送前 SELECT FOR UPDATE 复验租约 |
+| 模拟器 MQTT 回环自让位（单实例） | 模拟器 mqttPublish 模式自发帧回来被标 mqtt 来源→给自己写 600s 让位→模拟数据断流；仅 dev/演示环境 | dev 环境启用 mqttPublish 且模拟数据断流时，给模拟器发布帧加来源标记（payload 前缀或专用 topic） |
+| 设备级全序列化（开单/结算/遥测提交共享边界） | 门②要求的方向=SERIALIZABLE 或设备级 advisory lock 包住读窗+读数+费用输入；本批以「结算证据原子复验+扫描器 advisory lock」达到业务等价，未做全序列化 | 出现跨日结算金额争议（end_kwh 读取与新帧交错）时，把 finish() 整体搬进设备级 advisory lock 事务 |
+| 策略评估指纹唯一性（「查最近一次→插入」非原子） | 多实例下输入变化后的首次评估各实例各落一条重复行（输入未变的后续运行按指纹跳过）；单实例零影响 | 双实例部署且策略评估历史出现重复行时，给评估插入加唯一索引或前置 LeaseLock（与 alert-timeout 同口径） |
+
+> 以上残余在 docs/HORIZONTAL-SCALE.md 部署文档「残余限制」节同步登记。
+
+### 横向扩展批次门④⑥⑦复审结果（2026-11-20）
+
+> 三门全部 pass（无 blocker），major 转修正或 follow-up。日志：/d/Temp/claude/gate{4,6,7}-hscale-review.log。
+> 门④（代码复审，claude/claude-sonnet-5-5）pass 0B/2M/6m；门⑥（测试复审，group/review-cheap）pass 0B/2M/5m；门⑦（交付复审，group/review）pass 0B/1M/4m。
+
+**两个 major 已当场修复（复审定性：本批引入的回归，违背「不新增债」目标）**：
+
+| # | 问题 | 修复 |
+|---|---|---|
+| M1（④⑦共报） | `WorkOrderService.recordEvent` 用 `Map.of` 构造 outbox 载荷，siteId/tenantId 为 null 时 NPE 回滚业务事务（旧 publisher 用 HashMap 容忍 null；V77 site_id 本就允许 NULL） | 改 HashMap 显式 put（backend/src/main/java/com/energy/workorder/WorkOrderService.java:271-279） |
+| M2（④） | `NotifyNode` 总线开启后删了直连回退——`publisher.publish` 失败（Kafka 抖动）只记 error，urgent 告警站外通知静默丢失 | publish 失败回退本实例直连 SSE+webhook（backend/src/main/java/com/energy/alert/lf/NotifyNode.java:87-100；本实例是唯一创建者不构成重复，极端双发与 at-least-once 同口径） |
+
+**follow-up 清单（三门 minor/major 未修项，按收益排序）**：
+
+| # | 来源 | 项 | 触发条件 |
+|---|---|---|---|
+| FU1 | ⑥major | CacheGeneration 代际比较/防陈旧回填零测试覆盖（删掉保护全绿） | 下次动 ClusterSignals/缓存失效时补变异测试 |
+| FU2 | ⑥major | OutboxRelay 编排层无测试（claim→renew→send→CAS 整环，含续租失败放弃发送） | outbox 出现投递异常排查时补 relay 级 IT |
+| FU3 | ④minor | ClusterSignals.evict 在 afterCommit 同步 publishEvent 无 try/catch——监听器异常会 500 已提交请求并跳过后续 afterCommit 回调（TenantService 停用注销排在 evict 之后） | 任何 @EventListener 出现 NPE 时立即修（包一层 RuntimeException 捕获） |
+| FU4 | ④minor | 驱逐信号突发静默丢弃（发送队列 32 AbortPolicy/接收 64 DiscardPolicy 仅 debug 日志），批量导入后他实例缓存靠 TTL（5min）收敛 | 批量导入设备/规则常态化时改 (cache,key) 合并或溢出全清信号 |
+| FU5 | ④minor | 多个 @EventListener 包私有——被 CGLIB 代理的 Bean（如 @Cacheable）上字段可能为 null 导致失效静默失败 | 给涉及代理的 Bean 补失效集成测试或改 public |
+| FU6 | ④minor | TelemetryBuffer.resolveDevice/DeviceProtocolCache 满额改不写入——新 SN 每帧查库（旧实现先放再清过期） | 遥测高吞吐场景缓存命中率下降时改最旧淘汰 |
+| FU7 | ④minor+⑦minor | outbox 已发布行无清理任务（bus 关闭每事件留一行死行单调增长）；replay(id) 无调用入口（人工只能 SQL）——独立复审（2026-11-20）复核确认：全代码库无该表 DELETE、replay 仅 IT 调用 | 表超 10 万行或需要人工重放时补保留期清理+管理入口 |
+| FU8 | ④minor | 新增 event= 日志键未登记 LogDiag PLAYBOOK（alert.event.publish.failed、workorder.outbox.*、lease.*、cluster.signal.*、simulator.yield.*） | 下次日志诊断迭代时统一登记 |
+| FU9 | ⑦minor | HORIZONTAL-SCALE.md 升级步骤缺 F4 的「Flyway 与手工索引不并存」警示 | ✅ 已修复（2026-11-20）：升级步骤 4 已补警示句 |
+| FU10 | ⑦minor | 策略评估指纹唯一性残余未按体例入 TECH-DEBT 账本（仅 PLAN #12 与代码注释提及） | ✅ 已修复（2026-11-20）：并入上方残余表（「策略评估指纹唯一性」行） |
+| FU11 | ⑦minor | V74 头部注释「合并进保留行」与实际行为（仅置 recovered 不合并字段）不符 | ✅ 已修复（2026-11-20）：头注释改为「其余置 recovered（dedup-merge）；不合并字段、零物理删除」 |
+| FU12 | ⑥minor | V74 保留排序测试里 ack 行恰为最小 id，ack 优先 vs id 优先不可区分；ack_time/id 决胜无用例 | 补一个 ack 行 id 更大的夹具 |
+| FU13 | ⑥minor | ClusterSignalsIT no-echo 未显式证明（只消费队列首条） | 与 FU1 一并补 |
+| FU14 | ⑥minor | AlertDedupRaceIT seed 写 product_template 未清理；ChargeSessionRaceIT 结算断言依赖共享库定价状态有顺序依赖风险 | 下次跑批前清理 |
+| FU15 | ⑦minor | webhook 共享组名跨环境复用同一 Kafka 时互相瓜分消息（预发+生产共用集群场景） | 多环境共用 Kafka 时给组名加环境后缀 |

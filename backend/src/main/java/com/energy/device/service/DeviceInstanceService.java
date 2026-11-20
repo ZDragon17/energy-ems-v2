@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.context.TenantContextHolder;
 import com.energy.common.exception.BusinessException;
+import com.energy.common.support.ClusterSignals;
 import com.energy.device.dto.DeviceInstanceRequest;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
@@ -37,6 +38,7 @@ public class DeviceInstanceService {
     private final StringRedisTemplate stringRedisTemplate;
     private final com.energy.device.lifecycle.mapper.DeviceLifecycleEventMapper lifecycleEventMapper;
     private final JdbcTemplate jdbcTemplate;
+    private final ClusterSignals clusterSignals;
 
     /** Redis 实时状态 key 前缀 */
     public static final String STATE_KEY_PREFIX = "device:state:";
@@ -148,6 +150,7 @@ public class DeviceInstanceService {
             // sn 唯一索引拒绝——转业务 409 而非裸 500（与 VPP 结算/工单 CAS 同口径）
             throw new BusinessException(409, "SN 已存在（并发注册冲突）: " + req.getSn());
         }
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.DEVICE, entity.getSn());
         // 生命周期留痕（M2.5）：注册即审计；留痕失败不阻断注册主流程
         try {
             com.energy.device.lifecycle.DeviceLifecycleEvent event =
@@ -177,7 +180,8 @@ public class DeviceInstanceService {
      */
     public DeviceInstance update(Long id, DeviceInstanceRequest req) {
         DeviceInstance entity = getById(id);
-        if (!entity.getSn().equals(req.getSn())) {
+        String oldSn = entity.getSn();
+        if (!oldSn.equals(req.getSn())) {
             assertSnUsable(req.getSn());
             Long cnt = deviceInstanceMapper.selectCount(
                     new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, req.getSn()));
@@ -199,7 +203,12 @@ public class DeviceInstanceService {
         }
         BeanUtils.copyProperties(req, entity);
         entity.setId(id);
-        deviceInstanceMapper.updateById(entity);
+        if (deviceInstanceMapper.updateById(entity) > 0) {
+            clusterSignals.evictAfterCommit(ClusterSignals.Cache.DEVICE, oldSn);
+            if (!oldSn.equals(entity.getSn())) {
+                clusterSignals.evictAfterCommit(ClusterSignals.Cache.DEVICE, entity.getSn());
+            }
+        }
         return entity;
     }
 
@@ -209,8 +218,10 @@ public class DeviceInstanceService {
      * @param id 主键
      */
     public void delete(Long id) {
-        getById(id);
-        deviceInstanceMapper.deleteById(id);
+        DeviceInstance entity = getById(id);
+        if (deviceInstanceMapper.deleteById(id) > 0) {
+            clusterSignals.evictAfterCommit(ClusterSignals.Cache.DEVICE, entity.getSn());
+        }
     }
 
     /**

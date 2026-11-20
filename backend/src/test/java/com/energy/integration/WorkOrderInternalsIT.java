@@ -67,6 +67,7 @@ class WorkOrderInternalsIT extends AbstractIT {
         TenantContext.clear();
         for (Long t : tenants) {
             for (Long u : jdbcTemplate.queryForList("SELECT id FROM sys_user WHERE tenant_id=?", Long.class, t)) StpUtil.logout(u);
+            jdbcTemplate.update("DELETE FROM work_order_event_outbox WHERE tenant_id=?", t);
             jdbcTemplate.update("DELETE FROM work_order_event WHERE order_id IN (SELECT id FROM work_order WHERE tenant_id=?)", t);
             jdbcTemplate.update("DELETE FROM work_order WHERE tenant_id=?", t);
             jdbcTemplate.update("DELETE FROM alert_record WHERE tenant_id=?", t);
@@ -174,16 +175,24 @@ class WorkOrderInternalsIT extends AbstractIT {
                 return order;
             });
             assertNotNull(committed);
+            assertEquals(1L, jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM work_order_event_outbox
+                    WHERE order_id=? AND published_at IS NOT NULL AND publish_attempts=0
+                    """, Long.class, committed.getId()));
             verify(push, times(1)).workOrderChanged(tenant, site, committed.getId(), "open", "create");
             WorkOrder rolledBack = tx.execute(s -> {
                 WorkOrder order = service.create(site, "回滚", null, null, null, null);
                 assertEquals(1, actions(order.getId()).size());
+                assertEquals(1L, jdbcTemplate.queryForObject("SELECT count(*) FROM work_order_event_outbox WHERE order_id=?",
+                        Long.class, order.getId()));
                 s.setRollbackOnly();
                 return order;
             });
             assertNotNull(rolledBack);
             assertEquals(0L, jdbcTemplate.queryForObject("SELECT count(*) FROM work_order WHERE id=?", Long.class, rolledBack.getId()));
             assertTrue(actions(rolledBack.getId()).isEmpty());
+            assertEquals(0L, jdbcTemplate.queryForObject("SELECT count(*) FROM work_order_event_outbox WHERE order_id=?",
+                    Long.class, rolledBack.getId()));
             verify(push, never()).workOrderChanged(eq(tenant), eq(site), eq(rolledBack.getId()), anyString(), anyString());
         } finally { TenantContext.clear(); }
     }

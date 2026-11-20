@@ -7,6 +7,7 @@ import com.energy.common.exception.BusinessException;
 import com.energy.common.realtime.RealtimePushService;
 import com.energy.workorder.mapper.WorkOrderEventMapper;
 import com.energy.workorder.mapper.WorkOrderMapper;
+import com.energy.workorder.mapper.WorkOrderOutboxMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -67,7 +69,7 @@ class WorkOrderServiceTest {
     private RealtimePushService realtimePushService;
 
     @Mock
-    private org.springframework.beans.factory.ObjectProvider<com.energy.workorder.eventbus.WorkOrderEventPublisher> workOrderEventProvider;
+    private WorkOrderOutboxMapper outboxMapper;
 
     @Mock
     private com.energy.system.service.ISysUserService sysUserService;
@@ -79,10 +81,10 @@ class WorkOrderServiceTest {
 
     @BeforeEach
     void setUp() {
-        // 总线未启用（getIfAvailable=null）→ 走直连 SSE 历史行为
-        lenient().when(workOrderEventProvider.getIfAvailable()).thenReturn(null);
+        lenient().when(outboxMapper.insertOutbox(anyLong(), anyLong(), anyLong(), any(), any(), anyBoolean()))
+                .thenReturn(1);
         service = new WorkOrderService(orderMapper, eventMapper, alertRecordMapper, realtimePushService,
-                sysUserService, workOrderEventProvider);
+                sysUserService, outboxMapper);
         TenantContext.setTenantId(1L);
         TenantContext.setUserId(99L);
         TenantContext.setVisibleSiteIds(null);

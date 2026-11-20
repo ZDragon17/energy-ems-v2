@@ -1,12 +1,13 @@
 package com.energy.iot.bus;
 
-import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -24,7 +25,6 @@ import java.util.Map;
  *
  * <p>关闭（默认）时行为与历史一致：接入层直连 {@code TelemetryService.report}。</p>
  */
-@Slf4j
 @Configuration
 @EnableKafka
 @ConditionalOnProperty(name = "energy.bus.enabled", havingValue = "true", matchIfMissing = false)
@@ -42,7 +42,12 @@ public class TelemetryBusConfig {
      * @return KafkaTemplate
      */
     @Bean
+    @Primary
     public ProducerFactory<String, String> telemetryProducerFactory() {
+        return new DefaultKafkaProducerFactory<>(producerProperties());
+    }
+
+    private Map<String, Object> producerProperties() {
         Map<String, Object> props = new HashMap<>();
         props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         props.put(ProducerConfig.CLIENT_ID_CONFIG, clientId);
@@ -55,12 +60,30 @@ public class TelemetryBusConfig {
         props.put(ProducerConfig.LINGER_MS_CONFIG, 20);
         props.put(ProducerConfig.BATCH_SIZE_CONFIG, 16384);
         props.put(ProducerConfig.BUFFER_MEMORY_CONFIG, 33554432L);
-        log.info("telemetry kafka producer factory: bootstrap={}", bootstrapServers);
+        return props;
+    }
+
+    @Bean
+    @Primary
+    public KafkaTemplate<String, String> telemetryKafkaTemplate(ProducerFactory<String, String> factory) {
+        return new KafkaTemplate<>(factory);
+    }
+
+    @Bean
+    public DefaultKafkaProducerFactory<String, String> workOrderOutboxProducerFactory() {
+        Map<String, Object> props = producerProperties();
+        props.put(ProducerConfig.CLIENT_ID_CONFIG, clientId + "-workorder-outbox");
+        props.put(ProducerConfig.ACKS_CONFIG, "all");
+        // 使单次 broker 交付窗口贴近中继等待上限，减少超时后仍在后台发送的窗口。
+        props.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 2500);
+        props.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 5000);
         return new DefaultKafkaProducerFactory<>(props);
     }
 
     @Bean
-    public KafkaTemplate<String, String> telemetryKafkaTemplate(ProducerFactory<String, String> factory) {
+    public KafkaTemplate<String, String> workOrderOutboxKafkaTemplate(
+            @Qualifier("workOrderOutboxProducerFactory")
+            ProducerFactory<String, String> factory) {
         return new KafkaTemplate<>(factory);
     }
 }

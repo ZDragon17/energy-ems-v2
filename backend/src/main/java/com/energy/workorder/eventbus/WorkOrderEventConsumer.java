@@ -27,7 +27,7 @@ public class WorkOrderEventConsumer {
     /**
      * 消费工单变更事件 → 本实例 SSE 推送。
      *
-     * @param payload 工单事件 JSON（见 WorkOrderEventPublisher）
+     * @param payload 工单事件 JSON（工单事务写入 outbox，提交后由中继发布）
      */
     @KafkaListener(topics = "${energy.bus.topic-workorder:energy.workorder}",
             groupId = "energy-workorder-${energy.bus.client-id:ems}")

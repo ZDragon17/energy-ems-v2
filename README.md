@@ -93,7 +93,7 @@ energy-ems-v2/
 │   │   ├── application.yml         # 公共配置（MQTT 默认关、监控默认只露 health）
 │   │   ├── application-dev.yml     # dev：模拟器开、API 文档开
 │   │   ├── application-prod.yml    # prod：模拟器关、文档禁、V73 生产基线守卫
-│   │   └── db/migration/           # Flyway V1→V73（V4 演示池 / V70 充电会话 / V73 prod 守卫）
+│   │   └── db/migration/           # Flyway 至 V77（V4 演示池 / V73 生产基线 / V74–V77 横向扩展）
 │   └── src/test/                   # 62 UT + 46 IT（Zonky 内嵌 PG）
 ├── frontend/                   # Vue3 管理后台（44 页面，vitest + Playwright e2e）
 ├── mobile/                     # uni-app 移动端（H5 + 小程序）
@@ -165,7 +165,7 @@ npm install
 npm run dev:h5                              # http://localhost:5174
 ```
 
-**首次启动** Flyway 自动执行 V1→V73：
+**首次启动** Flyway 自动执行 V1→V77，V76 保留为空号：
 - dev/演示库写入超管 `admin / admin123`（BCrypt，登录后请改）+ 4 个产品物模型 + 深圳分时电价方案 + **V4 演示数据池**（3 站点/12 设备/近 7 天遥测曲线/账单/告警/VPP 全套）
 - **prod 库自动守卫**（V73）：停用默认凭据超管、精确清除演示数据——首管管理员走 `deploy/sql/bootstrap-admin.sql.example` 受控流程
 
@@ -244,6 +244,7 @@ npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
 | [docs/ARCHITECTURE-OVERVIEW.md](docs/ARCHITECTURE-OVERVIEW.md) | 架构总览 |
 | [docs/platform-ops.md](docs/platform-ops.md) | 运维手册（部署清单/积木授权运营） |
 | [docs/PRODUCTION-LOGGING.md](docs/PRODUCTION-LOGGING.md) | 生产日志：报障 traceId、请求/后台任务关联、文件留存与进程崩溃取证 |
+| [docs/HORIZONTAL-SCALE.md](docs/HORIZONTAL-SCALE.md) | 双实例配置、V73 升级、工单投递排障与验收 |
 | [docs/protocol-spi.md](docs/protocol-spi.md) | 设备协议 SPI 扩展指南 |
 | [docs/timescale-design.md](docs/timescale-design.md) | TimescaleDB 超表/压缩/保留设计 |
 | [TECH-DEBT.md](TECH-DEBT.md) | 技术债账本（每项含推迟理由/决策时点/证据） |

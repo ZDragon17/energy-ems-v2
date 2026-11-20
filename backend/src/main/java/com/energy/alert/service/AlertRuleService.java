@@ -8,7 +8,7 @@ import com.energy.alert.entity.AlertRule;
 import com.energy.alert.mapper.AlertRuleMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
-import com.energy.alert.service.AlertDedupService;
+import com.energy.common.support.ClusterSignals;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -30,6 +30,7 @@ public class AlertRuleService {
     private final AlertDedupService alertDedupService;
     /** 设备归属校验用：alert 不能依赖 device 包（device→alert 已存在，反向会成环），按表带租户条件直查 */
     private final JdbcTemplate jdbcTemplate;
+    private final ClusterSignals clusterSignals;
 
     /**
      * 创建规则。
@@ -56,6 +57,7 @@ public class AlertRuleService {
         AlertRule tail = alertRuleMapper.selectOne(maxQ);
         r.setSort(tail == null || tail.getSort() == null ? 0 : tail.getSort() + 1);
         alertRuleMapper.insert(r);
+        invalidateRules();
         return r;
     }
 
@@ -96,6 +98,7 @@ public class AlertRuleService {
         if (wasEnabled && !nowEnabled) {
             alertDedupService.recoverForRules(List.of(id), null);
         }
+        invalidateRules();
         return r;
     }
 
@@ -113,6 +116,7 @@ public class AlertRuleService {
         assertNotTemplate(r);
         TenantContext.assertSiteVisible(r.getSiteId());
         alertRuleMapper.deleteById(id);
+        invalidateRules();
         // 删除规则级联恢复其存量 active 告警（规则已不存在，值回落路径永远不会触达它们）
         alertDedupService.recoverForRules(List.of(id), null);
     }
@@ -168,6 +172,11 @@ public class AlertRuleService {
             patch.setSort(i);
             alertRuleMapper.update(patch, qw);
         }
+        invalidateRules();
+    }
+
+    private void invalidateRules() {
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.ALERT_RULE, "*");
     }
 
     /** 租户归属校验：规则属于他租户时按不存在处理（不泄露存在性） */
@@ -303,6 +312,7 @@ public class AlertRuleService {
         AlertRule tail = alertRuleMapper.selectOne(maxQ);
         r.setSort(tail == null || tail.getSort() == null ? 0 : tail.getSort() + 1);
         alertRuleMapper.insert(r);
+        invalidateRules();
         return r;
     }
 

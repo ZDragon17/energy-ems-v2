@@ -64,9 +64,19 @@ class RealtimeStreamIT extends AbstractIT {
         assertTrue(lines.stream().noneMatch(l -> l.contains("他租户不应看到")),
                 "他租户事件不应到达订阅方");
 
-        // 全租户广播（tenantId=null）可见
-        pushService.telemetryTick(7);
-        assertTrue(waitUntil(() -> frameReceived(lines, "telemetry.tick", "\"frames\":7"), 5_000));
+        // 全租户广播（tenantId=null）可见。telemetryTick 带 1s 限流（防遥测冲刷刷屏），
+        // 共享测试上下文里的后台遥测/模拟器冲刷可能先占限流窗口，把本测试的手动 tick
+        // 合法吞掉——未收到帧时等限流窗口过期后换值重试，而不是靠碰运气。
+        boolean tickReceived = false;
+        for (int attempt = 0; attempt < 3 && !tickReceived; attempt++) {
+            int frames = 7 + attempt;
+            pushService.telemetryTick(frames);
+            tickReceived = waitUntil(() -> frameReceived(lines, "telemetry.tick", "\"frames\":" + frames), 1_500);
+            if (!tickReceived) {
+                Thread.sleep(1_100);
+            }
+        }
+        assertTrue(tickReceived, "全租户 telemetry.tick 应到达订阅方, got=" + lines);
 
         consumeThread.interrupt();
     }

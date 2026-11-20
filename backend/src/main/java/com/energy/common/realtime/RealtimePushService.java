@@ -3,6 +3,8 @@ package com.energy.common.realtime;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.observability.BusinessMetrics;
+import com.energy.common.support.ClusterSignals;
+import org.springframework.context.event.EventListener;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -144,7 +146,18 @@ public class RealtimePushService {
      * 全租户广播（无数据体，无泄露面）。
      */
     public void telemetryTick(int frames) {
-        publish("telemetry.tick", null, null, java.util.Map.of("frames", frames));
+        long now = System.currentTimeMillis();
+        long previous = lastTelemetryTick.get();
+        if (now - previous >= 1000 && lastTelemetryTick.compareAndSet(previous, now)) {
+            publish("telemetry.tick", null, null, java.util.Map.of("frames", frames));
+        }
+    }
+
+    private final java.util.concurrent.atomic.AtomicLong lastTelemetryTick = new java.util.concurrent.atomic.AtomicLong();
+
+    @EventListener
+    void onClusterTelemetryTick(ClusterSignals.TelemetryTick tick) {
+        telemetryTick(tick.frames());
     }
 
     /**

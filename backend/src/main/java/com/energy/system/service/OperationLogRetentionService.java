@@ -1,11 +1,14 @@
 package com.energy.system.service;
 
+import com.energy.common.support.LeaseLock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+
+import java.time.Duration;
 
 /**
  * 操作日志保留：每天 02:10 清理超过保留期的审计日志。
@@ -24,6 +27,7 @@ public class OperationLogRetentionService {
     private static final int MAX_BATCHES = 200;
 
     private final JdbcTemplate jdbc;
+    private final LeaseLock leaseLock;
 
     /** 保留天数：默认 90；0 = 关闭清理（审计全量留存） */
     @Value("${energy.audit.operation-log-retention-days:90}")
@@ -35,6 +39,11 @@ public class OperationLogRetentionService {
         if (retentionDays <= 0) {
             return;
         }
+        leaseLock.tryWithLease("energy:lease:operation-log-retention",
+                Duration.ofMinutes(30), this::purgeUnderLease);
+    }
+
+    private void purgeUnderLease() {
         long total = 0;
         for (int i = 0; i < MAX_BATCHES; i++) {
             int n = jdbc.update(

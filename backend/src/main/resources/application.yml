@@ -82,6 +82,10 @@ energy:
   offline-cycle: 3
   # 设备实时状态缓存秒数（60s 覆盖典型 5-30s 上报周期，避免详情页刷新即过期）
   redis-state-ttl-seconds: 60
+  cluster:
+    # 多实例共享 Redis 时启用缓存失效与 SSE 刷新广播
+    enabled: ${ENERGY_CLUSTER_ENABLED:false}
+    channel: ${ENERGY_CLUSTER_CHANNEL:ems:cluster:v1}
   telemetry:
     # 遥测批量落库：有界队列 + 定时冲刷（队列满丢最旧，QoS0 语义）
     buffer-capacity: 20000
@@ -167,8 +171,10 @@ energy:
 # MQTT（mqtt.enabled=true 时生效）
 mqtt:
   enabled: false
-  # 多实例部署时每实例配不同后缀（如 ${HOSTNAME}），防 clientId 相同互踢
-  client-id-suffix: ""
+  # 每个 MQTT 入口实例使用不同的 client ID 后缀
+  client-id-suffix: "${MQTT_CLIENT_ID_SUFFIX:}"
+  # 同一部署的入口实例使用同一组名，订阅 $share/<group>/energy/+/telemetry。留空走普通订阅
+  share-group: "${MQTT_SHARE_GROUP:}"
 
 # M4.2 可观测：健康/指标端点（Prometheus 抓取格式；生产经网关限内网）
 management:

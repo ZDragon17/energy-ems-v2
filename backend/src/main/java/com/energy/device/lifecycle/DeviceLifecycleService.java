@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.spi.DeviceKeyAdmin;
+import com.energy.common.support.ClusterSignals;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.lifecycle.mapper.DeviceAssetRecordMapper;
 import com.energy.device.lifecycle.mapper.DeviceLifecycleEventMapper;
@@ -45,6 +46,7 @@ public class DeviceLifecycleService {
     private final DeviceLifecycleEventMapper eventMapper;
     /** 密钥吊销走 common.spi（iot.auth 实现），避免 device→iot 模块环 */
     private final DeviceKeyAdmin deviceKeyAdmin;
+    private final ClusterSignals clusterSignals;
 
     /**
      * 报废设备（终态，不可逆）：status→scrapped + 逻辑删 + 双留痕 + 吊销密钥。
@@ -70,6 +72,7 @@ public class DeviceLifecycleService {
         addAssetRecord(deviceId, DeviceAssetRecord.SCRAP, reason, operator);
         addEvent(deviceId, DeviceLifecycleEvent.SCRAP, "报废: " + reason);
         deviceMapper.deleteById(deviceId);
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.DEVICE, device.getSn());
         log.info("device scrapped: id={} sn={} reason={}", deviceId, device.getSn(), reason);
     }
 

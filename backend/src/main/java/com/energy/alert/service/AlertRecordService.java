@@ -109,6 +109,7 @@ public class AlertRecordService {
         long updated = alertRecordMapper.update(null, new LambdaUpdateWrapper<AlertRecord>()
                 .set(AlertRecord::getStatus, "recovered")
                 .set(AlertRecord::getRecoverTime, LocalDateTime.now())
+                .set(AlertRecord::getRecoverReason, "manual")
                 .eq(AlertRecord::getId, id)
                 .in(AlertRecord::getStatus, "active", "ack"));
         if (updated > 0) {

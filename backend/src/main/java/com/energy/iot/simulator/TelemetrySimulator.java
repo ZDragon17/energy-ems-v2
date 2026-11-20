@@ -104,7 +104,7 @@ public class TelemetrySimulator {
         // 不做合成上报——两路数据源对同一累计量写不同基线会污染差分口径
         //（0→1 走查 R65 实测：charge_session 电量差分被交错写入打乱）。
         // 真实上报停止 10 分钟后模拟器自动恢复（演示数据自持）。
-        snCategory.keySet().removeIf(telemetryService::recentlyExternallyReported);
+        snCategory.keySet().removeAll(telemetryService.recentlyExternallyReported(snCategory.keySet()));
         if (snCategory.isEmpty()) {
             return;
         }

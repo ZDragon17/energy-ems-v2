@@ -21,7 +21,7 @@ class TelemetryAggRefreshLoggingTest {
 
     @Test void queryFailureAndCompletionHaveScopedDistinctRunIdsAndPreserveOuterObservation() {
         var jdbc = mock(JdbcTemplate.class);
-        var service = new TelemetryAggRefreshService(jdbc);
+        var service = new TelemetryAggRefreshService(jdbc, new com.energy.common.support.LeaseLock(null));
         var caller = Map.of("traceId", "outer-observation", "tenantId", "stale", "userId", "old-user");
         MDC.setContextMap(caller);
         TenantContext.setTenantId(999L);

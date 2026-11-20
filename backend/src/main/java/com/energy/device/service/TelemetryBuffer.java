@@ -3,6 +3,9 @@ package com.energy.device.service;
 import com.energy.alert.engine.ChainAlertEvaluator;
 import com.energy.alert.engine.TelemetryEvent;
 import com.energy.common.observability.BusinessMetrics;
+import com.energy.common.support.CacheGeneration;
+import com.energy.common.support.ClusterSignals;
+import org.springframework.context.event.EventListener;
 import com.energy.device.dto.TelemetryReportRequest;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
@@ -52,6 +55,7 @@ public class TelemetryBuffer {
     private final TransactionTemplate transactionTemplate;
     private final BusinessMetrics metrics;
     private final com.energy.common.realtime.RealtimePushService realtimePushService;
+    private final ClusterSignals clusterSignals;
 
     /** 队列容量 */
     @Value("${energy.telemetry.buffer-capacity:20000}")
@@ -78,6 +82,8 @@ public class TelemetryBuffer {
 
     /** SN → 设备缓存（value 为 null 表示负缓存命中） */
     private final Map<String, CachedDevice> deviceCache = new ConcurrentHashMap<>();
+    private final CacheGeneration deviceGeneration = new CacheGeneration();
+    private long lastDeviceCachePurgeAt;
 
     /** SN → 上次心跳落库时间（毫秒），节流用 */
     private final Map<String, Long> lastHeartbeatWrite = new ConcurrentHashMap<>();
@@ -123,8 +129,7 @@ public class TelemetryBuffer {
      * @return true=已入队；false=设备未注册（负缓存命中，直接拒绝）
      */
     public boolean offer(TelemetryReportRequest req) {
-        DeviceInstance device = resolveDevice(req.getSn());
-        if (device == null) {
+        if (resolveDevice(req.getSn()).id() == null) {
             return false;
         }
         if (!queue.offer(req)) {
@@ -155,8 +160,6 @@ public class TelemetryBuffer {
         long started = System.nanoTime();
         try {
             persistBatch(batch);
-            metrics.telemetryFlushed(batch.size(), System.nanoTime() - started);
-            notifyRealtimeTick(batch.size());
         } catch (Exception e) {
             // 批写失败整批回灌队列尾（下一轮重试）；队列满则按 QoS0 丢弃并计数
             log.error("telemetry batch persist failed, requeue {} frames", batch.size(), e);
@@ -172,7 +175,10 @@ public class TelemetryBuffer {
             if (back < batch.size()) {
                 log.warn("requeue full, dropped {} frames on retry", batch.size() - back);
             }
+            return;
         }
+        metrics.telemetryFlushed(batch.size(), System.nanoTime() - started);
+        notifyRealtimeTick(batch.size());
     }
 
     /**
@@ -237,8 +243,8 @@ public class TelemetryBuffer {
         long evalStarted = System.nanoTime();
         for (TelemetryReportRequest req : batch) {
             try {
-                CachedDevice dev = deviceCache.get(req.getSn());
-                if (dev == null || dev.id() == null) {
+                CachedDevice dev = resolveDevice(req.getSn());
+                if (dev.id() == null) {
                     continue;
                 }
                 chainAlertEvaluator.evaluate(new TelemetryEvent(
@@ -258,6 +264,7 @@ public class TelemetryBuffer {
         }
         lastTickAt = now;
         realtimePushService.telemetryTick(frames);
+        clusterSignals.publishTelemetryTick(frames);
     }
 
     private static final long TICK_THROTTLE_MS = 1000L;
@@ -291,29 +298,39 @@ public class TelemetryBuffer {
         }
     }
 
-    /**
-     * 解析设备（带缓存）。未知 SN 写入负缓存，避免反复查库。
-     *
-     * @param sn 设备SN
-     * @return 设备；未注册返回 null
-     */
-    private DeviceInstance resolveDevice(String sn) {
+    /** 解析设备。未知 SN 也缓存；这类快照的 id 为空。 */
+    private CachedDevice resolveDevice(String sn) {
         long now = System.currentTimeMillis();
         CachedDevice cached = deviceCache.get(sn);
         if (cached != null && now - cached.cachedAt() < (cached.id() == null ? NEGATIVE_CACHE_TTL_MS : DEVICE_CACHE_TTL_MS)) {
-            return cached.id() == null ? null : toInstance(cached);
+            return cached;
         }
+        long snapshot = deviceGeneration.snapshot();
         DeviceInstance device = deviceInstanceMapper.selectOne(
                 new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, sn));
-        if (device == null) {
-            deviceCache.put(sn, new CachedDevice(null, null, null, sn, now));
-            return null;
+        CachedDevice fresh = device == null
+                ? new CachedDevice(null, null, null, sn, now)
+                : new CachedDevice(device.getId(), device.getSiteId(), device.getTenantId(), sn, now);
+        deviceGeneration.storeIfCurrent(snapshot, () -> {
+            if (deviceCache.size() >= DEVICE_CACHE_MAX && now - lastDeviceCachePurgeAt >= 1_000L) {
+                purgeExpiredCache(now);
+                lastDeviceCachePurgeAt = now;
+            }
+            if (deviceCache.size() < DEVICE_CACHE_MAX || deviceCache.containsKey(sn)) {
+                deviceCache.put(sn, fresh);
+            }
+        });
+        return fresh;
+    }
+
+    @EventListener
+    void onClusterEviction(ClusterSignals.Eviction eviction) {
+        if (eviction.cache() == ClusterSignals.Cache.DEVICE) {
+            deviceGeneration.evict(() -> {
+                deviceCache.remove(eviction.key());
+                lastHeartbeatWrite.remove(eviction.key());
+            });
         }
-        deviceCache.put(sn, new CachedDevice(device.getId(), device.getSiteId(), device.getTenantId(), sn, now));
-        if (deviceCache.size() > DEVICE_CACHE_MAX) {
-            purgeExpiredCache(now);
-        }
-        return device;
     }
 
     /**
@@ -330,15 +347,6 @@ public class TelemetryBuffer {
                 lastHeartbeatWrite.remove(c.sn());
             }
         }
-    }
-
-    private static DeviceInstance toInstance(CachedDevice c) {
-        DeviceInstance d = new DeviceInstance();
-        d.setId(c.id());
-        d.setSiteId(c.siteId());
-        d.setTenantId(c.tenantId());
-        d.setSn(c.sn());
-        return d;
     }
 
     /**

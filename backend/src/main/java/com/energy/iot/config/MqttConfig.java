@@ -80,6 +80,13 @@ public class MqttConfig {
     private String telemetryTopic;
 
     /**
+     * MQTT 共享订阅组名。非空时使用 {@code $share/<group>/energy/+/telemetry}，
+     * 由 EMQX 在组内分配上行消息。留空时使用普通订阅。
+     */
+    @Value("${mqtt.share-group:}")
+    private String shareGroup;
+
+    /**
      * 入站并发消费者线程数。压测实证：默认单消费者线程时，MQTT 入站
      * （解码 + Kafka 发布均同步阻塞）吞吐约 95 msg/s/实例，双实例合计 ~190 msg/s，
      * 成为写入路径瓶颈；放大并发后由 Kafka/时序库承接吞吐（两者余量远大于此）。
@@ -161,8 +168,9 @@ public class MqttConfig {
      */
     @Bean
     public MessageProducer mqttInbound(MqttPahoClientFactory factory) {
+        String topic = subscriptionTopic();
         MqttPahoMessageDrivenChannelAdapter adapter =
-                new MqttPahoMessageDrivenChannelAdapter(clientId + clientIdSuffix + "-sub", factory, telemetryTopic);
+                new MqttPahoMessageDrivenChannelAdapter(clientId + clientIdSuffix + "-sub", factory, topic);
         adapter.setCompletionTimeout(5000);
         // payload 保留 byte[]：JSON 遥测与 Modbus RTU 等二进制帧都必须原样交给协议编解码器，
         // 默认 String 转换会把含 ≥0x80 字节的二进制帧按 UTF-8 有损解码为 U+FFFD，导致 CRC 校验失败
@@ -172,6 +180,19 @@ public class MqttConfig {
         adapter.setQos(1);
         adapter.setOutputChannel(mqttInputChannel());
         return adapter;
+    }
+
+    String subscriptionTopic() {
+        if (shareGroup == null || shareGroup.isBlank()) {
+            return telemetryTopic;
+        }
+        if (!shareGroup.matches("[A-Za-z0-9_-]+")) {
+            throw new IllegalArgumentException("mqtt.share-group 只允许字母、数字、下划线和连字符");
+        }
+        if (clientIdSuffix == null || clientIdSuffix.isBlank()) {
+            throw new IllegalArgumentException("MQTT 共享订阅要求每实例配置唯一的 MQTT_CLIENT_ID_SUFFIX");
+        }
+        return "$share/" + shareGroup + "/" + telemetryTopic;
     }
 
     /**

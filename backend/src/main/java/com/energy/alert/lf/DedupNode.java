@@ -79,9 +79,6 @@ public class DedupNode implements AlertRuleNode {
      * 恢复查询会被负缓存挡到 TTL(60s) 到期才执行（R154 实证）。
      */
     private void clearNoActiveHint(AlertContext ctx) {
-        Long deviceId = ctx.getDeviceId();
-        if (deviceId != null) {
-            thresholdNode.noActiveHint.remove(deviceId);
-        }
+        thresholdNode.clearNoActiveHint(ctx.getDeviceId(), ctx.getMetric());
     }
 }

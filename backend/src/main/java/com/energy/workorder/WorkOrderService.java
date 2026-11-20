@@ -7,16 +7,22 @@ import com.energy.alert.mapper.AlertRecordMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.realtime.RealtimePushService;
+import com.energy.system.service.ISysUserService;
 import com.energy.workorder.mapper.WorkOrderEventMapper;
 import com.energy.workorder.mapper.WorkOrderMapper;
+import com.energy.workorder.mapper.WorkOrderOutboxMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,8 +59,12 @@ public class WorkOrderService {
     private final AlertRecordMapper alertRecordMapper;
     private final RealtimePushService realtimePushService;
     /** 派单校验处理人存在性与同租户归属（跨模块经 Service 接口，不直读 sys_user 表） */
-    private final com.energy.system.service.ISysUserService sysUserService;
-    private final org.springframework.beans.factory.ObjectProvider<com.energy.workorder.eventbus.WorkOrderEventPublisher> workOrderEventPublisher;
+    private final ISysUserService sysUserService;
+    private final WorkOrderOutboxMapper outboxMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Value("${energy.bus.enabled:false}")
+    private boolean busEnabled;
 
     /** 工单列表（站点/状态/处理人过滤；租户 + 站点守卫）。 */
     public List<WorkOrder> list(Long siteId, String status, Long assigneeId) {
@@ -224,12 +234,12 @@ public class WorkOrderService {
     }
 
     /**
-     * 工单变更事件发布：注册到事务提交后执行（无事务时立即发布）。
-     *
-     * <p>修复 P1-3：原实现在写事务内直接发布，事件先于 DB 提交发出（提交失败即幽灵事件），
-     * 且发送端同步等待 broker 会占住事务线程。现统一 afterCommit 发布，回滚不发事件。</p>
+     * 关闭总线时在事务提交后本地推送 SSE。启用总线时由中继独立处理已提交的 outbox。
      */
     private void pushAfterCommit(WorkOrder order, String action) {
+        if (busEnabled) {
+            return;
+        }
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -242,16 +252,9 @@ public class WorkOrderService {
         }
     }
 
-    /** 事务外实际发布：总线优先（Kafka 扇出到各实例 SSE 客户端），未启用总线直连 SSE。 */
     private void doPush(WorkOrder order, String action) {
-        com.energy.workorder.eventbus.WorkOrderEventPublisher pub = workOrderEventPublisher.getIfAvailable();
-        if (pub != null) {
-            pub.publish(order, action);
-        } else {
-            // 已处于提交后阶段，直接推送；再调 afterCommit 会在 afterCommit 回调里重复注册而丢事件
-            realtimePushService.workOrderChanged(order.getTenantId(), order.getSiteId(), order.getId(),
-                    order.getStatus(), action);
-        }
+        realtimePushService.workOrderChanged(order.getTenantId(), order.getSiteId(), order.getId(),
+                order.getStatus(), action);
     }
 
     private void recordEvent(WorkOrder order, String action, String from, String to, String note) {
@@ -264,6 +267,26 @@ public class WorkOrderService {
         event.setNote(cut(note, 512));
         event.setCreateTime(LocalDateTime.now());
         eventMapper.insert(event);
+        // V77 outbox（v4.1 §1）：留痕与投递意图同事务原子——bus 关闭时 published_at
+        // 直接置 now()（无需投递）；bus 开启时置 pending 由中继 at-least-once 投递
+        try {
+            // HashMap 而非 Map.of：siteId/tenantId 可为空（V77 site_id 允许 NULL，
+            // 既有空租户兼容语义），Map.of 遇 null 会 NPE 回滚整个业务事务（门⑦复审 major）
+            Map<String, Object> node = new HashMap<>();
+            node.put("id", order.getId());
+            node.put("tenantId", order.getTenantId());
+            node.put("siteId", order.getSiteId());
+            node.put("status", order.getStatus());
+            node.put("action", action);
+            int inserted = outboxMapper.insertOutbox(order.getId(), order.getTenantId(), order.getSiteId(),
+                    action, objectMapper.writeValueAsString(node), !busEnabled);
+            if (inserted != 1) {
+                throw new BusinessException(500, "工单事件投递登记失败");
+            }
+        } catch (JsonProcessingException e) {
+            log.error("event=workorder.outbox.serialize.failed orderId={}", order.getId(), e);
+            throw new BusinessException(500, "工单事件投递登记失败");
+        }
     }
 
     /** 创建时指定处理人与后续派单共用校验；保留既有空租户兼容语义。 */

@@ -40,10 +40,8 @@ class LicenseServiceTest {
     @BeforeEach
     void setUp() {
         service = new LicenseService(mapper, new ObjectMapper(),
-                new com.energy.common.spi.TenantModuleProvider() {
-                    @Override
-                    public java.util.Set<String> enabledModules(Long tenantId) { return java.util.Set.of(); }
-                }, "test-secret-0123456789-abcdef-0123456789");  // ≥32 字符（P2-7 fail-fast 下限）
+                org.mockito.Mockito.mock(com.energy.common.support.ClusterSignals.class),
+                "test-secret-0123456789-abcdef-0123456789");  // ≥32 字符（P2-7 fail-fast 下限）
         lenientWhen(mapper);
     }
 
@@ -108,10 +106,8 @@ class LicenseServiceTest {
     @DisplayName("复审 P2-7：配置签名密钥不足 32 字符 → 启动 fail-fast")
     void weakSecretRejected() {
         var e = assertThrows(IllegalStateException.class, () ->
-                new LicenseService(mapper, new ObjectMapper(), new com.energy.common.spi.TenantModuleProvider() {
-                    @Override
-                    public java.util.Set<String> enabledModules(Long tenantId) { return java.util.Set.of(); }
-                }, "short-secret"));
+                new LicenseService(mapper, new ObjectMapper(),
+                        org.mockito.Mockito.mock(com.energy.common.support.ClusterSignals.class), "short-secret"));
         assertTrue(e.getMessage().contains("至少 32"), e.getMessage());
     }
 

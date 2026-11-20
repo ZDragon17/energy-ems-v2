@@ -11,6 +11,7 @@ import com.energy.iot.protocol.ProtocolRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.integration.mqtt.support.MqttHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
@@ -44,6 +45,32 @@ public class TelemetryInboundHandler implements MessageHandler {
     private final ObjectProvider<TelemetryBusPublisher> busPublisherProvider;
 
     /**
+     * 共享订阅组名（v4.1 §3）：非空 = 多实例共享订阅部署。IEC104 会话序号状态
+     * 在解码层，$share 随机散帧会打乱同 SN 帧的实例亲和——含 IEC104 设备 +
+     * 共享订阅的组合打 WARN（该部署不在双实例放行范围，见 HORIZONTAL-SCALE-PLAN §7）。
+     */
+    @Value("${mqtt.share-group:}")
+    private String shareGroup;
+
+    private final java.util.concurrent.atomic.AtomicBoolean sharedIec104Warning = new java.util.concurrent.atomic.AtomicBoolean();
+
+    @jakarta.annotation.PostConstruct
+    void warnIec104UnderShare() {
+        if (shareGroup == null || shareGroup.isBlank()) {
+            return;
+        }
+        try {
+            if (deviceProtocolCache.hasIec104Devices()) {
+                log.warn("IEC104 设备 + MQTT 共享订阅（share-group={}）并存：IEC104 会话序号"
+                        + "依赖同 SN 帧亲和，该部署不在双实例放行范围——须单一 MQTT 入口实例"
+                        + "（HORIZONTAL-SCALE-PLAN §7）", shareGroup);
+            }
+        } catch (Exception e) {
+            log.debug("iec104 share-subscription self-check skipped: {}", e.getMessage());
+        }
+    }
+
+    /**
      * 处理一帧 MQTT 遥测消息。
      *
      * @param message Spring Integration 消息，payload 为 JSON 字符串或二进制帧
@@ -62,6 +89,13 @@ public class TelemetryInboundHandler implements MessageHandler {
         try {
             String sn = snFromTopic(topic);
             DeviceProtocolCache.DeviceIdentity identity = deviceProtocolCache.identityOf(sn);
+            if (identity != null && "iec104".equalsIgnoreCase(identity.protocol())
+                    && shareGroup != null && !shareGroup.isBlank()) {
+                if (sharedIec104Warning.compareAndSet(false, true)) {
+                    log.warn("event=mqtt.iec104.share.unsupported IEC104 报文须由独立 MQTT 入口处理");
+                }
+                return;
+            }
             DeviceContext ctx = identity == null
                     ? DeviceContext.of(sn, null)
                     : DeviceContext.of(sn, identity.protocol(), null, null, identity.productId());

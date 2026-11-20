@@ -1,9 +1,12 @@
 package com.energy.system.service;
 
 import com.energy.common.exception.BusinessException;
+import com.energy.common.support.CacheGeneration;
+import com.energy.common.support.ClusterSignals;
 import com.energy.system.entity.SysTenant;
 import com.energy.system.mapper.SysTenantMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -13,9 +16,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * 租户可用状态门（登录 + 每请求）：只有 {@code status=1 && deleted=0} 的租户可用。
  *
  * <p>为什么缓存而不是每请求查表：租户停用极少发生，但用户请求高频；
- * 短 TTL（默认 5 秒）+ 本实例停用提交后主动失效，兼顾「停用立即生效（单实例）」与
- * 「不逐请求 SELECT」。多实例时各实例最多滞后一个 TTL——刻意不做长期缓存，
- * 避免停用租户长期有效。数据库异常不写缓存（不得把故障解释成「启用」）。</p>
+ * 短 TTL（默认 5 秒）加提交后失效，兼顾停用及时生效与查询负载。
+ * 多实例启用集群通知后，其他副本收到事件即失效，通知丢失由 TTL 兜底。
+ * 数据库异常不写缓存。</p>
  *
  * <p>空 id / 不存在 / 已删除一律拒绝；不把未知租户当默认 1。</p>
  */
@@ -31,6 +34,7 @@ public class TenantAccessService {
     private final SysTenantMapper tenantMapper;
     private final long ttlMillis;
     private final Map<Long, Entry> cache = new ConcurrentHashMap<>();
+    private final CacheGeneration generation = new CacheGeneration();
 
     public TenantAccessService(SysTenantMapper tenantMapper,
                                @Value("${energy.tenant-status.cache-ttl-seconds:5}") long ttlSeconds) {
@@ -50,8 +54,7 @@ public class TenantAccessService {
     }
 
     /**
-     * 租户是否可用（正负结果均短 TTL 缓存；并发 miss 由 ConcurrentHashMap.compute
-     * 的同 key 串行化合并为一次查询）。
+     * 租户是否可用（正负结果均使用短 TTL）。
      *
      * @param tenantId 租户ID
      * @return true=status=1 且未删除
@@ -65,29 +68,31 @@ public class TenantAccessService {
         if (hit != null && hit.expireAt() > now) {
             return hit.active();
         }
-        Entry fresh = cache.compute(tenantId, (id, old) -> {
-            long ts = System.currentTimeMillis();
-            if (old != null && old.expireAt() > ts) {
-                return old;
+        long snapshot = generation.snapshot();
+        // 在缓存锁外查库，提交后失效不等待在途查询。数据库异常直接向调用方传播。
+        Entry fresh = load(tenantId, now);
+        generation.storeIfCurrent(snapshot, () -> {
+            if (cache.size() >= CACHE_MAX) {
+                purgeExpired(now);
             }
-            // 查库异常直接抛出：不写「启用」缓存，调用方按失败处理（fail-closed）
-            return load(id, ts);
+            if (cache.size() < CACHE_MAX || cache.containsKey(tenantId)) {
+                cache.put(tenantId, fresh);
+            }
         });
-        if (cache.size() > CACHE_MAX) {
-            purgeExpired(now);
-        }
         return fresh.active();
     }
 
-    /**
-     * 租户状态变更提交后主动失效缓存（调用方保证在事务提交后调用；
-     * 事务内调用会先失效再被旧值回填，效果被 TTL 抹平）。
-     *
-     * @param tenantId 租户ID
-     */
+    @EventListener
+    void onClusterEviction(ClusterSignals.Eviction eviction) {
+        if (eviction.cache() == ClusterSignals.Cache.TENANT_STATUS) {
+            invalidate(Long.valueOf(eviction.key()));
+        }
+    }
+
+    /** 清除本实例缓存。业务写入通过提交后通知触发。 */
     public void invalidate(Long tenantId) {
         if (tenantId != null) {
-            cache.remove(tenantId);
+            generation.evict(() -> cache.remove(tenantId));
         }
     }
 

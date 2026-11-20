@@ -2,6 +2,7 @@ package com.energy.system.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.exception.BusinessException;
+import com.energy.common.support.ClusterSignals;
 import com.energy.system.dto.CreateTenantReq;
 import com.energy.system.dto.TenantVO;
 import com.energy.system.dto.UserSaveReq;
@@ -49,7 +50,7 @@ public class TenantService {
     private final ISysUserService userService;
     private final ISysWhiteLabelService whiteLabelService;
     private final JdbcTemplate jdbcTemplate;
-    private final com.energy.system.service.TenantAccessService tenantAccessService;
+    private final ClusterSignals clusterSignals;
     private final com.energy.common.security.SessionRevocationService sessionRevocation;
     private final com.energy.common.realtime.RealtimePushService realtimePushService;
     // ==================== 查询 ====================
@@ -201,6 +202,8 @@ public class TenantService {
             wl.setLogoUrl("/logo.png");
         }
         whiteLabelService.update(wl, tenant.getId());
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.TENANT_STATUS, tenant.getId().toString());
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.TENANT_MODULE, tenant.getId().toString());
 
         log.info("开通客户: tenantId={}, name={}, admin={}, modules={}, expiry={}",
                 tenant.getId(), req.getName(), req.getUsername(), req.getModules(), req.getExpiry());
@@ -245,10 +248,11 @@ public class TenantService {
         }
         tenantMapper.update(null, uw);
         boolean disabling = newStatus != null && newStatus == 0 && wasActive;
-        // 提交后生效：失效本实例状态缓存；停用则全端注销该租户用户并关闭其 SSE。
-        // 回滚路径零副作用（不注销、不失效成错误状态）。
+        if (newStatus != null) {
+            clusterSignals.evictAfterCommit(ClusterSignals.Cache.TENANT_STATUS, id.toString());
+        }
+        // 停用提交后，全端注销该租户用户并关闭本地 SSE。
         afterCommit(() -> {
-            tenantAccessService.invalidate(id);
             if (disabling) {
                 List<Long> tenantUsers = jdbcTemplate.queryForList(
                         "SELECT id FROM sys_user WHERE tenant_id = ? AND deleted = 0", Long.class, id);

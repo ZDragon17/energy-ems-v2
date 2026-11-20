@@ -4,22 +4,21 @@ import com.energy.common.exception.BusinessException;
 import com.energy.common.spi.DeviceKeyVerifier;
 import com.energy.common.observability.BusinessMetrics;
 import com.energy.device.dto.TelemetryReportRequest;
-import com.energy.device.mapper.DeviceInstanceMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.redis.core.StringRedisTemplate;
-
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * {@link TelemetryService} 入口帧校验（毒帧闸门）单元测试。
@@ -30,9 +29,6 @@ import static org.mockito.Mockito.verify;
  */
 @ExtendWith(MockitoExtension.class)
 class TelemetryServiceValidateFrameTest {
-
-    @Mock
-    private DeviceInstanceMapper deviceInstanceMapper;
 
     @Mock
     private TelemetryBuffer telemetryBuffer;
@@ -47,8 +43,7 @@ class TelemetryServiceValidateFrameTest {
     private BusinessMetrics metrics;
 
     private TelemetryService service() {
-        return new TelemetryService(deviceInstanceMapper, telemetryBuffer,
-                deviceStateWriter, deviceKeyVerifier, metrics);
+        return new TelemetryService(telemetryBuffer, deviceStateWriter, deviceKeyVerifier, metrics, null);
     }
 
     private TelemetryReportRequest frame(String sn, String metric, String value) {
@@ -107,11 +102,22 @@ class TelemetryServiceValidateFrameTest {
     void fourteenDigitValuePassesValidation() {
         // SN 未注册（buffer offer 返回 false）→ 404「设备未注册」，
         // 证明校验已放行（否则报 400 而非 404）
-        org.mockito.Mockito.when(telemetryBuffer.offer(any())).thenReturn(false);
-
+        when(telemetryBuffer.offer(any())).thenReturn(false);
+        TelemetryService service = service();
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service().report(frame("SN-1", "powerKw", "1".repeat(14))));
+                () -> service.report(frame("SN-1", "powerKw", "1".repeat(14))));
         assertEquals(404, ex.getCode());
         verify(telemetryBuffer).offer(any());
+        assertEquals(Set.of(), service.recentlyExternallyReported(List.of("SN-1")));
+    }
+
+    @Test
+    void onlyAcceptedExternalTelemetryMakesSimulatorYield() {
+        when(telemetryBuffer.offer(any())).thenReturn(true);
+        TelemetryService service = service();
+        service.reportFromSimulator(frame("SIM", "chargingPower", "1"));
+        service.report(frame("REAL", "chargingPower", "1"));
+
+        assertEquals(Set.of("REAL"), service.recentlyExternallyReported(List.of("SIM", "REAL")));
     }
 }

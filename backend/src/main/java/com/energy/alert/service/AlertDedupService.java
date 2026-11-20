@@ -156,9 +156,15 @@ public class AlertDedupService {
      * @return 1=本调用完成状态迁移；0=记录已被并发路径恢复
      */
     private int markRecovered(Long id, LocalDateTime now) {
+        return markRecovered(id, now, "value");
+    }
+
+    /** 同上，reason 记录恢复路径（value=值回落 / timeout=停报 / manual=人工）。 */
+    private int markRecovered(Long id, LocalDateTime now, String reason) {
         int updated = alertRecordMapper.update(null, new LambdaUpdateWrapper<AlertRecord>()
                 .set(AlertRecord::getStatus, "recovered")
                 .set(AlertRecord::getRecoverTime, now)
+                .set(AlertRecord::getRecoverReason, reason)
                 .eq(AlertRecord::getId, id)
                 .in(AlertRecord::getStatus, "active", "ack"));
         if (updated > 0) {

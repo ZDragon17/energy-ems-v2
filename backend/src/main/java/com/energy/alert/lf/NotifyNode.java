@@ -4,6 +4,7 @@ import com.energy.alert.entity.AlertRecord;
 import com.energy.alert.mapper.AlertRecordMapper;
 import com.energy.common.observability.BusinessMetrics;
 import com.energy.common.realtime.RealtimePushService;
+import com.energy.common.support.ClusterSignals;
 import com.energy.alert.eventbus.AlertEventPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,9 +18,12 @@ import java.time.LocalDateTime;
  * 通知节点（责任链第 3 步）。
  *
  * <p>写 alert_record（status=active）+ 告警事件发布：总线启用时经
- * {@link AlertEventPublisher} 发布到 Kafka（SSE/Webhook 下游在消费线程解耦执行），
- * 总线不可用回退直连 SSE 推送 + webhook（历史行为）。按 level 打日志：
- * urgent 打 error、important 打 warn、info 打 info。下游任何异常不影响落库主链路。</p>
+ * {@link AlertEventPublisher} 发布到 Kafka（SSE/Webhook 下游在消费线程解耦执行）。
+ * 总线未启用时直连 SSE 推送 + webhook（历史行为）；<b>总线启用后不再回退直连</b>——
+ * 发布失败记录投递错误，已入库的告警仍可查询。</p>
+ *
+ * <p>V74 部分唯一索引保证同一 (rule_id, device_id) 至多一条 active/ack。
+ * INSERT 返回 1 时才计数并发布。</p>
  */
 @Slf4j
 @Component
@@ -33,6 +37,7 @@ public class NotifyNode implements AlertRuleNode {
     private final WebhookNotifier webhookNotifier;
     private final ObjectProvider<AlertEventPublisher> alertEventPublisher;
     private final ThresholdNode thresholdNode;
+    private final ClusterSignals clusterSignals;
 
     /**
      * 始终执行。
@@ -63,21 +68,35 @@ public class NotifyNode implements AlertRuleNode {
         rec.setMessage(ctx.getMessage());
         rec.setStatus("active");
         rec.setOccurTime(LocalDateTime.now());
-        alertRecordMapper.insert(rec);
+        int inserted = alertRecordMapper.insertOnConflictSkip(rec);
+        if (inserted == 0) {
+            // 他实例已为该 (ruleId, deviceId) 建了 active/ack 行：本实例到此为止，
+            // 不清负缓存提示之外的任何副作用（不推送、不计数、不发布）。
+            // F3：也清除 noActiveHint——设备现在确实有 active 告警（他实例建的），
+            // 后续值回落帧必须真实查库才能即时恢复。
+            thresholdNode.clearNoActiveHint(ctx.getDeviceId(), ctx.getMetric());
+            log.debug("alert dedup conflict: another instance created record ruleId={} deviceId={}",
+                    ctx.getRuleId(), ctx.getDeviceId());
+            return;
+        }
         metrics.alertTriggered(ctx.getLevel());
-        // 清除恢复负缓存提示：设备现已有 active 告警，后续值回落帧必须真实查库才能即时恢复
-        // （ThresholdNode 的 60s「无 active」提示否则会延迟恢复一个 TTL）
-        if (ctx.getDeviceId() != null) {
-            thresholdNode.noActiveHint.remove(ctx.getDeviceId());
+        if (ctx.getDeviceId() != null && ctx.getMetric() != null) {
+            clusterSignals.evictAfterCommit(ClusterSignals.Cache.ALERT_ACTIVITY,
+                    ThresholdNode.recoveryKey(ctx.getDeviceId(), ctx.getMetric()));
         }
-        // 告警事件解耦：总线优先（SSE/Webhook 下游在 Kafka 消费线程执行，不占评估线程），
-        // 总线未启用或发布失败（publish 返回 false：Kafka 抖动/3s 超时）回退直连（历史行为）
         AlertEventPublisher publisher = alertEventPublisher.getIfAvailable();
-        boolean dispatched = false;
-        if (publisher != null) {
-            dispatched = publisher.publish(rec);
+        if (publisher != null && publisher.publish(rec)) {
+            return;
         }
-        if (!dispatched) {
+        if (publisher != null) {
+            // 发布失败（Kafka 不可达/超时）：回退本实例直连（门④复审 major——urgent 告警
+            // 不能因总线抖动静默丢失）。本实例是唯一创建者（insert 恰 1 行），直连不构成
+            // 重复；极端情况（服务端已入列但客户端超时误判失败）会双发，webhook 接收方
+            // 按 alert id 幂等（与重平衡重投同一口径，HORIZONTAL-SCALE.md 残余已登记）。
+            log.error("event=alert.event.publish.failed ruleId={} recordId={} note=fall back to direct push",
+                    ctx.getRuleId(), rec.getId());
+        }
+        {
             try {
                 realtimePushService.alertFired(rec.getTenantId(), rec.getSiteId(), rec.getDeviceId(),
                         rec.getRuleId(), rec.getId(), rec.getLevel(), rec.getMetric(), rec.getValue(), rec.getMessage());

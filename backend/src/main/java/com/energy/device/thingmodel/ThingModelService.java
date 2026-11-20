@@ -2,6 +2,7 @@ package com.energy.device.thingmodel;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.exception.BusinessException;
+import com.energy.common.support.ClusterSignals;
 import com.energy.device.entity.ProductTemplate;
 import com.energy.device.mapper.ProductTemplateMapper;
 import com.energy.device.thingmodel.mapper.ThingModelVersionMapper;
@@ -44,6 +45,7 @@ public class ThingModelService {
     private final ThingRegisterMapMapper registerMapMapper;
     private final ProductTemplateMapper productTemplateMapper;
     private final ObjectMapper objectMapper;
+    private final ClusterSignals clusterSignals;
 
     /**
      * 结构校验：至少一个区块；property 必带 metric/name/dataType；
@@ -197,6 +199,7 @@ public class ThingModelService {
             m.setCreateTime(LocalDateTime.now());
             registerMapMapper.insert(m);
         }
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.REGISTER_MAP, productId.toString());
     }
 
     /** 产品寄存器映射（codec 经 RegisterMapCache 消费，管理端直查用） */

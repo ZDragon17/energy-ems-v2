@@ -59,7 +59,8 @@ class TelemetryBufferHeartbeatThrottleTest {
     @BeforeEach
     void setUp() throws Exception {
         buffer = new TelemetryBuffer(deviceInstanceMapper, jdbcTemplate, chainAlertEvaluator,
-                transactionTemplate, metrics, realtimePushService);
+                transactionTemplate, metrics, realtimePushService,
+                org.mockito.Mockito.mock(com.energy.common.support.ClusterSignals.class));
         // 手工构造绕过了 Spring 装配：手动注入 @Value 字段并触发 @PostConstruct 初始化
         setField("bufferCapacity", 100);
         setField("flushIntervalMs", 500);

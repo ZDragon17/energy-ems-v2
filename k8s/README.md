@@ -87,8 +87,7 @@ kubectl delete -f k8s/ -n energy-ems
 
 - `MQTT_PASSWORD` 必须与 `MQTT_USERNAME` 一起注入（见 `energy-admin.yaml`）。EMQX 的
   authn 回调把平台订阅连接当超级用户校验，缺密码则 MQTT 通道连不上，104 帧不通。
-- `Iec104Session` 的收发序号按 SN 维护在实例内存；`replicas > 1` 时 EMQX 订阅广播会让
-  同 SN 帧落到不同实例、序号状态分裂（重放误判）。多副本需共享订阅或按 SN 分片，
-  当前清单 `replicas: 1`。
+- `Iec104Session` 的收发序号按 SN 保存在单个应用实例中，IEC104 部署只启用一个 MQTT 入口。当前清单 `replicas: 1`。
+- MQTT JSON 和 Modbus RTU 的双实例配置、迁移停写与验收步骤见 [双实例部署](../docs/HORIZONTAL-SCALE.md)。
 - 本地演示可开 `SIMULATOR_MQTT_PUBLISH=true` + `ENERGY_SIMULATOR_ENABLED=true`（仅 dev）；
   prod 的 `energy.simulator.enabled` 硬编码 false，禁止伪造遥测毒化计费输入。

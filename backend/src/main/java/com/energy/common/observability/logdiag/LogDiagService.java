@@ -52,7 +52,8 @@ public class LogDiagService {
             Map.entry("billing.schedule.query.failed", new String[]{"计费任务查询失败", "核查 SQL、连接池和租户上下文；修复后重跑任务"}),
             Map.entry("billing.schedule.completed", new String[]{"计费任务汇总", "检查 success/skipped/failed；failed>0 时按同 runId 查看逐站异常"}),
             Map.entry("strategy.evaluation.query.failed", new String[]{"策略评估查询失败", "核查 SQL 与连接池；修复后重跑评估"}),
-            Map.entry("strategy.evaluation.completed", new String[]{"策略评估汇总", "检查成功、跳过、失败计数；按同 runId 查看逐站异常"})
+            Map.entry("strategy.evaluation.completed", new String[]{"策略评估汇总", "检查成功、跳过、失败计数；按同 runId 查看逐站异常"}),
+            Map.entry("alert.webhook.failed", new String[]{"告警 webhook 投递失败", "核查 bus 可用性与 webhook 目标；按 alert id 幂等补发"})
     );
     private final LogDiagProperties props;
     private final Semaphore scanPermit = new Semaphore(1);
