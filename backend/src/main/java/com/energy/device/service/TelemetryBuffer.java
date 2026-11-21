@@ -324,7 +324,7 @@ public class TelemetryBuffer {
     }
 
     @EventListener
-    void onClusterEviction(ClusterSignals.Eviction eviction) {
+    public void onClusterEviction(ClusterSignals.Eviction eviction) {
         if (eviction.cache() == ClusterSignals.Cache.DEVICE) {
             deviceGeneration.evict(() -> {
                 deviceCache.remove(eviction.key());

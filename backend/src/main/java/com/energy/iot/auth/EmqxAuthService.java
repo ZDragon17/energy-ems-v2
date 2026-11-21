@@ -17,8 +17,8 @@ import java.security.MessageDigest;
  * <ul>
  *   <li>认证：username=设备 SN、password=设备 API-Key，Key 有效且归属该 SN 才放行；
  *       平台自身订阅连接（mqtt.username/password）以超级用户放行。</li>
- *   <li>授权：设备只能发布 {@code energy/{自己的SN}/telemetry}、订阅
- *       {@code energy/{自己的SN}/command}，其余一律拒绝（含通配符订阅）。</li>
+ *   <li>授权：设备可发布自身 SN 的 {@code telemetry} 和 {@code command/ack}，
+ *       可订阅自身 SN 的 {@code command}。其余主题拒绝。</li>
  * </ul>
  */
 @Slf4j
@@ -97,12 +97,13 @@ public class EmqxAuthService {
             return Decision.DENY;
         }
         // 精确匹配：通配符订阅（energy/+/command、#）不等于自身 topic，自然被拒
-        String expected = switch (action) {
-            case "publish" -> TOPIC_PREFIX + username + "/telemetry";
-            case "subscribe" -> TOPIC_PREFIX + username + "/command";
-            default -> null;
+        String prefix = TOPIC_PREFIX + username;
+        boolean allowed = switch (action) {
+            case "publish" -> topic.equals(prefix + "/telemetry") || topic.equals(prefix + "/command/ack");
+            case "subscribe" -> topic.equals(prefix + "/command");
+            default -> false;
         };
-        return topic.equals(expected) ? Decision.ALLOW : Decision.DENY;
+        return allowed ? Decision.ALLOW : Decision.DENY;
     }
 
     /** 平台账号仅在配置了用户名与口令时生效：两者有一为空则不存在平台账号，防空口令放行 */

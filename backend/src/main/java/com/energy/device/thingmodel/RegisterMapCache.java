@@ -75,7 +75,7 @@ public class RegisterMapCache {
     }
 
     @EventListener
-    void onClusterEviction(ClusterSignals.Eviction eviction) {
+    public void onClusterEviction(ClusterSignals.Eviction eviction) {
         if (eviction.cache() == ClusterSignals.Cache.REGISTER_MAP) {
             evict(Long.valueOf(eviction.key()));
         }

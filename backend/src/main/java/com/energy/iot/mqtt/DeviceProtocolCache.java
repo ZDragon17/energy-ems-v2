@@ -52,7 +52,7 @@ public class DeviceProtocolCache {
     }
 
     @EventListener
-    void onClusterEviction(ClusterSignals.Eviction eviction) {
+    public void onClusterEviction(ClusterSignals.Eviction eviction) {
         if (eviction.cache() == ClusterSignals.Cache.DEVICE) {
             generation.evict(() -> cache.remove(eviction.key()));
         }

@@ -1,5 +1,6 @@
 package com.energy.iot.config;
 
+import com.energy.iot.mqtt.CommandAckInboundHandler;
 import com.energy.iot.mqtt.TelemetryInboundHandler;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
@@ -41,7 +42,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * 设备级鉴权由 broker 承担：设备以 device_api_key（DeviceApiKeyService 签发，
  * ak_ 前缀明文、库存哈希）作为凭据连接，EMQX HTTP 认证回调（/api/device-auth/emqx/authn）
  * 校验身份，授权回调（/api/device-auth/emqx/authz）限制每客户端只能发布
- * energy/{自己的sn}/telemetry、订阅 energy/{自己的sn}/command（broker 配置见 deploy/emqx/）。
+ * 自身 SN 的 telemetry 和 command/ack，以及订阅自身 SN 的 command（broker 配置见 deploy/emqx/）。
  * HTTP 直连上报链路则在 TelemetryService.report(req, plainKey) 处校验 API-Key。
  * 若未在 EMQX 配置 ACL，越权设备可伪造他机 SN 的遥测——该风险须在 broker 侧收口
  * （应用层不可达，TECH-DEBT 需留 MQTT 设备鉴权条目跟进）。</p>
@@ -221,6 +222,54 @@ public class MqttConfig {
     @Bean
     @ServiceActivator(inputChannel = "mqttInputChannel")
     public MessageHandler telemetryInboundActivator(TelemetryInboundHandler handler) {
+        return handler;
+    }
+
+    /**
+     * 命令回执入站适配器（W3 补线）：订阅 {@code energy/+/command/ack}，投递到
+     * {@code mqttAckInputChannel}（同步 DirectChannel——回执量级远低于遥测，
+     * 不需要 ExecutorChannel 缓冲）。
+     *
+     * <p>补线原因：CommandAckInboundHandler 自 V60 就绪，但其 javadoc 所指的
+     * {@code mqttAckInbound} 订阅从未在 MqttConfig 落地——处理器无订阅者，
+     * 真实 broker 的 ack 到达后无人消费。命令链一直只靠超时扫描终态。</p>
+     *
+     * <p>设置 {@code mqtt.command-ack-enabled=true} 后建立回执订阅。启用前确认 broker
+     * 允许平台连接订阅 {@code energy/+/command/ack}，并将设备的发布权限限定到自身 SN。</p>
+     *
+     * <p>共享订阅：ack 属管理面低流量 topic，多实例同时订阅会各收一份重复处理；
+     * 无共享订阅时按普通通配订阅，多实例由 {@code CommandAckInboundHandler}
+     * → DeviceCommandService 的 requestId 条件终态更新天然幂等收敛。</p>
+     */
+    @Bean
+    public MessageChannel mqttAckInputChannel() {
+        return new DirectChannel();
+    }
+
+    /**
+     * 命令回执入站适配器：独立 Paho 客户端（-ack 后缀），与遥测订阅互不影响。
+     */
+    @Bean
+    @ConditionalOnProperty(name = "mqtt.command-ack-enabled", havingValue = "true")
+    public MessageProducer mqttAckInbound(MqttPahoClientFactory factory) {
+        MqttPahoMessageDrivenChannelAdapter adapter =
+                new MqttPahoMessageDrivenChannelAdapter(clientId + clientIdSuffix + "-ack", factory,
+                        "energy/+/command/ack");
+        adapter.setCompletionTimeout(5000);
+        DefaultPahoMessageConverter converter = new DefaultPahoMessageConverter();
+        converter.setPayloadAsBytes(true);
+        adapter.setConverter(converter);
+        adapter.setQos(1);
+        adapter.setOutputChannel(mqttAckInputChannel());
+        return adapter;
+    }
+
+    /**
+     * 把命令回执处理器绑定到 {@code mqttAckInputChannel}。
+     */
+    @Bean
+    @ServiceActivator(inputChannel = "mqttAckInputChannel")
+    public MessageHandler commandAckInboundActivator(CommandAckInboundHandler handler) {
         return handler;
     }
 }

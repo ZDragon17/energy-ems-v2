@@ -167,10 +167,18 @@ energy:
     # 模拟器 MQTT 发布模式：true 且 MQTT 通道可用时经 broker 走真实传输管道
     # （默认 false=直连 report，与历史一致）
     mqtt-publish: ${SIMULATOR_MQTT_PUBLISH:false}
+    # 命令应答代理（W3）：独立 Paho 客户端替模拟设备订阅 energy/{sn}/command，
+    # 收到命令回发 command/ack，验证「下发→设备侧→ack→日志终态」全链管道。
+    # 仅供本地/联调 broker（无设备 ACL）使用；真设备协议对接时替换 CommandResponder 实现。
+    respond-commands: ${SIMULATOR_RESPOND_COMMANDS:false}
+    # 代理代答的设备 SN 列表（逗号分隔）；空列表时代理不连接
+    command-proxy-sns: ${SIMULATOR_COMMAND_PROXY_SNS:}
 
 # MQTT（mqtt.enabled=true 时生效）
 mqtt:
   enabled: false
+  # 平台具有回执订阅权限、设备只可发布自身 SN 回执时启用
+  command-ack-enabled: ${MQTT_COMMAND_ACK_ENABLED:false}
   # 每个 MQTT 入口实例使用不同的 client ID 后缀
   client-id-suffix: "${MQTT_CLIENT_ID_SUFFIX:}"
   # 同一部署的入口实例使用同一组名，订阅 $share/<group>/energy/+/telemetry。留空走普通订阅

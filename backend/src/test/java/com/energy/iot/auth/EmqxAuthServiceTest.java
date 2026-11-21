@@ -65,7 +65,7 @@ class EmqxAuthServiceTest {
     }
 
     @Test
-    @DisplayName("授权：设备只能发布自己的 telemetry、订阅自己的 command")
+    @DisplayName("授权：设备的遥测发布和命令订阅限定在自身 SN")
     void deviceTopicScope() {
         assertEquals(ALLOW, service.authorize("SN-001", "energy/SN-001/telemetry", "publish"));
         assertEquals(ALLOW, service.authorize("SN-001", "energy/SN-001/command", "subscribe"));
@@ -78,6 +78,13 @@ class EmqxAuthServiceTest {
         assertEquals(DENY, service.authorize("SN-001", "energy/+/command", "subscribe"));
         assertEquals(DENY, service.authorize("SN-001", "#", "subscribe"));
         assertEquals(DENY, service.authorize("SN-001", "energy/SN-001/telemetry", "unknown"));
+    }
+
+    @Test
+    void deviceCanPublishOnlyItsOwnCommandAck() {
+        assertEquals(ALLOW, service.authorize("SN-001", "energy/SN-001/command/ack", "publish"));
+        assertEquals(DENY, service.authorize("SN-001", "energy/SN-002/command/ack", "publish"));
+        assertEquals(DENY, service.authorize("SN-001", "energy/SN-001/command/ack", "subscribe"));
     }
 
     @Test

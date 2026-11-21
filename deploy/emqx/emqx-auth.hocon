@@ -1,7 +1,7 @@
 # EMQX 5 设备认证/授权配置：对接 energy-admin 的 HTTP 回调（EmqxHookController）。
 #
 # 设备连接约定：username = 设备 SN，password = 设备 API-Key（平台「设备 → 接入密钥」签发，ak_ 前缀）。
-#   - 设备只能发布 energy/{SN}/telemetry、订阅 energy/{SN}/command；
+#   - 设备可发布自身 SN 的 energy/{SN}/telemetry 和 energy/{SN}/command/ack，并订阅 energy/{SN}/command。
 #   - 平台订阅连接使用 MQTT_USERNAME / MQTT_PASSWORD（energy-admin 的 mqtt.username/password），以超级用户放行。
 #
 # 启用方式（任选其一，均属部署变更，上线前须评审）：
