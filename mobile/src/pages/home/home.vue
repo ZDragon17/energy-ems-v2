@@ -195,7 +195,7 @@ async function loadPcsDevices() {
   try {
     const [devices, products, sites] = await Promise.all([
       getDeviceList(),
-      getProducts(),
+      getProducts().catch(() => []), // 复审 P2-G：模块裁剪租户 products 403 不拖垮策略面板（同 device/list.vue 口径）
       getSites().catch(() => null) // 站点名仅用于展示，失败不影响下发
     ])
     const pcsIds = new Set(products.filter((p) => p.category === 'pcs').map((p) => p.id))

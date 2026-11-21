@@ -112,7 +112,10 @@
           </div>
         </el-form-item>
         <el-form-item label="生效日期">
-          <el-date-picker v-model="form.effectiveDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          <!-- 复审 G-3：留空 = 长期有效（恒生效），与列表展示和后端选取语义一致 -->
+          <el-date-picker v-model="form.effectiveDate" type="date" value-format="YYYY-MM-DD"
+            placeholder="留空 = 长期有效" style="width: 100%" />
+          <div class="form-hint">留空表示方案长期有效（立即生效）；填写日期则自该日起生效</div>
         </el-form-item>
       </el-form>
     </FormDrawer>

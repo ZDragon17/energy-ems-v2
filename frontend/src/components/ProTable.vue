@@ -84,18 +84,24 @@ const noSite = computed(() => {
   return Array.isArray(ids) && ids.length === 0
 })
 
+// 复审 F-2：序号守卫——筛选+翻页连点时「后发先至」，慢响应不覆盖新结果
+let loadSeq = 0
+
 async function load() {
+  const mine = ++loadSeq
   loading.value = true
   error.value = ''
   try {
     const res = await props.loader({ page: page.value, size: pageSize.value })
+    if (mine !== loadSeq) return
     rows.value = (res.records ?? res.list ?? []) as unknown[]
     total.value = res.total ?? rows.value.length
   } catch (e) {
+    if (mine !== loadSeq) return
     error.value = e instanceof Error ? e.message : '加载失败'
     rows.value = []
   } finally {
-    loading.value = false
+    if (mine === loadSeq) loading.value = false
   }
 }
 

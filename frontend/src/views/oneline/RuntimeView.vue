@@ -5,7 +5,8 @@
 
     <el-card shadow="never">
       <div class="toolbar">
-        <el-select v-model="siteId" placeholder="站点" style="width: 200px" @change="onSiteChange">
+        <!-- 复审 F-1：站点切换统一由 watch(siteId) 驱动（@change 与 v-model 同 tick 双发已清理） -->
+        <el-select v-model="siteId" placeholder="站点" style="width: 200px">
           <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
         </el-select>
         <el-select v-model="diagramId" placeholder="一次图" style="width: 220px" :disabled="!diagrams.length" @change="loadPublished">
@@ -92,12 +93,6 @@ async function loadDiagrams() {
     diagramId.value = diagrams.value[0]?.id
   }
   await loadPublished()
-}
-
-function onSiteChange() {
-  diagramId.value = undefined
-  svg.value = null
-  void loadDiagrams()
 }
 
 async function loadPublished() {

@@ -5,7 +5,8 @@
 
     <el-card shadow="never">
       <div class="toolbar">
-        <el-select v-model="siteId" placeholder="站点" style="width: 200px" @change="onSiteChange">
+        <!-- 复审 F-1：站点切换统一由 watch(siteId) 驱动（@change 与 v-model 同 tick 双发已清理） -->
+        <el-select v-model="siteId" placeholder="站点" style="width: 200px">
           <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
         </el-select>
         <el-select v-model="templateId" placeholder="报表模板" style="width: 220px" :disabled="!templates.length" @change="onTemplateChange">
@@ -175,11 +176,6 @@ async function loadTemplates() {
   previewData.value = null
   // 模板就绪后自动生成一次（打开页面即可看到数据，默认窗口近 30 天）
   if (templateId.value) void preview.reload()
-}
-
-function onSiteChange() {
-  templateId.value = undefined
-  void loadTemplates()
 }
 
 function onTemplateChange() {

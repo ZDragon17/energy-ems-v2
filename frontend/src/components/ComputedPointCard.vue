@@ -10,7 +10,8 @@
     @retry="values.reload"
   >
     <template #extra>
-      <el-select v-model="siteId" size="small" placeholder="站点" style="width: 170px" @change="onSiteChange">
+      <!-- 复审 F-1：站点切换统一由 watch(siteId) 驱动（@change 与 v-model 同 tick 双发已清理） -->
+      <el-select v-model="siteId" size="small" placeholder="站点" style="width: 170px">
         <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
       </el-select>
       <el-select
@@ -147,11 +148,6 @@ async function loadPoints() {
   } finally {
     pointsLoading.value = false
   }
-}
-
-function onSiteChange() {
-  code.value = ''
-  void loadPoints()
 }
 
 watch(siteId, (v, old) => {
