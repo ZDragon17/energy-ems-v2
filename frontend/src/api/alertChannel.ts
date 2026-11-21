@@ -1,10 +1,17 @@
 import request from './request'
 
-/** 告警站外通知渠道（租户级 webhook：企业微信/钉钉/飞书机器人、运维网关） */
+/** 站外通知渠道类型：webhook / 企微 / 钉钉 / 飞书机器人 / 邮件 */
+export type AlertChannelType = 'webhook' | 'wechat_work' | 'dingtalk' | 'feishu' | 'email'
+
+/** 告警站外通知渠道（租户级） */
 export interface AlertChannel {
   id: number
   name: string
+  type: AlertChannelType
+  /** webhook 原样回显；机器人地址为 masked 占位文案（含凭据，不回显）；email 固定 "-" */
   url: string
+  /** 扩展配置（JSON 对象字符串）；邮件 recipients 在此，接口不回显凭据 */
+  config?: string
   /** 密钥不回显，仅告知是否已设置 */
   secretSet: boolean
   /** 最低推送级别：info=全部 / important=重要及以上 / urgent=仅紧急 */
@@ -14,8 +21,12 @@ export interface AlertChannel {
 
 export interface AlertChannelSave {
   name: string
+  type: AlertChannelType
+  /** 同类型编辑留空=保留现有地址；email 固定 "-"；机器人地址含密钥时为 masked 文案 */
   url: string
-  /** 留空=保持原密钥（编辑）/ 不设密钥（新建） */
+  /** 扩展配置（JSON 对象字符串）；email 用 {"recipients":["a@b.com"]} */
+  config?: string
+  /** 留空=保持原密钥（编辑）/ 不设密钥（新建）；类型变更必须显式给新密钥 */
   secret?: string
   minLevel: AlertChannel['minLevel']
   enabled: number
