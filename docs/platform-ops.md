@@ -30,7 +30,21 @@
 - 语义：Redis 故障**只丢实时状态缓存**（SOC/功率卡片短暂陈旧），遥测落库主链路零影响
 - 验证：TelemetryAlertFlowIT 回归（断路器存在不影响正常路径）
 
-**备份**：`deploy/backup-rotation.ps1`——pg_dump 自定义格式（支持单表抽取/并行恢复）、头部校验（pg_restore -l）、30 天轮转、季度恢复演练提示。凭据走 `PGPASSWORD` 环境变量。生产以任务计划每日 02:00 调用。
+`deploy/backup-rotation.ps1` 生成 PostgreSQL 自定义格式备份，检查归档目录并轮转 30 天。生产凭据通过 `PGPASSWORD` 提供，按目标环境配置备份计划。
+
+### 升级、恢复与回退演练
+
+1. 在目标环境的隔离副本上冻结写入，记录当前应用版本与 Flyway 版本，保存升级前的归档。保存当前应用包及其配置版本。执行升级时使用 [双实例部署手册](HORIZONTAL-SCALE.md) 的停写、迁移和启流顺序。
+2. 检查应用健康、登录和关键页面。抽查迁移前已有的遥测、账单与工单，再走一笔签认、工单验收和收款流程。升级后再生成一份归档。
+3. 用与源库匹配的 PostgreSQL 和扩展，在新临时集群内分别恢复两个归档。`deploy/verify-db-archive.ps1` 启动只监听本机的临时集群，执行完整 `pg_restore`，校验 Flyway 版本和失败记录。可通过 `-CheckSql` 运行本地断言，例如核对签认类型和收款合计。TimescaleDB 归档需指定源扩展版本，遇到自定义作业角色时通过 `-SourceJobRole` 提供角色名。脚本保留证据目录并在结束后停止临时集群。
+4. 用证据目录下 `pgdata` 重启升级前的临时集群，继续绑定本机地址。TimescaleDB 集群启动时需再次传入 `-c shared_preload_libraries=timescaledb`。归档恢复跳过原对象所有权和授权，使用旧应用的账号读回时，先为隔离库配置该角色和所需权限。将旧应用包指向隔离库，验证健康和业务读回，记录恢复耗时和恢复的数据时间点，与交付约定的 RTO、RPO 核对。生产回退前冻结新写入，保存升级后归档，核对切换后新增的业务流水，经现场发布负责人批准后再切换。
+
+```powershell
+.\deploy\verify-db-archive.ps1 -PgBin 'C:\pgsql\bin' -Archive 'D:\rehearsal\before.dump' `
+    -EvidenceDir 'D:\rehearsal' -ExpectedVersion 80 -TimescaleVersion '2.32.0'
+```
+
+示例版本来自本机演练。运行时使用实际归档、Flyway 版本及 TimescaleDB 版本，`EvidenceDir` 指向已存在的隔离目录。
 
 **多活/读写分离/WAL-G**：生产基础设施项，依赖部署环境（PLAN 启动条件 2）。单库阶段不建议预建——拆库时按 ADR 决策。
 

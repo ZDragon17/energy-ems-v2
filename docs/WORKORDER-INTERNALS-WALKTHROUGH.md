@@ -4,109 +4,101 @@
 
 ## 1. 先预测四个场景
 
-1. 两个管理员同时对同一张 open 工单点击“开始”，会成功几次、留下几条事件？
+1. 当前处理人在两个会话同时对同一张 open 工单点击“开始”，会成功几次、留下几条事件？
 2. 主单已插入，随后事件表插入报错，数据库会留下半张工单吗？
 3. 工单提交成功，浏览器断线，重新连接后是否一定自动看到新状态？
 4. 已派给普通用户的工单，处理人是否因此获得提交处理结果的权限？
+
+（第4题答案：获得执行侧权限——指派处理人本人可 start/resolve；但 close/cancel/reopen 仍仅管理员，验收还须验收人不同、关联告警遥测核验恢复。）
 
 前两个问题由数据库更新与事务机制回答，后两个还要追到鉴权、消息和前端。不能只读一个 Service 方法。
 
 ## 2. 一次请求穿过哪些边界
 
-入口：`frontend/src/views/workorder/List.vue` → `frontend/src/api/workorder.ts` → `backend/src/main/java/com/energy/workorder/WorkOrderController.java` → `backend/src/main/java/com/energy/workorder/WorkOrderService.java` → 两张表。
+请求从 `frontend/src/views/workorder/List.vue` 经 `frontend/src/api/workorder.ts` 进入 `backend/src/main/java/com/energy/workorder/WorkOrderController.java`。`backend/src/main/java/com/energy/workorder/WorkOrderService.java` 在同一事务写入主单、留痕和 outbox。
 
 | 边界 | 当前实现 | 拒绝方式 |
 |---|---|---|
 | 身份与上下文 | 登录令牌；请求入口从会话恢复 TenantContext，结束清理 ThreadLocal | 未登录401；线程复用不得继承上次租户 |
 | 模块 | ModuleAccessRules 将 `/api/work-orders/**` 归 workorder | 未获模块授权不能访问 |
-| 操作角色 | GET无管理员角色注解；全部POST要求 admin 或 SUPER_ADMIN | 普通处理人能读不等于能写，POST为403 |
-| 数据归属 | mustGetOwned 先判租户，再 assertSiteVisible；列表按可见站点裁剪 | 他租户/不存在404，本租户未绑站点403；空站点列表为空 |
-| 业务规则 | 合法状态迁移、resolve非空note、处理人存在且同租户 | 非法动作400，非法状态或缺处理说明409 |
-| 并发写入 | 条件更新只改本次所需列，带 id 和读到的 status | 读后状态变化，影响0行→409 |
+| 操作角色 | 控制器要求管理员才能 create/createFromAlert/assign。transition 由 Service 按动作检查，start/resolve 限当前处理人，管理员执行时也须获指派。close/cancel/reopen 仅管理员 | 非当前处理人执行或非管理员验收、取消、重开均返回 403 |
+| 数据归属 | `mustGetOwned` 先判租户，再用 `assertSiteVisible` 校验站点。派单用 `VisibleSitesProvider` 校验处理人可见站点 | 他租户或不存在返回 404。同租户无站点权限返回 403，列表为空。越站派单返回 400 |
+| 业务规则 | 按来源状态校验动作。resolve/close/cancel/reopen 要填写说明。close 还核对验收人与恢复证据 | 未知动作 400，非法状态、缺说明或证据不足 409 |
+| 并发写入 | 条件更新检查 id 和读到的 status。start/resolve 同时检查 `assignee_id` | 其他请求先流转或改派后，原执行更新影响 0 行，返回 409 |
 
-角色检查位于HTTP控制器。直接在后台代码调用 Service 不会自动执行控制器的角色注解；调用者还必须正确建立租户/用户/站点上下文。MyBatis-Plus租户插件是另一道行过滤，不能替代站点守卫，也不会自动保护原生JdbcTemplate SQL。
+后台直接调用 Service 时，调用者须建立租户、用户和可见站点上下文。`transition` 保留自身的身份检查。控制器上的角色注解只覆盖 HTTP 入口。MyBatis-Plus 租户插件提供行过滤，站点范围和 JdbcTemplate 语句分别由调用处负责。
 
-手工创建虽然接收 WorkOrder 实体，控制器只取 siteId/title/description/priority/assigneeId/deadline。tenantId、status、createBy由服务端上下文和规则生成，请求体伪造这些字段不会生效。本站补齐创建时非空 assigneeId 的校验，复用派单既有“存在且同租户”语义；null仍表示待分配。尚未校验账号启用、站点绑定或专业能力。
+手工创建接收 WorkOrder 实体，控制器只取 siteId/title/description/priority/assigneeId/deadline。tenantId、status、createBy 由服务端确定。建单指定处理人与后续改派共用账号存在性、租户和站点可见性校验，空处理人表示待分配。账号启用和专业能力仍需业务规则。
 
 ## 3. 状态机先决定“能做”，CAS再决定“这次是否还来得及”
 
-| 当前状态 | start | resolve | close | assign |
-|---|---|---|---|---|
-| open | processing | 409 | closed | 保持open，修改处理人 |
-| processing | 409 | resolved，note必填 | closed | 保持processing，修改处理人 |
-| resolved | 409 | 409 | closed | 409 |
-| closed | 409 | 409 | 409 | 409 |
+| 当前状态 | start | resolve | close | cancel | reopen | assign |
+|---|---|---|---|---|---|---|
+| open | processing | 409 | 409 | closed | 409 | 保持open，修改处理人 |
+| processing | 409 | resolved，note必填 | 409 | closed | 409 | 保持processing，修改处理人 |
+| resolved | 409 | 409 | closed（验收门） | 409 | processing | 409 |
+| closed | 409 | 409 | 409 | 409 | 409 | 409 |
 
-未知action为400。open/processing允许直接关闭，因此closed不证明曾处理完毕。resolve仅要求文字说明；没有核验设备遥测、关联告警恢复或验收人。不存在重开接口。工单关闭也不会自动修改关联告警。
+表中以调用者已获对应权限为前提。未识别的动作返回 400。验收关闭须由不同于末次 `resolve` 提交人的管理员执行。关联告警须同租户同站点，且经遥测核验恢复，即 `recover_reason=value` 且恢复时间不早于触发时间。若停报超时、人工标记或合并使告警恢复，管理员须先 `reopen`，再安排返工或填写原因 `cancel`。关闭工单只更新工单及其留痕。
 
-关键SQL等价于：
+以开工的条件更新为例。
 
 ```sql
 UPDATE work_order
-SET status = :to, update_time = :now
-WHERE id = :id AND status = :from;
+SET status = 'processing', update_time = :now
+WHERE id = :id AND status = 'open' AND assignee_id = :actor_id;
 ```
 
-租户插件还会补租户条件。A和B都读到open后，A更新成功；B等待行锁后由PostgreSQL重新检查WHERE，发现已经processing，更新0行→409。`@Transactional`本身不阻止两次先读到相同旧值；安全性来自带预期状态的条件更新。这里不是整行版本号机制。
+租户插件还会补租户条件。并发更新等到行锁释放后，PostgreSQL 重新检查条件。如果另一个请求已开工或改派，更新影响 0 行，返回 409。
 
 assign只修改assignee_id/update_time，避免用旧实体把他人状态覆盖回去。但是两个请求在同一状态下改派给不同人，都可能成功，末次写入生效；同值重复派单也会各写事件，不具请求幂等性。CAS保护范围必须对应具体WHERE条件，不能概括成“所有并发修改都不丢”。
 
-## 4. 两张表与一个事务
+## 4. 主单、留痕和 outbox 同事务
 
-`backend/src/main/resources/db/migration/V26__work_orders.sql`：
+`backend/src/main/resources/db/migration/V26__work_orders.sql` 定义主单和操作留痕，V77 补充待发送记录。
 
 | 表 | 职责 | 关键字段 |
 |---|---|---|
 | work_order | 当前可查询状态 | tenant_id/site_id/alert_record_id/assignee_id/status/resolve_note/finish_time/create_by |
 | work_order_event | 操作留痕 | order_id/action/from_status/to_status/operator_id/note/create_time |
+| work_order_event_outbox | 通知载荷与发送状态 | order_id/tenant_id/payload/published_at/publish_attempts |
 
-主表服务当前页面，事件表回答“谁做了什么”。当前代码不是从事件重放重建主表的事件溯源系统，也不是所有SQL写入都自动审计：两表一致性依赖服务入口；数据库没有两表外键或status CHECK约束。
-
-create、createFromAlert、transition、assign的public入口均有`@Transactional`。从Spring代理进入后，主表写入和recordEvent同属一事务；私有doCreate复用内核，不需要靠私有方法事务注解启动事务。事件失败应使主表一并回滚。外围TransactionTemplate开启事务时，Service默认REQUIRED加入外围事务；内层方法返回不代表最终提交。
-
-主表写入 → 事件写入 → 注册afterCommit回调 → 最外层事务提交 → 执行发布。回滚时既不保留这次主单/事件，也不执行注册的发布回调。通知不与数据库形成原子跨系统事务。
+主单保存当前状态，事件保存操作历史。`create`、`createFromAlert`、`transition`、`assign` 的 Spring 事务同时写入三处，任一写入失败则本次变更回滚。外围 `TransactionTemplate` 控制最终提交。总线关闭时，仅在提交后尝试本机 SSE。总线开启时，outbox 中继处理已提交记录。
 
 ## 5. 持久历史与易失提醒
 
-源码路径：WorkOrderService.pushAfterCommit/doPush → WorkOrderEventPublisher/Consumer（可选）→ RealtimePushService → `frontend/src/api/realtime.ts` → List.vue。
-
-| 配置/阶段 | 实际行为 | 能保证到哪里 |
+| 配置/阶段 | 实际行为 | 验证边界 |
 |---|---|---|
-| 默认energy.bus.enabled=false | 提交后直接调用本机SSE推送 | 数据已提交，再尝试通知当前连接 |
-| 总线开启 | 发布Kafka，key为tenantId:orderId；消费后转本机SSE | 同键分区有序不等于浏览器收到；不宣称端到端恰好一次 |
-| 发送失败 | 日志+回退写入实例本机SSE | 不能通知其他实例上的连接 |
-| 多实例消费 | groupId包含energy.bus.client-id | 每实例需不同client-id才各自消费；同组会分摊消息 |
-| 无连接或发送失败 | 无连接返回；失败连接摘除 | 无离线补发游标 |
-| 前端重连 | 指数退避1–30秒，90秒无字节重连，401停止 | 不解析事件id/retry补历史；connected不触发工单补查 |
-| 工单页刷新 | HTTP操作成功刷新；workorder.changed刷新列表 | 已打开详情不自动刷新；没有定时轮询兜底 |
+| 默认 `energy.bus.enabled=false` | outbox 行标记无需中继，提交后尝试本机 SSE | `WorkOrderInternalsIT` 核对提交后调用与回滚不推送 |
+| Kafka 开启 | `WorkOrderOutboxRelay` 认领待发记录，按 `tenantId:orderId` 发送。失败退避，超过 20 次挂起 | `OutboxRelayIT` 核对认领与写回。交错重试可能重复或乱序，列表重新读取当前状态 |
+| 多实例消费 | 独立 `energy.bus.client-id` 使各实例接收同一事件并推本机 SSE。同组会分摊消息 | `KafkaBrokerFanoutIT` 验证 broker 扇出 |
+| 浏览器重连 | 重连恢复 SSE 订阅，`connected` 不触发工单补查 | 工单按租户和站点推送刷新提醒。离线提醒、已打开的详情和个人待办仍需单独处理 |
 
-afterCommit减少“事务未提交就通知”的问题，但提交后进程崩溃仍会丢通知，没有持久outbox。消费端捕获异常仅记日志，配置自动提交位移；不能据此认定可靠重试。SSE按租户/站点广播，并非向assignee投递一条个人待办。刷新列表还会将页码归1。
-
-**证据范围：上述Kafka、多实例与前端行为来自源码核对；本站实验关闭总线，只观察真实afterCommit→workOrderChanged调用，未验证浏览器收帧或真实Kafka部署。**
-
-## 6. 七个可复现实验
+## 6. 九个可复现实验
 
 `backend/src/test/java/com/energy/integration/WorkOrderInternalsIT.java`：Zonky独立临时PostgreSQL、随机两租户/站点/用户、Redis15登录会话，真实HTTP；事务实验通过Spring代理。精确清理本fixture，无范围删或FLUSHDB，不和其他Maven构建并行。
 
 | 实验 | 断言重点 |
 |---|---|
-| createValidatesAssigneeAndUsesServerOwnedFields | 不存在/他租户处理人400且不写；同租户与null可建；伪造tenant/status/createBy无效 |
-| stateMachineRecordsOnlySuccessfulActionsAndAssignIsNotIdempotent | 成功动作留痕；拒绝动作无事件；重复派单多一事件；两种直接关闭路径 |
-| rolesTenantAndSiteAreSeparateGuards | 已指派普通用户读200/写403；未绑站点详情403/列表空；他租户或不存在404 |
-| alertConversionDoesNotDeduplicateOrRequireActiveAlert | 同告警重复转单生成不同ID，recovered仍可转；关单不恢复告警 |
-| outerTransactionControlsBothRowsAndAfterCommitPublication | 外围提交前零发布，提交后一次；外围回滚主单/事件零、零发布 |
-| eventInsertFailureRollsBackTheAlreadyInsertedOrder | 测试专用触发器拒绝唯一标题对应事件插入，证明先插主单也回滚；finally移除触发器/函数 |
-| twoRequestsReadOpenThenOnlyOneConditionalUpdateCommits | 持行锁，观察两UPDATE真实锁等待后释放；200+409，主单processing，仅一start事件及发布调用 |
+| createValidatesAssigneeAndUsesServerOwnedFields | 不存在/他租户处理人400且不写；同租户与null可建；伪造tenant/status/createBy无效；站点不可见处理人建单指定与改派均400 |
+| stateMachineRecordsOnlySuccessfulActionsAndAssignIsNotIdempotent | 仅成功动作留痕。resolved 不可 start/cancel，open 不可 reopen。重开、改派、重新提交、独立验收均留痕 |
+| rolesTenantAndSiteAreSeparateGuards | 未获指派的管理员 start/resolve 返回 403，普通处理人验收返回 403。未绑站点详情 403，列表为空。他租户或不存在返回 404 |
+| alertConversionDoesNotDeduplicateOrRequireActiveAlert | 同告警重复转单生成多个 ID。未恢复或 timeout 恢复验收返回 409。value 恢复可验收。recovered 仍可转单 |
+| closeRejectsCrossSiteAlertAndPostReassignmentOperator | 告警漂移他站后验收返回 409。改派后原处理人再次提交返回 403。建单指定处理人不另记 assign |
+| outerTransactionControlsBothRowsAndAfterCommitPublication | 提交前零推送，提交后一次。回滚后主单、事件、outbox、推送均为零 |
+| eventInsertFailureRollsBackTheAlreadyInsertedOrder | 临时触发器拒绝插入指定工单的事件，验证主单回滚 |
+| twoRequestsReadOpenThenOnlyOneConditionalUpdateCommits | 两个开工更新真实等待行锁。释放后一个返回 200，一个返回 409，仅一条 start 事件 |
+| reassignmentRejectsInFlightResolveEvenFromPreviouslyAssignedAdmin | 原处理人是管理员且已通过初次授权。改派提交后，其等待行锁的 resolve 返回 409（文案为并发冲突），无结果事件也无 outbox。新处理人可提交 |
 
 并发实验不靠延时猜测：pg_stat_activity.wait_event_type=Lock、UPDATE work_order、work_order关系锁三项同时满足，并清除统计快照缓存。等待最多8秒，连接池10，lock_timeout12秒/statement_timeout20秒；先释放持锁事务，再等待请求与关闭线程池。它证明该路径CAS实际生效，不是性能压测。慢CI若8秒内未调度两请求到更新处会使实验报红，应先诊断调度与锁等待；不能将它直接解释为业务并发保护失效。
 
-本次定向验收：显式 `mvn test -Dtest=WorkOrderInternalsIT,WorkOrderServiceTest,SiteBusinessJourneyIT`，7个新实验 + 10个既有工单单测 + 2个第9站业务回归，共19例、零失败零错误，BUILD SUCCESS。显式 `-Dtest` 将IT纳入Surefire执行；这不是全后端套件。修复前单独红验创建非法处理人预期400、实际200。
+定向回归包含 `WorkOrderInternalsIT` 9 例、`WorkOrderServiceTest` 18 例和 `SiteBusinessJourneyIT` 2 例，均通过。`mvn test -Dtest=WorkOrderInternalsIT,WorkOrderServiceTest,SiteBusinessJourneyIT` 可重跑这三组。
 
 ## 7. 带着问题回读
 
 - 如果把条件更新改为select后updateById整实体，两个请求可能怎样覆盖状态和处理人？
 - 如果把推送移到事件INSERT之前，事务失败时页面会观察到什么？
 - 如果想实现离线补查，应如何利用持久记录/水位，在哪里承认和处理重复通知？
-- 如果允许真正处理人提交结果，应怎样同时校验角色、归属、站点和当前状态，而不是只去掉管理员注解？
+- 验收门把 close 从管理员动作升级为证据动作：如果要再加"验收人看过处理说明"或"恢复遥测持续 N 分钟"这类条件，校验窗口应该放在哪把锁后面？
 
-本站保持现有产品规则，只修创建绕过处理人校验。学习重点是明确每层机制的保证范围，再据此设计验证和后续需求。
+处理人已可自行 start/resolve（2026-11-20 批次）：控制器 transition 不带角色注解，Service 按"身份而非角色"把关——执行侧动作限当前指派处理人，验收侧动作（close/cancel/reopen）仍仅管理员，验收人须不同于最终处理人，关联告警须遥测核验恢复。学习重点是明确每层机制的保证范围，再据此设计验证和后续需求。

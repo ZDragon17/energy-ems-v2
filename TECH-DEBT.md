@@ -116,7 +116,7 @@
 | 充电会话分时段明细（一次会话按电价段切分电量/电费/服务费，orise SumPeriod 0~32 段） | 会话费用现按 evcs_pricing 当日生效单价整段计；跨段计费需逐段采样与 TOU 快照对齐，量级收益有限 | 需按电价段对账时 |
 | 充电会话用户/车牌/VIN/支付字段（orise OmindBill 有 payState/payPlat/transactionId） | 本平台是能源管理侧，充电用户与支付归充电运营系统（如 orise）管辖；跨系统对账属集成课题 | 做充电运营收费时 |
 | 充电站站点/设备/物模型批量导入 | 当前 0→1 全 API/向导可用，批量导入交付价值出现在站点数>20 的项目 | 首个大批量交付 |
-| 告警通知邮件渠道（webhook 已覆盖企微/钉钉/飞书机器人） | 邮件需 SMTP 基础设施（依赖+配置+模板），机器人 webhook 已覆盖主要值班场景 | 客户要求邮件告警时 |
+| 告警通知邮件真发送（W1 已落渠道类型 email + EmailSender 接口，LoggingEmailSender 记录发送尝试） | SMTP 真发送需实现发送器。目前 `energy.notify.smtp.host` 仅用于启动时提示未接线 | 客户要求邮件真送达时 |
 | 平台/租户定界的声明式归属（对象标 tenant-private/platform/shared，替代散落的 isPlatformSide/COMMON_GROUPS/scope 判断） | 五案（角色/用户/设计器/产品目录/告警推送）已用代码+契约测试固化当前口径，重写收益低于扰动 | 下次新增一类业务对象定界时 |
 | 多实例扩展前提清单（SSE 进程内注册表、charge_session 扫描调度、Kafka at-most-once） | ADR-005 单节点有意决策；扩副本前需：SSE→Redis pub/sub、会话扫描加分布式锁、消费改手动提交+幂等 | 部署需求超单节点时 |
 | 模拟器 PCS 按站点实际生效方案（当前按内置默认 TOU 边界充放） | 演示数据已能产出套利/需量节省等全链收益；读站点方案需模拟器感知 tariff 表（引入 DB 依赖） | 演示要求严格对齐站点电价时 |
@@ -173,17 +173,17 @@
 
 ### 工单内部机制学习走查（2026-11-17，第 10 站）
 
-源码与实验解释见 `docs/WORKORDER-INTERNALS-WALKTHROUGH.md`。`WorkOrderInternalsIT` 七例覆盖状态机/重复派单、租户与站点/角色、告警重复转单、外围提交/回滚、事件插入故障、两个真实 HTTP 请求等待同一行后竞争 CAS。通知证据仅到真实事务提交后 `workOrderChanged` 调用；Kafka、多实例和浏览器行为为静态核对，不冒充部署联调。
+源码与实验见 `docs/WORKORDER-INTERNALS-WALKTHROUGH.md`。`WorkOrderInternalsIT` 九例覆盖状态与身份校验、租户与站点、告警转单和验收、事务提交与回滚、两次开工请求竞争及改派与提交并发。该套件关闭总线，通知断言覆盖提交后的 `workOrderChanged` 调用。Kafka 扇出和浏览器业务路径分别有独立验证。
 
 已验证并修复：手工建单可保存不存在/他租户 assigneeId，而派单接口会拒绝。`doCreate` 对非空处理人复用 `assign` 既有存在性与租户校验，服务器上下文提供租户；null 仍允许待分配，保留原空租户兼容判定。红验不存在处理人创建预期400实际200；修复后非法输入不写主单/事件。
 
 | 项 | 当前边界与影响 | 后续处理 |
 |---|---|---|
-| 条件更新不是完整版本锁或请求幂等 | transition 以读到的 status 作 CAS，保护状态迁移；assign 同状态并发可都成功、末写生效，同值重派也新增事件（HTTP 已实证后者） | 按业务决定是否增加期望处理人/版本或请求键，不能仅据状态 CAS 宣称所有并发操作幂等 |
-| afterCommit 没有持久 outbox | 提交后进程崩溃仍可丢通知；Kafka发送失败只回退本机SSE，不覆盖其他实例 | 如需可靠待办，设计持久待发送记录、重试/去重与补查水位 |
+| 派单的并发与幂等边界 | `start`/`resolve` 根据读到的状态与当前指派更新。`assign` 在同一状态下并发可末写生效，同值重派仍新增事件 | 按业务决定是否增加指派版本或请求键 |
+| 工单通知的恢复边界 | V77 outbox 与主单、事件同事务记录。Kafka 开启时待发送记录可重试，超过预算挂起。默认关闭总线时提交后尝试本机 SSE | 如需可靠个人待办，补重放入口和客户端补查水位 |
 | 多实例消费组依赖部署参数 | groupId=`energy-workorder-${energy.bus.client-id:ems}`，实例复用client-id会同组分摊；消费异常仅日志且自动提交位移，不构成端到端送达保证 | 部署必须区分实例client-id，可靠性需求另做真实Kafka故障联调 |
 | SSE重连没有工单补查 | 无离线游标/补发；前端仅HTTP成功或workorder.changed刷新列表，没有定时轮询或connected补查；打开的详情保持旧快照，刷新列表回第1页 | 补重连/详情刷新与可恢复水位，文案不得声称轮询兜底 |
-| 前端权限与状态按钮不完全一致 | 派单按钮按admin隐藏，但resolved仍显示而后端409；新建/流转入口普通用户仍可见而后端403；用户字典请求403被catch但公共拦截器仍提示 | 与后端角色/状态矩阵对齐，区分处理人个人待办与站点广播 |
+| ~~前端权限与状态按钮不完全一致~~ **部分已还（首站批次）** | `List.vue` 仅向当前指派人显示 start/resolve，建单、派单、验收、取消和重开限管理员。进入验收前核对末次结果的提交人。普通处理人通过处理人 ID 识别派单，不请求管理员字典 | 广播待办与个人待办尚未区分 |
 | 事件次序与数据库约束有限 | detail只按create_time排序，相同时间无id次序兜底；主表status无CHECK，事件order_id无FK，两表一致性依赖Service事务 | 需要稳定审计排序或旁路写入时补约束/排序，不能把事件表当不可篡改账本 |
 
 普通处理人写权限、恢复验收与重复转单的业务规则沿用第9站记录；本站以解释现有机制为目标，未扩展产品流程。
@@ -197,13 +197,13 @@
 | 项 | 当前边界与影响 | 后续处理 |
 |---|---|---|
 | 站点状态缺取值域校验（既有边界，复审源码核对） | `SiteSaveReq.status` 无 0/1 约束，`SiteServiceImpl.saveOrUpdate` 对显式状态原样赋值；本次只修省略状态意外启用，未扩展状态枚举规则 | 后续收口创建/更新状态为 0/1 并覆盖非法值；省略字段保留规则已有 HTTP 回归守护 |
-| 建档、就绪与投运之间缺验收交接 | `DeviceWizard.vue` 建档后即显示“接入成功”，Key 签发失败不阻断；`SiteReadinessService` 电表只检查存在、TOU 只要求至少一段，缺遥测/PCS/规则/外部渠道仅 warn，无 todo 即 ready。新站默认启用，无投运签字接口。主例实测设备 offline 且无遥测仍可 ready | 明确实施验收人、真实数据与通信联测证据；在产品中区分建档、已接通、投运验收，不能据 ready 放行现场 |
-| 普通工单处理人无法提交处理结果 | `WorkOrderController` 全部写操作仅 admin/SUPER_ADMIN；同站普通 assignee 可读但 transition 返回 403，主例由管理员代录才能完成。业务角色与权限交接不完整 | 定义处理人/调度人/验收人的操作范围后补授权，不直接给所有处理人管理员权限 |
-| 工单状态不强制恢复验收 | `WorkOrderService` resolve 仅要求 note，open/processing 可直接 close，无遥测/ACK/告警核验、无验收人或重开；resolved 不会恢复关联告警，主例先断言 ack 再用正常帧恢复 | 定义恢复证据及验收门；现阶段逐项核对新鲜正常帧时间和值，不能用关单代替恢复 |
-| 派单完整性与告警转单幂等 | 创建与 `/assign` 现共用处理人存在及同租户校验（第10站已修创建绕过）；仍未验启用/站点/处理能力。from-alert 不限制活动状态或同告警已有工单，第10站 HTTP 实证 active 重复转单和 recovered 转单均各建新单 | 明确跨站协作、重复转单及重开规则后集中校验 |
-| recovered 状态混合不同来源 | 阈值正常、人工标记和停报超过 30 分钟均可 recovered；状态本身不证明设备正常（第6站已分别实证恢复路径） | 增加恢复来源及证据展示；联动关单前核对新鲜度 |
-| 收益页展示及导出混淆成本与收益 | `frontend/src/views/revenue/Report.vue` 将 composition 的套利/需量节省标成电度电费/需量电费；顶栏按单月收益命名，实际只传 year，导出全年全部可见站点月成本账单。`BillAdminTab.vue` 文案称异步受理、加版本可重算，与同步生成/禁止替换已存月单不符 | 单独统一页面指标、导出范围/命名与操作文案；本主线按站点调用导出并解码核对实际内容 |
-| 月度交付缺客户确认和收付款入口 | `BillMonthlyService` 只生成 generated；`BillingPeriodService` 有状态机但未暴露审核/确认控制器，没有支付流水；月定时只处理上月，旧失败月需人工补算 | 产品先确定对账、差异、更正、确认、开票/支付及补算责任，不能把 generated 当成客户已确认/已付款 |
+| ~~建档、就绪与投运之间缺验收交接~~ **部分已还（2026-11-20 首站批次）** | 投运签认已落地：`POST /api/dashboard/site-readiness/signoffs`（V81 site_commissioning，append-only，simulation/field 双轨 + 64位配置指纹 + 证据引用 + PCS 计量语义枚举，field 要求 PCS=incremental）。指纹随站点/设备/产品/寄存器/费率/告警规则/渠道更新时间变化，前端就绪抽屉按模式分列并提示「配置已变化，待复核」。备份恢复与回退演练见 `docs/platform-ops.md` 与 `deploy/verify-db-archive.ps1` | 残余：`DeviceWizard.vue` 仍显示“接入成功”（Key 签发失败不阻断）；签认是人工记录，不自动核验现场硬件证明；readiness 的 warn 级检查未收紧 |
+| ~~普通工单处理人无法提交处理结果~~ **已还（首站批次）** | `WorkOrderService.transition` 按来源状态和动作校验。start/resolve 仅当前处理人可执行，管理员也须受派，更新同时校验 `assignee_id`。close/cancel/reopen 仅管理员。`WriteEndpointGuardTest` 收录 transition 的服务层授权例外，真实 HTTP 与并发集成测试覆盖该边界 | 派单和建单由管理员执行，独立调度角色按跨站协作需求评估 |
+| ~~工单状态不强制恢复验收~~ **已还（2026-11-20 首站批次）** | close 升级为验收门：行锁串行化下要求验收说明、验收人 ≠ 末次 resolve 提交人；关联告警须同租户同站点、已 recovered 且遥测核验恢复（recover_reason=value，恢复时间不早于触发）。timeout/manual/合并恢复返回 409，须先 reopen，再安排返工或填写原因 cancel。open/processing 直接关闭已移除，closed 仅剩验收关闭与取消关单两路 | 残余：恢复遥测新鲜度阈值（如持续 N 分钟）与"验收人已读处理说明"未做；`SiteBusinessJourneyIT` 已覆盖 value 恢复主例 |
+| ~~派单完整性与告警转单幂等~~ **部分已还（2026-11-20 首站批次）** | 处理人可见站点校验已补：创建指定处理人与改派均验 VisibleSitesProvider，越站 400「处理人无该站点权限」（冻结门 m00312：管理员可见 ≠ 处理人可见） | 残余：from-alert 转单仍不去重（active/recovered 重复转单各建新单）、启用/能力校验未做；同一告警防重转单需产品定规则 |
+| ~~recovered 状态混合不同来源~~ **部分已还（2026-11-20 首站批次）** | 恢复来源已在验收门区分：value（遥测核验）才可验收关闭，timeout/manual/合并 409 且不可作为证据 | 残余：recovered 状态本身仍不区分来源，前端告警列表未展示恢复来源；展示层待产品排期 |
+| ~~收益页展示及导出混淆成本与收益~~ **已还（2026-11-20 首站批次）** | `Report.vue` 套利/需量节省改用真实分项名；导出支持精确账期 `yyyy-MM`（年+月同传 400），文件名 `月账单-<month|year|全部>.xlsx` 与导出范围一致（`BillingExportMonthIT` 5 例回归） | 残余：`BillAdminTab.vue` 顶部"受理"提示按 BillingJobRecord.status 语义保留（HTTP 成功≠计费成功属实），月单已有正式单后重算 409 与版本递增提示相符，未再发现不实文案 |
+| 月度交付缺客户确认和收付款入口（W2 已补状态机与收款登记，2026-11-20；首站批次已接通收款 UI） | 剩余缺口：客户侧确认/开票/对账单无独立 HTTP 入口（现有 confirm 由平台管理员在账单管理页发起）；发票号/发票时间为收款登记字段，无独立开票流程；月定时只处理上月，旧失败月需人工补算 | 产品定义客户确认与开票责任后补入口 |
 
 策略 dry-run 与 PCS 电量/需量收益口径沿用第7、5站记录；本站不重复声称这些边界已闭环。
 
@@ -362,22 +362,73 @@
 | M1（④⑦共报） | `WorkOrderService.recordEvent` 用 `Map.of` 构造 outbox 载荷，siteId/tenantId 为 null 时 NPE 回滚业务事务（旧 publisher 用 HashMap 容忍 null；V77 site_id 本就允许 NULL） | 改 HashMap 显式 put（backend/src/main/java/com/energy/workorder/WorkOrderService.java:271-279） |
 | M2（④） | `NotifyNode` 总线开启后删了直连回退——`publisher.publish` 失败（Kafka 抖动）只记 error，urgent 告警站外通知静默丢失 | publish 失败回退本实例直连 SSE+webhook（backend/src/main/java/com/energy/alert/lf/NotifyNode.java:87-100；本实例是唯一创建者不构成重复，极端双发与 at-least-once 同口径） |
 
-**follow-up 清单（三门 minor/major 未修项，按收益排序）**：
+**横向扩展复审跟进清单**
 
-| # | 来源 | 项 | 触发条件 |
+| # | 来源 | 项 | 状态或触发条件 |
 |---|---|---|---|
-| FU1 | ⑥major | CacheGeneration 代际比较/防陈旧回填零测试覆盖（删掉保护全绿） | 下次动 ClusterSignals/缓存失效时补变异测试 |
-| FU2 | ⑥major | OutboxRelay 编排层无测试（claim→renew→send→CAS 整环，含续租失败放弃发送） | outbox 出现投递异常排查时补 relay 级 IT |
-| FU3 | ④minor | ClusterSignals.evict 在 afterCommit 同步 publishEvent 无 try/catch——监听器异常会 500 已提交请求并跳过后续 afterCommit 回调（TenantService 停用注销排在 evict 之后） | 任何 @EventListener 出现 NPE 时立即修（包一层 RuntimeException 捕获） |
+| FU1 | ⑥major | CacheGeneration 代际比较与防陈旧回填缺少覆盖 | 已补 `CacheGenerationTest`，验证旧快照拒绝、新快照回填及失效与回填互斥 |
+| FU2 | ⑥major | OutboxRelay 编排层无测试（含续租失败放弃发送） | 已补 `WorkOrderOutboxRelayTest`，验证认领提交、续租、Kafka 确认、令牌写回与失败退避。`OutboxRelayIT` 继续实测 PostgreSQL 状态转换 |
+| FU3 | ④minor | ClusterSignals.evict 的同步监听器异常可中断提交回调 | 已捕获本地失效发布异常。`ClusterSignalsIT` 验证后续提交回调和远端失效仍可执行 |
 | FU4 | ④minor | 驱逐信号突发静默丢弃（发送队列 32 AbortPolicy/接收 64 DiscardPolicy 仅 debug 日志），批量导入后他实例缓存靠 TTL（5min）收敛 | 批量导入设备/规则常态化时改 (cache,key) 合并或溢出全清信号 |
-| FU5 | ④minor | 多个 @EventListener 包私有——被 CGLIB 代理的 Bean（如 @Cacheable）上字段可能为 null 导致失效静默失败 | 给涉及代理的 Bean 补失效集成测试或改 public |
+| FU5 | ④minor | 集群 `@EventListener` 方法包私有，增加代理接入难度 | 7 个集群事件监听方法已改为 `public` |
 | FU6 | ④minor | TelemetryBuffer.resolveDevice/DeviceProtocolCache 满额改不写入——新 SN 每帧查库（旧实现先放再清过期） | 遥测高吞吐场景缓存命中率下降时改最旧淘汰 |
 | FU7 | ④minor+⑦minor | outbox 已发布行无清理任务（bus 关闭每事件留一行死行单调增长）；replay(id) 无调用入口（人工只能 SQL）——独立复审（2026-11-20）复核确认：全代码库无该表 DELETE、replay 仅 IT 调用 | 表超 10 万行或需要人工重放时补保留期清理+管理入口 |
-| FU8 | ④minor | 新增 event= 日志键未登记 LogDiag PLAYBOOK（alert.event.publish.failed、workorder.outbox.*、lease.*、cluster.signal.*、simulator.yield.*） | 下次日志诊断迭代时统一登记 |
+| FU8 | ④minor | 横向扩展的故障事件缺少日志诊断规则 | `LogDiagService` 新增 13 个静态诊断键。原本为 `DEBUG` 的事件在日志捕获该级别时可诊断 |
 | FU9 | ⑦minor | HORIZONTAL-SCALE.md 升级步骤缺 F4 的「Flyway 与手工索引不并存」警示 | ✅ 已修复（2026-11-20）：升级步骤 4 已补警示句 |
 | FU10 | ⑦minor | 策略评估指纹唯一性残余未按体例入 TECH-DEBT 账本（仅 PLAN #12 与代码注释提及） | ✅ 已修复（2026-11-20）：并入上方残余表（「策略评估指纹唯一性」行） |
 | FU11 | ⑦minor | V74 头部注释「合并进保留行」与实际行为（仅置 recovered 不合并字段）不符 | ✅ 已修复（2026-11-20）：头注释改为「其余置 recovered（dedup-merge）；不合并字段、零物理删除」 |
-| FU12 | ⑥minor | V74 保留排序测试里 ack 行恰为最小 id，ack 优先 vs id 优先不可区分；ack_time/id 决胜无用例 | 补一个 ack 行 id 更大的夹具 |
-| FU13 | ⑥minor | ClusterSignalsIT no-echo 未显式证明（只消费队列首条） | 与 FU1 一并补 |
-| FU14 | ⑥minor | AlertDedupRaceIT seed 写 product_template 未清理；ChargeSessionRaceIT 结算断言依赖共享库定价状态有顺序依赖风险 | 下次跑批前清理 |
+| FU12 | ⑥minor | V74 测试夹具无法区分状态、确认时间和 ID 的优先级 | `HorizontalScaleMigrationIT` 补充较大 ID 的确认行、缺失确认时间和等时决胜用例 |
+| FU13 | ⑥minor | 集群信号回音验证缺少最后一次发布后的确认 | `ClusterSignalsIT` 通过同通道有序哨兵确认两个实例都跳过自己的信号 |
+| FU14 | ⑥minor | 告警用例遗留产品模板，充电用例依赖共享定价 | 告警按夹具 ID 清理产品模板。充电用例创建独立站点与定价，并按各自 ID 清理 |
 | FU15 | ⑦minor | webhook 共享组名跨环境复用同一 Kafka 时互相瓜分消息（预发+生产共用集群场景） | 多环境共用 Kafka 时给组名加环境后缀 |
+
+### 横向扩展复审补强（2026-11-20）
+
+本轮处理 FU1、FU2、FU3、FU5、FU8、FU12、FU13 和 FU14。同步事件分发仍可能因监听器异常而提前结束。本地发布边界捕获异常后，Redis 广播和后续事务提交回调可继续执行。
+
+- `mvn -B verify` 通过。479 项单测中 1 项按既有平台条件跳过，258 项集成测试全部通过。真实 Kafka 扇出测试通过 2 项。
+- 代码复审通过。根据意见更新诊断建议，随后定向复跑 21 项单测和 4 项 Redis 集成测试。单测 1 项按既有平台条件跳过，其余通过。
+- 在隔离 JVM 中分别去掉代际比较和回填互斥，两个缓存回归用例均能检出对应故障。
+- 门⑥测试复审通过，无 blocker 或 major。常用复审路由未返回完整结论，改由独立的 Claude Sonnet 会话复核。两项 minor 记录为测试补充点。中继的确认超时、令牌失效写回和线程中断可加强覆盖。Redis 哨兵使用当前消息格式，变更协议时需同步更新夹具。
+
+### 业务闭环补全批（2026-11-20，W1~W5）
+
+本批在无物理设备的环境下补齐月单确认与收款台账、租户通知渠道、MQTT 命令回执，并为实测 VPP 结算标记预留数据字段。
+
+| 项目 | 实现 | 验证 |
+|---|---|---|
+| 通知渠道 | V78 保留既有 Webhook，增加企业微信、钉钉、飞书和邮件配置。钉钉支持加签，飞书支持无签名机器人。`EmailSender` 预留 SMTP，默认实现如实返回未接线 | `AlertChannelTypeIT` 5 例、`V78MigrationIT` 1 例、`AlertChannelSenderTest` 6 例。HTTP 发包在本机验证 |
+| 账单确认与收款 | V79 新增 `bill_payment`。月单按 `generated → confirmed → paid` 更新。单据行锁串行化收款、汇总与状态变更，非空流水号同账单唯一。原登记人当日可删除未登记发票号的流水，系统按余款重算状态。入口为 `/api/billing/monthly/{id}/confirm` 和其 `/payments` 子路径 | `BillPaymentIT` 7 例，覆盖并发收款、重复流水、状态与删除限制 |
+| 命令回执 | `MQTT_COMMAND_ACK_ENABLED` 默认关闭。启用后，平台订阅 `energy/+/command/ack`，设备 ACL 限自身 SN。`CommandResponder` 与独立 Paho 模拟代理可在隔离 broker 上以指定模拟 SN 联调，`prod` profile 禁用代理 | 本机 MQTT broker 上 `SimulatorCommandBrokerIT` 观察到实际下发、回执、`success` 与 `ack_time`。`EmqxAuthServiceTest` 验证授权回调边界 |
+| VPP 结算来源 | V80 增加 `baseline_source`。存量与首结记录 `reported`，更正继承原单，预留 `metered` 值 | `VppSigningContractIT` 验证来源标记随首结与更正保留 |
+| 操作说明 | 横向扩展手册补通道开关与权限，业务交接手册和桌面走查补月单确认、通知、回执及 VPP 来源 | [部署手册](docs/HORIZONTAL-SCALE.md)、[业务交接](docs/SITE-BUSINESS-WALKTHROUGH.md) |
+
+**后续对接**
+
+- 邮件接入时注册业务 `EmailSender` 实现并将其设为主实现。真实机器人和 SMTP 由部署环境验证。
+- 使用实际设备前，在目标 EMQX 验证平台订阅、设备自身 SN 发布与设备端回执字段。模拟回执用来验证传输和状态机。
+- 收款登记和渠道类型配置当前由 API 提供。到账与开票凭据由外部系统产生，台账登记流水号和发票号。
+- VPP 实测结算需对接调度、设备回执和计量数据，再建立 `metered` 基线算法。
+
+**门④第 1 轮打回与修复（2026-11-20）**：
+门④第 1 轮 fail（1 blocker + 6 major），全部修复后第 2 轮复审：
+- blocker：AlertChannelService 构造器注入 Map<String,ChannelSender> 被 Spring 按 bean 名解析（非注册表映射），senders.get("webhook") 全 null，存量 webhook 渠道升级即失效。修复：改注入 List<ChannelSender> 服务内自建映射（AlertChannelSenderTest.serviceResolvesAllFiveTypesFromSenderList 锁定）。
+- major1：钉钉加签多参数 URI 构造器把已编码 % 再转义（%3D→%253D 必现，errcode 310000）。修复：URI.create 字符串拼接（dingtalkSignIsEncodedExactlyOnce 锁定）。
+- major2：WebhookChannelSender 丢结构化字段。修复：ChannelSender.send 加 fields 参数，payload 恢复旧字段集。
+- major3：dispatch 同步 HTTP 阻塞告警触发线程（5s×N 渠道）。修复：专用单线程 daemon 池 alert-channel-dispatch + @PreDestroy。
+- major4/5：LoggingEmailSender 恒 true 误报成功 + EmailChannelSender 注入具体类不可替换。修复：占位恒 false + isOperational()；注入改接口。
+- major6：SimulatorCommandProxy 只判 respond-commands、重连丢订阅。修复：双开关第二道门 + connectComplete 重订阅 + 启用 WARN。
+- 同批 minor：AlertChannelVO.maskUrl（IM webhook url 即凭据不回显「已配置」）；V78 头注释订正；Registry 删 channelSenders Map bean 防双注册；LoggingEmailSender 日志不落收件人地址（PII）。
+- AlertWalkthroughIT 全量套件失败根因：共享 Redis DB15 上 5min 周期后台任务先持 4min LeaseLock，测试直调被静默跳过。修复：测试直调前 delete 租约 key（单跑 6/6 复验）。
+- 门⑥ 2 major 顺手补强：V78MigrationIT（一次性库迁 V77→真实 V78 脚本，存量行 UPDATE 回填 webhook 迁移级锁定）；BillPaymentIT.concurrentFinalPaymentsConvergeUnderRowLock（双线程各 30.00 并发登记，行锁收敛恰好一次 confirmed→paid）。
+
+**门④第 2 轮打回（修复自引回归）与第 3 轮仲裁（2026-11-20）**：
+第 2 轮 fail（3 major，均为第 1 轮修复自身引入）：①dispatch Map.of 构造 fields 遇 null NPE；②WebhookChannelSender sendAsync 恒 ok=true（test() 假阳性 + metrics 双计数）；③SimulatorCommandProxy 在 Paho CommsCallback 回调线程同步 publish/subscribe 自死锁。全部修复：①LinkedHashMap 容忍 null；②改同步 send + 指标只在 dispatch 记一次；③callbackExecutor 独立线程承接回调线程内的 MQTT 操作。门④预算 2 轮已用尽，第 3 轮为升级仲裁轮（处置理由：3 个 major 是机械回归非设计缺陷）——**pass（0 blocker/2 major/6 minor）**。
+- R3 要求给响应体读取设置整体时限。通知 HTTP 渠道沿用日志诊断回执的限额能力，使用 `BoundedHttpResponse` 限制整次请求 5 秒和响应体 8 KiB。通知分发队列容量 256，拒收时计数。日志记录状态或异常类型，避免记录对端响应正文。
+- R3 要求锁定兼容性回归。新增空告警字段分发测试、本地 HTTP 载荷及非 2xx 响应测试。真实 MQTT 往返验证补齐回调转发的接线证据。
+- 门⑦首轮（0 blocker、4 major、7 minor）提出 Webhook 兼容性、回执订阅与验证口径问题。复审第二轮通过（0 blocker、0 major、7 minor），之后给 MQTT 回执订阅加默认关闭开关，并补本机 broker 验证。
+- 剩余事项包括模拟代理停止过程的回调竞态、IM 目标掩码导致的编辑时地址重填、以及 `bill_payment.bill_monthly_id` 缺外键。现有收款服务在月单行锁内写入，维护该数据时须保留账单与收款关联。
+
+**最终验证**
+
+冻结源码执行 `mvn verify` 成功，单测 489 通过、1 项符号链接用例按平台权限跳过，集成测试 272 通过。其中本机 MQTT 回执 1 例、真实 Kafka 消费组 2 例均执行通过。复跑使用与本地 Redis 匹配的鉴权配置，MQTT 测试上下文由 Spring 在套件结束时清理，修复了后续登录用例复用已关闭 Redis 连接的问题。桌面走查第 6、11、14、15、20 站已同步更新，Edge 验证了目录和站内跳转。
