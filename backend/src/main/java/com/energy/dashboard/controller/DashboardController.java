@@ -1,9 +1,15 @@
 package com.energy.dashboard.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
 import com.energy.dashboard.service.DashboardQueryService;
+import com.energy.dashboard.service.SiteCommissioningRequest;
+import com.energy.system.aop.OpLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,6 +41,13 @@ public class DashboardController {
     @GetMapping("/site-readiness")
     public Result<Map<String, Object>> siteReadiness(@RequestParam Long siteId) {
         return Result.success(siteReadinessService.check(siteId));
+    }
+
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "站点", action = "投运签认")
+    @PostMapping("/site-readiness/signoffs")
+    public Result<Map<String, Object>> signOff(@RequestParam Long siteId, @RequestBody SiteCommissioningRequest request) {
+        return Result.success(siteReadinessService.signOff(siteId, request));
     }
 
     /**

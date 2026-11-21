@@ -152,10 +152,10 @@ class SiteBusinessJourneyIT extends AbstractIT {
         assertEquals("offline", jdbcTemplate.queryForObject("SELECT status FROM device_instance WHERE id=?", String.class, pcsId));
         configureTariff();
 
-        // 配置就绪并非现场投运：无任何遥测、设备离线，当前 ready 仍为 true。
+        // 基础配置完成后仍须用新鲜计量样本证明数据路径。
         JsonNode readiness = ok(HttpMethod.GET, "/api/dashboard/site-readiness?siteId=" + siteId, null, adminToken);
-        assertTrue(readiness.path("ready").asBoolean(), readiness.toString());
-        assertTrue(readiness.path("warnCount").asInt() > 0);
+        assertFalse(readiness.path("ready").asBoolean(), readiness.toString());
+        assertTrue(readiness.path("field").isMissingNode() || readiness.path("field").isNull());
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM device_telemetry WHERE device_sn IN (?,?)",
                 Integer.class, meterSn, pcsSn));
         String pcsKey = ok(HttpMethod.POST, "/api/device-auth/devices/" + pcsId + "/keys", null, adminToken).path("key").asText();
@@ -203,9 +203,11 @@ class SiteBusinessJourneyIT extends AbstractIT {
         assertEquals(alertId.longValue(), order.path("alertRecordId").asLong());
         ok(HttpMethod.POST, "/api/work-orders/" + orderId + "/assign", Map.of("assigneeId", workerId), adminToken);
         ok(HttpMethod.GET, "/api/work-orders/" + orderId, null, workerToken);
-        expect(HttpMethod.POST, "/api/work-orders/" + orderId + "/transition", Map.of("action", "start"), workerToken, 403);
-        assertEquals("processing", transition(orderId, "start", null).path("status").asText());
-        assertEquals("resolved", transition(orderId, "resolve", "管理员代录：现场完成处理，待遥测核验").path("status").asText());
+        // 指派处理人（普通用户）自行开工并提交处理说明；管理员不再代录
+        assertEquals("processing", ok(HttpMethod.POST, "/api/work-orders/" + orderId + "/transition",
+                Map.of("action", "start", "note", "处理人开工"), workerToken).path("status").asText());
+        assertEquals("resolved", ok(HttpMethod.POST, "/api/work-orders/" + orderId + "/transition",
+                Map.of("action", "resolve", "note", "现场完成处理，待遥测核验"), workerToken).path("status").asText());
         assertEquals("ack", jdbcTemplate.queryForObject("SELECT status FROM alert_record WHERE id=?", String.class, alertId),
                 "工单解决并不恢复告警");
         report(pcsSn, "temperature", 30, frameTime.plusSeconds(2), pcsKey);
@@ -215,7 +217,9 @@ class SiteBusinessJourneyIT extends AbstractIT {
         assertNotNull(jdbcTemplate.queryForObject("SELECT recover_time FROM alert_record WHERE id=?", Timestamp.class, alertId));
         assertEquals(frameTime.plusSeconds(2), jdbcTemplate.queryForObject(
                 "SELECT time FROM device_telemetry WHERE device_sn=? AND metric='temperature' AND value=30", Timestamp.class, pcsSn).toLocalDateTime());
-        assertEquals("closed", transition(orderId, "close", null).path("status").asText());
+        // 独立验收（管理员专属）：须填验收说明，且验收人（admin）不同于最终处理人（worker）
+        expect(HttpMethod.POST, "/api/work-orders/" + orderId + "/transition", Map.of("action", "close", "note", " "), adminToken, 409);
+        assertEquals("closed", transition(orderId, "close", "遥测已回落至30，验收通过").path("status").asText());
         JsonNode detail = ok(HttpMethod.GET, "/api/work-orders/" + orderId, null, adminToken);
         assertEquals("closed", detail.path("order").path("status").asText());
         assertEquals(5, detail.path("events").size());
