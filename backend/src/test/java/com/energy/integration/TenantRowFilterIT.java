@@ -39,7 +39,9 @@ class TenantRowFilterIT extends AbstractIT {
      *  work_order_event_outbox（V77）：基础设施投递队列，中继经原生 SQL 读写（含 SKIP LOCKED），
      *  读写路径都在无租户上下文的调度/事务线程——不受租户插件过滤，租户隔离由写入侧携带的 tenant_id 保证可追溯。 */
     private static final Set<String> UNMAPPED_TENANT_TABLES = Set.of(
-            "work_order_event_outbox");
+            "work_order_event_outbox",
+            // SiteReadinessService scopes every signoff query and insert to the authorized site and tenant.
+            "site_commissioning");
 
     @Autowired
     private SiteMapper siteMapper;

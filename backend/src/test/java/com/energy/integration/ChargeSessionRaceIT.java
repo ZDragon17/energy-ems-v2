@@ -39,22 +39,27 @@ class ChargeSessionRaceIT extends AbstractIT {
     @Autowired private ChargeSessionService sessions;
     @Autowired private ChargeSessionMapper sessionMapper;
 
-    private static final long SITE = 1L;
     private static final long TENANT = 1L;
 
+    private Long siteId;
+    private Long productId;
     private Long deviceId;
+    private Long pricingId;
     private String sn;
 
     @BeforeEach
     void seed() {
         sn = "IT-RACE-" + UUID.randomUUID().toString().substring(0, 12);
-        Long productId = jdbcTemplate.queryForObject(
+        siteId = jdbcTemplate.queryForObject(
+                "INSERT INTO site(tenant_id,name,type) VALUES (?,?,'evcs') RETURNING id",
+                Long.class, TENANT, sn);
+        productId = jdbcTemplate.queryForObject(
                 "INSERT INTO product_template(tenant_id,category,name) VALUES (?,'charger',?) RETURNING id",
                 Long.class, TENANT, "race-charger-" + sn);
         deviceId = jdbcTemplate.queryForObject(
                 "INSERT INTO device_instance(tenant_id,site_id,product_id,sn,name,protocol) "
                         + "VALUES (?,?,?,?,?,'mqtt') RETURNING id",
-                Long.class, TENANT, SITE, productId, sn, sn);
+                Long.class, TENANT, siteId, productId, sn, sn);
     }
 
     @AfterEach
@@ -62,7 +67,11 @@ class ChargeSessionRaceIT extends AbstractIT {
         jdbcTemplate.update("DELETE FROM charge_session WHERE device_id = ?", deviceId);
         jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", sn);
         jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", deviceId);
-        jdbcTemplate.update("DELETE FROM product_template WHERE name = ?", "race-charger-" + sn);
+        jdbcTemplate.update("DELETE FROM product_template WHERE id = ?", productId);
+        if (pricingId != null) {
+            jdbcTemplate.update("DELETE FROM evcs_pricing WHERE id = ?", pricingId);
+        }
+        jdbcTemplate.update("DELETE FROM site WHERE id = ?", siteId);
     }
 
     private void report(String metric, double value, LocalDateTime at) {
@@ -165,32 +174,29 @@ class ChargeSessionRaceIT extends AbstractIT {
     /** 场景⑤：跨日清零结算——end < start 时按 end 计（宁可少计），费用四列与定价一致。 */
     @Test
     void settlementWritesFeeColumnsAndCrossDayReset() {
-        // 定价：电 1.0 / 服务费 0.5
-        jdbcTemplate.update("INSERT INTO evcs_pricing(tenant_id,site_id,energy_price,service_price,enabled) "
-                + "VALUES (?,?,1.0,0.5,1)", TENANT, SITE);
-        try {
-            LocalDateTime t = LocalDateTime.now().minusSeconds(60);
-            report("chargingPower", 7.0, t);
-            report("chargeKwh", 20.0, t);           // 昨日累计尾（同刻保证起点读数存在）
-            report("chargeKwh", 3.0, LocalDateTime.now().minusSeconds(30)); // 今日清零后
-            sessions.scan(); // 开单（start_kwh 取开单时刻窗口首帧口径）
-            // 等零确认：删窗口内正功率，下一轮结算
-            jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ? AND metric = 'chargingPower'", sn);
-            sessions.scan();
-            assertEquals(0, chargingCount());
-            Map<String, Object> row = jdbcTemplate.queryForMap(
-                    "SELECT start_kwh, end_kwh, energy_kwh, elec_fee, service_fee, total_fee, stop_reason "
-                            + "FROM charge_session WHERE device_id = ? AND status = 'finished'", deviceId);
-            assertDecimal("20", row.get("start_kwh"));
-            assertDecimal("3", row.get("end_kwh"));
-            assertDecimal("3", row.get("energy_kwh"));
-            assertDecimal("3", row.get("elec_fee"));
-            assertDecimal("1.5", row.get("service_fee"));
-            assertDecimal("4.5", row.get("total_fee"));
-            assertEquals("normal", row.get("stop_reason"));
-        } finally {
-            jdbcTemplate.update("DELETE FROM evcs_pricing WHERE site_id = ? AND tenant_id = ?", SITE, TENANT);
-        }
+        // 独立站点使用自己的定价。生效日期早于本次读数，避免午夜附近的时区差异。
+        pricingId = jdbcTemplate.queryForObject("""
+                INSERT INTO evcs_pricing(tenant_id, site_id, energy_price, service_price, effective_date, enabled)
+                VALUES (?, ?, 1.0, 0.5, CURRENT_DATE - 1, 1) RETURNING id
+                """, Long.class, TENANT, siteId);
+        LocalDateTime t = LocalDateTime.now().minusSeconds(60);
+        report("chargingPower", 7.0, t);
+        report("chargeKwh", 20.0, t);
+        report("chargeKwh", 3.0, t.plusSeconds(30)); // 模拟累计表码清零
+        sessions.scan();
+        jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ? AND metric = 'chargingPower'", sn);
+        sessions.scan();
+        assertEquals(0, chargingCount());
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT start_kwh, end_kwh, energy_kwh, elec_fee, service_fee, total_fee, stop_reason "
+                        + "FROM charge_session WHERE device_id = ? AND status = 'finished'", deviceId);
+        assertDecimal("20", row.get("start_kwh"));
+        assertDecimal("3", row.get("end_kwh"));
+        assertDecimal("3", row.get("energy_kwh"));
+        assertDecimal("3", row.get("elec_fee"));
+        assertDecimal("1.5", row.get("service_fee"));
+        assertDecimal("4.5", row.get("total_fee"));
+        assertEquals("normal", row.get("stop_reason"));
     }
 
     private static void assertDecimal(String expected, Object value) {

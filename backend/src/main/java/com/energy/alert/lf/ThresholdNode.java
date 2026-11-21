@@ -53,7 +53,7 @@ public class ThresholdNode implements AlertRuleNode {
     private final CacheGeneration ruleGeneration = new CacheGeneration();
 
     @EventListener
-    void onClusterEviction(ClusterSignals.Eviction eviction) {
+    public void onClusterEviction(ClusterSignals.Eviction eviction) {
         if (eviction.cache() == ClusterSignals.Cache.ALERT_RULE) {
             ruleGeneration.evict(ruleCache::clear);
             recoveryGeneration.evict(noActiveHint::clear);

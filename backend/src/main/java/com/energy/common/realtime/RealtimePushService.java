@@ -156,7 +156,7 @@ public class RealtimePushService {
     private final java.util.concurrent.atomic.AtomicLong lastTelemetryTick = new java.util.concurrent.atomic.AtomicLong();
 
     @EventListener
-    void onClusterTelemetryTick(ClusterSignals.TelemetryTick tick) {
+    public void onClusterTelemetryTick(ClusterSignals.TelemetryTick tick) {
         telemetryTick(tick.frames());
     }
 

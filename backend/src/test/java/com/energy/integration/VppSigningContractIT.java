@@ -205,6 +205,7 @@ class VppSigningContractIT extends AbstractIT {
         data(request(HttpMethod.POST, "/api/vpp/dispatches", dispatch, token), 200);
         JsonNode v1 = data(request(HttpMethod.POST, "/api/vpp/settlements/" + signingId + "?period=" + month, null, token), 200);
         assertMoney("2080", v1.path("total")); // 100×20 + (50×2)×0.8
+        assertEquals("reported", v1.path("baselineSource").asText());
         long billId = v1.path("id").asLong();
         data(request(HttpMethod.POST, "/api/vpp/dispatches", dispatch, token), 409);
         Map<String, Object> correction = new LinkedHashMap<>();
@@ -221,6 +222,7 @@ class VppSigningContractIT extends AbstractIT {
         JsonNode v2 = data(request(HttpMethod.POST, "/api/vpp/settlements/" + billId + "/corrections", correction, token), 200);
         assertEquals(2, v2.path("billVersion").asInt());
         assertMoney("2120", v2.path("total"));
+        assertEquals(v1.path("baselineSource"), v2.path("baselineSource"));
         JsonNode retry = data(request(HttpMethod.POST, "/api/vpp/settlements/" + billId + "/corrections", correction, token), 200);
         assertEquals(v2.path("id").asLong(), retry.path("id").asLong());
         assertEquals(2, data(request(HttpMethod.GET, "/api/vpp/settlements/" + billId + "/versions", null, token), 200).size());

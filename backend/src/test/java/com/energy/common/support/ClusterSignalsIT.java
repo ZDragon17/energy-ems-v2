@@ -71,6 +71,43 @@ class ClusterSignalsIT {
             assertEquals(new ClusterSignals.TelemetryTick(17), a.next());
             a.signals().publishTelemetryTick(18);
             assertEquals(new ClusterSignals.TelemetryTick(18), b.next());
+
+            // 两次发送均已到达 Redis。哨兵经过同一通道和串行接收队列，
+            // 如果 A 收到了自身的 18，下一条就会是回声而非 19。
+            redis.convertAndSend(channel, "it-probe|TICK|19");
+            assertEquals(new ClusterSignals.TelemetryTick(19), a.next(), "A 不应收到自身信号的回声");
+            assertEquals(new ClusterSignals.TelemetryTick(19), b.next(), "B 不应收到自身信号的回声");
+        }
+    }
+
+    @Test
+    void localListenerFailureStillAllowsLaterCommitCallbackAndRemoteEviction() throws InterruptedException {
+        String channel = "it:cluster:" + UUID.randomUUID();
+        try (Node a = node(channel); Node b = node(channel)) {
+            var eviction = new ClusterSignals.Eviction(ClusterSignals.Cache.TENANT_STATUS, "1");
+            var calls = new java.util.concurrent.CopyOnWriteArrayList<String>();
+            a.context().addApplicationListener(event -> {
+                if (event instanceof PayloadApplicationEvent<?> payload && eviction.equals(payload.getPayload())) {
+                    calls.add("listener");
+                    throw new IllegalStateException("test listener failure");
+                }
+            });
+            TransactionSynchronizationManager.initSynchronization();
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            try {
+                a.signals().evictAfterCommit(eviction.cache(), eviction.key());
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        calls.add("later callback");
+                    }
+                });
+                TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            } finally {
+                TransactionSynchronizationManager.clear();
+            }
+            assertEquals(List.of("listener", "later callback"), calls);
+            assertEquals(eviction, b.next());
         }
     }
 

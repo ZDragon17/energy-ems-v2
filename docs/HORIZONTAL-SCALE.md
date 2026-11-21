@@ -38,6 +38,14 @@
 
 回退应用前先停流、停中继，记录 pending 与 parked 工单事件。部分唯一索引改变旧写路径的冲突行为。需要撤回数据变更时以停写点的备份为准，核对切换后新增数据并制定补录方案。V74 归并后，删除索引无法恢复原告警状态。V77 待发事件保留供核对与补发。
 
+### V78–V80 业务接口升级
+
+Flyway 保留 V78–V80 的版本记录。V78 保留既有 Webhook 渠道。V79 新建收款台账，月单保留原 ID 与状态。V80 将存量 VPP 结算来源标为 `reported`。
+
+启用命令回执时设置 `mqtt.enabled=true` 和 `MQTT_COMMAND_ACK_ENABLED=true`。核对平台可订阅 `energy/+/command/ack`，设备凭据可发布自身 `energy/{SN}/command/ack`。使用仓库的 EMQX HTTP 授权回调时，应用提供这条设备授权规则。多实例继续使用不同的 `MQTT_CLIENT_ID_SUFFIX`。回执消费采用条件更新，重复回执不会再次推进状态。
+
+本地联调选用隔离 broker 和专用模拟 SN。设置 `SIMULATOR_RESPOND_COMMANDS=true`、`SIMULATOR_MQTT_PUBLISH=true` 和 `SIMULATOR_COMMAND_PROXY_SNS` 后，模拟代理应答 JSON 命令。`prod` profile 不装配模拟代理。
+
 ## 运行口径
 
 | 链路 | 当前行为 |

@@ -56,7 +56,7 @@ public class TenantModuleProviderImpl implements TenantModuleProvider {
     }
 
     @EventListener
-    void onClusterEviction(ClusterSignals.Eviction eviction) {
+    public void onClusterEviction(ClusterSignals.Eviction eviction) {
         if (eviction.cache() == ClusterSignals.Cache.TENANT_MODULE) {
             invalidate(Long.valueOf(eviction.key()));
         }

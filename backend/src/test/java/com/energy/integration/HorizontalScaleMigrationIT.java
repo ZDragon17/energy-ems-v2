@@ -73,10 +73,14 @@ class HorizontalScaleMigrationIT {
     /** V74：ack 保留行不动；重复 active 置 recovered(dedup-merge)；NULL 键行与关联工单原样；活跃窗唯一索引生效。 */
     @Test
     void v74KeepsAckMergesDuplicateActiveLeavesNullKeysAndWorkOrdersIntact() throws Exception {
-        long kept = scalar("INSERT INTO alert_record(rule_id, device_id, level, status, occur_time, ack_time) "
-                + "VALUES (910001, 910002, 'info', 'ack', now(), now()) RETURNING id");
-        long dup = scalar("INSERT INTO alert_record(rule_id, device_id, level, status, occur_time) "
-                + "VALUES (910001, 910002, 'info', 'active', now()) RETURNING id");
+        // 两行 ack_time 都为空，且 active 的 id 更小。只有状态优先才能保留 ack。
+        long dup = insertAlert(910002, "active", "NULL");
+        long kept = insertAlert(910002, "ack", "NULL");
+        // 另一设备同时覆盖 NULL 排尾、时间优先于 id、相同时间按 id 升序。
+        long missingAckTime = insertAlert(910005, "ack", "NULL");
+        long laterAck = insertAlert(910005, "ack", "TIMESTAMP '2026-01-01 10:01:00'");
+        long firstAck = insertAlert(910005, "ack", "TIMESTAMP '2026-01-01 10:00:00'");
+        long sameTimeAck = insertAlert(910005, "ack", "TIMESTAMP '2026-01-01 10:00:00'");
         exec("INSERT INTO alert_record(rule_id, device_id, level, status, occur_time) VALUES (910001, NULL, 'info', 'active', now())");
         exec("INSERT INTO alert_record(rule_id, device_id, level, status, occur_time) VALUES (910001, NULL, 'info', 'active', now())");
         exec("INSERT INTO work_order(tenant_id, site_id, title, alert_record_id) VALUES (1, 1, 'IT-V74-单', " + kept + ")");
@@ -88,10 +92,14 @@ class HorizontalScaleMigrationIT {
         assertNull(keptRow.get("recover_reason"), "保留行不写恢复原因");
         assertNull(keptRow.get("recover_time"), "保留行不写恢复时间");
 
-        Map<String, Object> dupRow = one("SELECT status, recover_reason, recover_time FROM alert_record WHERE id = " + dup);
-        assertEquals("recovered", dupRow.get("status"), "更晚的重复行置 recovered（引用不悬空）");
-        assertEquals("dedup-merge", dupRow.get("recover_reason"));
-        assertNotNull(dupRow.get("recover_time"));
+        assertEquals("ack", one("SELECT status FROM alert_record WHERE id = " + firstAck).get("status"),
+                "保留 ack_time 最早的行，同时间取 id 最小的行");
+        for (long merged : List.of(dup, missingAckTime, laterAck, sameTimeAck)) {
+            Map<String, Object> row = one("SELECT status, recover_reason, recover_time FROM alert_record WHERE id = " + merged);
+            assertEquals("recovered", row.get("status"), "重复行应原位恢复，id=" + merged);
+            assertEquals("dedup-merge", row.get("recover_reason"));
+            assertNotNull(row.get("recover_time"));
+        }
 
         assertEquals(2, scalar("SELECT count(*) FROM alert_record WHERE rule_id = 910001 AND device_id IS NULL "
                         + "AND status = 'active' AND recover_reason IS NULL"),
@@ -156,6 +164,11 @@ class HorizontalScaleMigrationIT {
     }
 
     // ---------- helpers ----------
+
+    private static long insertAlert(long deviceId, String status, String ackTimeSql) throws SQLException {
+        return scalar("INSERT INTO alert_record(rule_id, device_id, level, status, occur_time, ack_time) "
+                + "VALUES (910001, " + deviceId + ", 'info', '" + status + "', now(), " + ackTimeSql + ") RETURNING id");
+    }
 
     /** 单事务逐语句执行 classpath 上的真实迁移脚本：任一语句失败整体回滚（等价 Flyway 原子语义）。 */
     private static void applyScript(String file) throws Exception {

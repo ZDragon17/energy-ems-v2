@@ -63,7 +63,13 @@ public class ClusterSignals {
     }
 
     private void evict(Eviction eviction) {
-        events.publishEvent(eviction);
+        try {
+            events.publishEvent(eviction);
+        } catch (RuntimeException e) {
+            // 同步监听器可能中断本地分发。保留远端失效与后续提交回调的执行机会。
+            log.warn("event=cluster.signal.listener.failed cache={} cause={}",
+                    eviction.cache(), e.getClass().getSimpleName());
+        }
         publish(eviction.cache().name(), eviction.key());
     }
 

@@ -169,10 +169,14 @@ class AlertWalkthroughIT extends AbstractIT {
         buffer.flush();
         assertEquals(1L, recordCount("active"));
 
+        // 全量套件共享 DB15：本类 5min 周期任务的租约可能被同上下文上一次后台触发持有（TTL 4min），
+        // 手动直调会被租约挡下静默跳过。测试语义是验证恢复 SQL 本身，删除租约键保证直调必然执行。
+        redis.delete("energy:lease:alert-timeout-recovery");
         timeoutJob.recoverTimeoutAlerts();
         assertEquals(1L, recordCount("active"), "设备仍在上报，不应被超时恢复");
 
         jdbcTemplate.update("UPDATE device_telemetry SET time = now() - interval '2 hours' WHERE device_sn = ?", sn);
+        redis.delete("energy:lease:alert-timeout-recovery");
         timeoutJob.recoverTimeoutAlerts();
         assertEquals(1L, recordCount("recovered"), "停报超过 30 分钟应自动恢复");
         assertNotNull(jdbcTemplate.queryForObject(

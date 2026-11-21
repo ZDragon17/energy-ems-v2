@@ -43,13 +43,14 @@ class AlertDedupRaceIT extends AbstractIT {
 
     private Long ruleId;
     private Long deviceId;
+    private Long productId;
     private String sn;
 
     @BeforeEach
     void seed() {
         String tag = UUID.randomUUID().toString().substring(0, 12);
         sn = "IT-DEDUP-" + tag;
-        Long productId = jdbcTemplate.queryForObject(
+        productId = jdbcTemplate.queryForObject(
                 "INSERT INTO product_template(tenant_id,category,name) VALUES (?,'meter',?) RETURNING id",
                 Long.class, TENANT, "dedup-meter-" + tag);
         deviceId = jdbcTemplate.queryForObject(
@@ -67,6 +68,7 @@ class AlertDedupRaceIT extends AbstractIT {
         jdbcTemplate.update("DELETE FROM alert_rule WHERE id = ?", ruleId);
         jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", sn);
         jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", deviceId);
+        jdbcTemplate.update("DELETE FROM product_template WHERE id = ?", productId);
     }
 
     private AlertRecord newActive(LocalDateTime at) {
