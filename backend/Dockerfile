@@ -1,5 +1,4 @@
-# EMS 后端镜像（单阶段：CI 中先 mvn verify 门禁 + package 产出 jar，再构建本镜像）
-# 对应 CI/CD 链：ci.yml（build-test 门禁 → docker-image 镜像构建推送 GHCR → deploy 触发 vm deploy.sh）
+# CI 在验证通过后，将同一个 energy-admin.jar 打入镜像并推送 GHCR。
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY target/energy-admin.jar /app/app.jar
@@ -10,5 +9,8 @@ ENV JAVA_OPTS="-Xms256m -Xmx768m"
 ENV JAVA_TOOL_OPTIONS="-XX:ErrorFile=/app/logs/hs_err_pid%p.log -XX:+ExitOnOutOfMemoryError"
 ENV LOG_PATH=/app/logs
 ENV SPRING_PROFILES_ACTIVE=prod
+# 复审 LC-01：JVM 时区默认 Asia/Shanghai（与业务层日/月口径一致）；编排侧可用 TZ 覆盖。
+# 注意：DB 会话时区须同步（compose 给 postgres 配了 PGTZ），否则账单窗口平移 8 小时
+ENV TZ=Asia/Shanghai
 # exec 让 JVM 成为 PID 1，收到 SIGTERM 后执行 Spring 关闭回调。
 ENTRYPOINT ["sh","-c","exec java $JAVA_OPTS -jar /app/app.jar"]

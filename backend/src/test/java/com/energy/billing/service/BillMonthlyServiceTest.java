@@ -24,7 +24,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,9 +57,8 @@ class BillMonthlyServiceTest {
     @Mock
     private DemandCalculator demandCalculator;
 
-    /** 复审 G-2：账单行租户按站点归属盖章（billTenantOf）——单测按空站点列表回退会话租户口径 */
     @Mock
-    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private BillingMeterScope billingMeterScope;
 
     @InjectMocks
     private BillMonthlyService billMonthlyService;
@@ -85,12 +83,10 @@ class BillMonthlyServiceTest {
     }
 
     @org.junit.jupiter.api.BeforeEach
-    void stubSiteTenantLookup() {
-        org.mockito.Mockito.lenient()
-                .when(jdbcTemplate.queryForList(org.mockito.ArgumentMatchers.anyString(),
-                        org.mockito.ArgumentMatchers.eq(Long.class),
-                        org.mockito.ArgumentMatchers.any(Object[].class)))
-                .thenReturn(java.util.List.of());
+    void stubSiteMetering() {
+        org.mockito.Mockito.lenient().when(periodService.lockSite(1L)).thenReturn(1L);
+        org.mockito.Mockito.lenient().when(billingMeterScope.resolve(1L))
+                .thenReturn(new BillingMeterScope.Scope(List.of("METER"), true, "[\"METER\"]"));
     }
 
     @Test
@@ -191,16 +187,10 @@ class BillMonthlyServiceTest {
     }
 
     @Test
-    @DisplayName("缺日补跑遇锁定账期：409 拒绝，不写月单")
-    void should_reject409_when_backfillDayLocked() {
-        List<BillDaily> missing = new ArrayList<>();
-        for (BillDaily d : wholeMonth("100", "10.00", "0")) {
-            if (!d.getBillDate().equals(LOCKED_DAY)) {
-                missing.add(d);
-            }
-        }
-        when(billDailyMapper.selectList(any())).thenReturn(missing);
-        when(periodService.isLocked(eq(1L), eq(LOCKED_DAY))).thenReturn(true);
+    @DisplayName("月内存在锁定账期：409 拒绝，不补日单、不写月单")
+    void shouldRejectLockedMonthBeforeBackfill() {
+        YearMonth month = YearMonth.parse(PAST_MONTH);
+        when(periodService.isLocked(1L, month.atDay(1), month.atEndOfMonth())).thenReturn(true);
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> billMonthlyService.generate(1L, PAST_MONTH));

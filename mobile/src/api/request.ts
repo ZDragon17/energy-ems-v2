@@ -55,12 +55,21 @@ export function clearToken() {
 }
 
 /** 登录态失效：清本地态并回登录页（后端 Sa-Token 失效时返回 HTTP 401 + 信封 code 401） */
+let redirecting = false
 function handleUnauthorized(reject: (e: Error) => void) {
   clearToken()
   uni.removeStorageSync(ROLES_KEY)
-  uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
-  uni.reLaunch({ url: '/pages/login/login' })
   reject(new Error('登录已过期，请重新登录'))
+  // 复审 M2-01：并发请求（首页 5 路同发）过期时各自 toast+reLaunch 会风暴，单飞守卫
+  if (redirecting) return
+  redirecting = true
+  uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
+  uni.reLaunch({
+    url: '/pages/login/login',
+    complete: () => {
+      redirecting = false
+    }
+  })
 }
 
 export function request<T = unknown>(options: RequestOptions): Promise<T> {

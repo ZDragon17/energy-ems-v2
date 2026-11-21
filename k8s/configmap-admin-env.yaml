@@ -2,6 +2,8 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  # 复审 LC-01：JVM 时区与 DB 会话时区（postgres PGTZ）一致，账单窗口不平移
+  TZ: "Asia/Shanghai"
   name: energy-admin-env
   namespace: energy-ems
 data:

@@ -151,7 +151,13 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
                 site.setStatus(1);
             }
             assertNameUnique(site.getTenantId(), site.getName(), null);
-            baseMapper.insert(site);
+            try {
+                baseMapper.insert(site);
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                // 复审 CC-01：并发/重复提交穿过应用层查重时由 uk_site_tenant_name 兜底，
+                // 败者转 409 而非静默双建（V84 部分唯一索引）
+                throw new BusinessException(409, "站点名称已存在（并发提交）: " + site.getName());
+            }
             // 会话快照刷新：登录时快照的可见站点集合不含刚建的站点，租户管理员随后
             // 改/删自己刚建的站点会被 assertSiteVisible 403，直到重新登录
             refreshSessionSiteSnapshot(site.getId());

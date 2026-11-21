@@ -38,6 +38,9 @@ public class RevenueService {
     private final com.energy.site.mapper.SiteMapper siteMapper;
     private final TelemetryRevenueInputAssembler telemetryAssembler;
 
+    /** 数据感知重算守卫（复审 LC-02）用：当日遥测存在性探查 */
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     private final InvestmentCalculator investmentCalc = new InvestmentCalculator();
     private final TelemetryRevenueCalculator telemetryCalc = new TelemetryRevenueCalculator();
 
@@ -66,6 +69,14 @@ public class RevenueService {
         RevenueDaily exist = revenueDailyMapper.selectOne(new LambdaQueryWrapper<RevenueDaily>()
                 .eq(RevenueDaily::getSiteId, siteId)
                 .eq(RevenueDaily::getRevenueDate, date));
+        // 复审 LC-02：数据感知重算守卫——当日原始遥测缺失（可能已被 V71 保留策略清理）时，
+        // 重算只能产出 0；若历史收益非零，delete-then-insert 会把正确历史清零，必须拒绝。
+        // 有遥测（含走查夹具种下的旧账期数据）则放行正常重算；无历史/历史为零时写全零行无害。
+        if (!hasTelemetry(siteId, date) && hasNonZeroRevenue(exist)) {
+            throw new BusinessException(422, "账期 " + date + " 的原始遥测缺失（可能已过 V71 保留期），"
+                    + "重算会把非零历史收益错误清零（原单 id=" + (exist == null ? "无" : exist.getId())
+                    + "），已拒绝；如确需修正请先恢复当日原始遥测");
+        }
         if (exist != null) {
             revenueDailyMapper.deleteById(exist.getId());
         }
@@ -209,6 +220,26 @@ public class RevenueService {
      * @param serviceFee    服务费收入
      */
     public record MonthRevenueSummary(BigDecimal arbitrageFee, BigDecimal demandSaveFee, BigDecimal serviceFee) {
+    }
+
+    /** 当日站点任一设备是否上报过遥测（数据感知守卫：有遥测即放行重算）。 */
+    private boolean hasTelemetry(Long siteId, LocalDate date) {
+        java.time.LocalDateTime dayStart = date.atStartOfDay();
+        java.time.LocalDateTime dayEnd = date.plusDays(1).atStartOfDay();
+        Boolean hit = jdbcTemplate.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM device_telemetry WHERE time >= ? AND time < ? "
+                        + "AND device_sn IN (SELECT sn FROM device_instance WHERE site_id = ? AND deleted = 0))",
+                Boolean.class, java.sql.Timestamp.valueOf(dayStart), java.sql.Timestamp.valueOf(dayEnd), siteId);
+        return Boolean.TRUE.equals(hit);
+    }
+
+    /** 历史收益是否有非零分项（全零/缺历史时重算写全零行无害）。 */
+    private static boolean hasNonZeroRevenue(RevenueDaily d) {
+        return d != null && (nz(d.getTotal()).signum() != 0
+                || nz(d.getArbitrageFee()).signum() != 0
+                || nz(d.getDemandSaveFee()).signum() != 0
+                || nz(d.getChargeFee()).signum() != 0
+                || nz(d.getServiceFee()).signum() != 0);
     }
 
     private static BigDecimal nz(BigDecimal v) {

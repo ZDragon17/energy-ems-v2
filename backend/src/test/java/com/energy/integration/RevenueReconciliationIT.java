@@ -6,7 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.io.FileWriter;
@@ -231,6 +231,51 @@ class RevenueReconciliationIT extends AbstractIT {
                 .setScale(2, RoundingMode.HALF_UP);
         assertEquals(0, real.getArbitrageFee().compareTo(expectArbitrage),
                 "峰段充电不应按谷价计入成本（B-1 窗口化）");
+    }
+
+    /**
+     * 复审 LC-02 口径（数据感知守卫）：当日原始遥测缺失且历史收益非零时，重算必须 422
+     * 拒绝——raw 已被 V71 保留策略清理（或当日无遥测），delete-then-insert 会把正确历史
+     * 清零。有遥测（含走查夹具旧账期数据）则放行，全零历史写全零行无害。
+     */
+    @Test
+    void should_rejectRecalc_when_overwritingNonzeroWithoutTelemetry() {
+        LocalDate oldDate = LocalDate.now().minusDays(200);
+        jdbcTemplate.update("DELETE FROM revenue_daily WHERE site_id = ? AND revenue_date = ?",
+                SITE_ID, java.sql.Date.valueOf(oldDate));
+        jdbcTemplate.update(
+                "INSERT INTO revenue_daily (tenant_id, site_id, revenue_date, arbitrage_fee, "
+                        + "demand_save_fee, charge_fee, service_fee, total) "
+                        + "VALUES (1, ?, ?, 10.00, 0, 0, 0, 10.00)",
+                SITE_ID, java.sql.Date.valueOf(oldDate));
+        try {
+            com.energy.common.exception.BusinessException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                    com.energy.common.exception.BusinessException.class,
+                    () -> revenueService.calculateDaily(SITE_ID, oldDate));
+
+            org.junit.jupiter.api.Assertions.assertEquals(422, ex.getCode());
+            org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("非零历史收益"), ex.getMessage());
+        } finally {
+            jdbcTemplate.update("DELETE FROM revenue_daily WHERE site_id = ? AND revenue_date = ?",
+                    SITE_ID, java.sql.Date.valueOf(oldDate));
+        }
+    }
+
+    @Test
+    void should_allowRecalc_when_telemetryStillPresent() {
+        LocalDate oldDate = LocalDate.now().minusDays(200);
+        // 当日有遥测（走查夹具形态）：数据感知守卫放行正常重算
+        jdbcTemplate.update(
+                "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'soc', ?)",
+                Timestamp.valueOf(oldDate.atTime(10, 0)), PCS_SN, new BigDecimal("50"));
+        try {
+            RevenueDaily d = org.junit.jupiter.api.Assertions
+                    .assertDoesNotThrow(() -> revenueService.calculateDaily(SITE_ID, oldDate));
+            org.junit.jupiter.api.Assertions.assertNotNull(d.getId(), "有遥测的旧账期重算应正常落库");
+        } finally {
+            jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ? AND time >= ? AND time < ?",
+                    PCS_SN, Timestamp.valueOf(oldDate.atStartOfDay()), Timestamp.valueOf(oldDate.plusDays(1).atStartOfDay()));
+        }
     }
 
     /**

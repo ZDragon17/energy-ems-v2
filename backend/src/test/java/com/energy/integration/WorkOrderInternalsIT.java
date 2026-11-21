@@ -10,9 +10,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.http.*;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -38,7 +38,7 @@ class WorkOrderInternalsIT extends AbstractIT {
     private static final String PASS = "workorder-internals-pass";
     @Autowired private WorkOrderService service;
     @Autowired private PlatformTransactionManager transactionManager;
-    @SpyBean private RealtimePushService push;
+    @MockitoSpyBean private RealtimePushService push;
     private final List<Long> tenants = new ArrayList<>();
     private Long tenant, otherTenant, site, site2, admin, worker, unbound, foreignUser;
     private String adminToken, workerToken, unboundToken, foreignToken, suffix;
@@ -385,9 +385,12 @@ class WorkOrderInternalsIT extends AbstractIT {
         jdbcTemplate.update("INSERT INTO tenant_module(tenant_id,module_code,module_name,enabled) VALUES (?,'workorder','工单',1)", t);
         return t;
     }
+    /** 复审 CC-01：V84 站点名部分唯一索引后，同租户多站点夹具必须唯一名（site/site2 同 suffix 会撞索引） */
     private Long newSite(Long t) {
-        return jdbcTemplate.queryForObject("INSERT INTO site(tenant_id,name,type) VALUES (?,?,'factory') RETURNING id", Long.class, t, "IT-WO-" + suffix);
+        return jdbcTemplate.queryForObject("INSERT INTO site(tenant_id,name,type) VALUES (?,?,'factory') RETURNING id", Long.class, t, "IT-WO-" + suffix + "-" + SITE_SEQ.incrementAndGet());
     }
+
+    private static final java.util.concurrent.atomic.AtomicInteger SITE_SEQ = new java.util.concurrent.atomic.AtomicInteger();
     private Long user(Long t, String prefix, Long s, boolean isAdmin) {
         Long u = jdbcTemplate.queryForObject("INSERT INTO sys_user(tenant_id,username,password,password_changed) VALUES (?,?,?,true) RETURNING id",
                 Long.class, t, prefix + suffix, new BCryptPasswordEncoder().encode(PASS));

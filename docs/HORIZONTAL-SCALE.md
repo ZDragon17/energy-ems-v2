@@ -10,14 +10,16 @@
 | `ENERGY_CLUSTER_ENABLED` | `true`。启用缓存刷新、遥测 SSE 广播和模拟器跨实例让位 |
 | `ENERGY_CLUSTER_CHANNEL` | 同部署取同值，如 `ems:prod:cluster:v1`。Redis Pub/Sub 不按 DB 编号隔离，环境之间使用独立通道和 Redis |
 | `ENERGY_BUS_ENABLED`、`KAFKA_BOOTSTRAP` | 启用总线时同为 `true`，指向同一 broker 集群 |
-| `KAFKA_GROUP` | 同部署取同值，用于遥测消费组 |
+| `KAFKA_GROUP` | 同部署取同值，用于遥测消费组。**compose 形态注意**：该变量未在 docker-compose 的 environment 里透传（默认值 `energy-admin` 可用），改 `.env` 不生效，需自行加 `${KAFKA_GROUP:-energy-admin}` 透传或改 compose |
 | `KAFKA_CLIENT_ID` | 每实例唯一，建议使用稳定标识。告警与工单 SSE 消费组跟随该标识 |
 | `KAFKA_TOPIC_TELEMETRY`、`KAFKA_TOPIC_ALERT`、`KAFKA_TOPIC_WORKORDER` | 同部署取同值。告警 webhook 组名 `ems-alert-webhook` 固定，环境之间至少隔离 topic |
 | `MQTT_ENABLED`、`MQTT_BROKER` | MQTT 入口实例启用，连接同一 broker。EMQX 的设备认证与授权回调指向应用服务 |
 | `MQTT_SHARE_GROUP` | 双 MQTT 入口使用相同非空组，例如 `ems-prod`。订阅为 `$share/ems-prod/energy/+/telemetry` |
 | `MQTT_CLIENT_ID_SUFFIX` | 逐实例不同，例如 `-a` 和 `-b`。共享订阅要求非空 |
 
-仓库的 Compose 与 K8s 清单按单实例部署。双实例验收时通过部署覆盖层注入上表配置。同一应用访问入口支持 SSE，代理关闭响应缓冲并允许心跳流量。实例各自保存 SSE 连接，连接重建后由连接到的实例继续发送。
+仓库的 Compose 与 K8s 清单按单实例部署。双实例验收时通过部署覆盖层注入上表配置。
+
+**时区口径（复审 LC-01）**：compose/k8s 已统一 `TZ=Asia/Shanghai`（postgres 另配 `PGTZ`），JVM 与 DB 会话时区一致，日/月账单窗口、15 分钟需量窗口、聚合桶边界才与业务层口径对齐。自建部署（裸 VM/裸容器）必须同样设置——缺省 UTC 时账单窗口整体平移 8 小时，且 VM 部署与容器部署会对同一批遥测产出两套不同账单。可用 `APP_TIMEZONE` 覆盖默认值。同一应用访问入口支持 SSE，代理关闭响应缓冲并允许心跳流量。实例各自保存 SSE 连接，连接重建后由连接到的实例继续发送。
 
 ## 从 V73 升级
 

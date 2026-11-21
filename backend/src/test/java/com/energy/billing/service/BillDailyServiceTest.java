@@ -1,11 +1,13 @@
 package com.energy.billing.service;
 
+import com.energy.billing.engine.BillingPeriodService;
 import com.energy.billing.engine.TariffSnapshotService;
 import com.energy.billing.engine.TariffVersionSnapshot;
 import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillItem;
 import com.energy.billing.mapper.BillDailyMapper;
 import com.energy.billing.mapper.BillItemMapper;
+import com.energy.billing.mapper.BillMonthlyMapper;
 import com.energy.common.exception.BusinessException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -53,9 +55,10 @@ class BillDailyServiceTest {
     @Mock
     private TariffSnapshotService tariffSnapshotService;
 
-    /** 复审 G-2：账单行租户按站点归属盖章（billTenantOf）——单测按空站点列表回退会话租户口径 */
     @Mock
-    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private BillingPeriodService periodService;
+    @Mock
+    private BillMonthlyMapper billMonthlyMapper;
 
     @InjectMocks
     private BillDailyService billDailyService;
@@ -72,14 +75,9 @@ class BillDailyServiceTest {
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, BillDaily.class);
     }
 
-    // lenient 桩：站点查无行 → 回退会话租户（与单租户演示口径一致）
     @org.junit.jupiter.api.BeforeEach
     void stubSiteTenantLookup() {
-        org.mockito.Mockito.lenient()
-                .when(jdbcTemplate.queryForList(org.mockito.ArgumentMatchers.anyString(),
-                        org.mockito.ArgumentMatchers.eq(Long.class),
-                        org.mockito.ArgumentMatchers.any(Object[].class)))
-                .thenReturn(java.util.List.of());
+        org.mockito.Mockito.lenient().when(periodService.lockSite(1L)).thenReturn(1L);
     }
 
     private void stubSnapshot() {

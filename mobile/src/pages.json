@@ -28,6 +28,7 @@
     {
       "path": "pages/revenue/report",
       "style": {
+        "enablePullDownRefresh": true,
         "navigationBarTitleText": "收益"
       }
     },

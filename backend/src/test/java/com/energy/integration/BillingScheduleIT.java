@@ -3,9 +3,14 @@ package com.energy.integration;
 import com.energy.billing.service.BillScheduleService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,6 +39,7 @@ class BillingScheduleIT extends AbstractIT {
         LocalDate yesterday = LocalDate.now().minusDays(1);
         // 种子里含昨日演示账单：先清空以验证首次生成路径
         jdbcTemplate.update("DELETE FROM bill_daily WHERE bill_date = ?", yesterday);
+        seedCompleteDailyReadings(siteId, yesterday);
 
         scheduleService.generateDailyBills();
 
@@ -90,5 +96,44 @@ class BillingScheduleIT extends AbstractIT {
     private Long firstEnabledSiteId() {
         return jdbcTemplate.queryForObject(
                 "SELECT id FROM site WHERE deleted=0 AND status=1 ORDER BY id LIMIT 1", Long.class);
+    }
+
+    /**
+     * 例行日账单调度测试必须自带计量边界，不能依赖演示种子的日期与真实当天相交。
+     * 对目标站点全部有效电表写入日界前、整点和日界后的累计读数。
+     */
+    private void seedCompleteDailyReadings(Long siteId, LocalDate date) {
+        List<String> meters = jdbcTemplate.queryForList("""
+                SELECT di.sn FROM device_instance di
+                JOIN product_template pt ON pt.id = di.product_id
+                WHERE di.site_id = ? AND di.deleted = 0 AND pt.deleted = 0 AND pt.category = 'meter'
+                ORDER BY di.sn
+                """, String.class, siteId);
+        if (meters.isEmpty()) {
+            throw new IllegalStateException("调度测试站点没有有效电表: " + siteId);
+        }
+        LocalDateTime firstBoundary = date.minusDays(1).atStartOfDay();
+        LocalDateTime nextDayStart = date.plusDays(1).atStartOfDay();
+        // 复审：静态共享 PG 上其他走查夹具可能给同一演示电表写过同刻读数——
+        // 先清本窗口再插网格，否则「同刻读数冲突」422 会污染调度断言
+        jdbcTemplate.update(
+                "DELETE FROM device_telemetry WHERE device_sn IN (SELECT sn FROM (" + """
+                SELECT di.sn FROM device_instance di JOIN product_template pt ON pt.id = di.product_id
+                WHERE di.site_id = ? AND di.deleted = 0 AND pt.deleted = 0 AND pt.category = 'meter'
+                """ + ") m) AND time >= ? AND time <= ?",
+                siteId, Timestamp.valueOf(firstBoundary), Timestamp.valueOf(nextDayStart));
+        List<Object[]> rows = new ArrayList<>();
+        for (String serial : meters) {
+            long reading = 1000;
+            for (LocalDateTime time = firstBoundary; !time.isAfter(nextDayStart); time = time.plusHours(1)) {
+                if (!time.equals(firstBoundary)) {
+                    reading += 10;
+                }
+                rows.add(new Object[]{Timestamp.valueOf(time), serial, "importKwh", BigDecimal.valueOf(reading)});
+                rows.add(new Object[]{Timestamp.valueOf(time), serial, "activePower", new BigDecimal("42.5")});
+            }
+        }
+        jdbcTemplate.batchUpdate(
+                "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, ?, ?)", rows);
     }
 }

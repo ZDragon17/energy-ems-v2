@@ -178,6 +178,10 @@ async function load() {
     }
   } catch (e) {
     if (seq !== requestSeq) return
+    // 复审 M2-03：新站点加载失败必须清掉上一站点的资金数据——否则错误条下
+    // 仍渲染旧站合计/明细，金额归属错位
+    daily.value = []
+    monthly.value = []
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     if (seq === requestSeq) {

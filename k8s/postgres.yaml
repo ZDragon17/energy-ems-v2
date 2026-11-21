@@ -19,6 +19,11 @@ spec:
         - name: postgres
           image: timescale/timescaledb:2.17.2-pg16
           env:
+            # 复审 LC-01：DB 会话时区与 JVM（energy-admin TZ）一致，账单窗口不平移
+            - name: TZ
+              value: "Asia/Shanghai"
+            - name: PGTZ
+              value: "Asia/Shanghai"
             - name: POSTGRES_DB
               value: energy_ems
             - name: POSTGRES_USER

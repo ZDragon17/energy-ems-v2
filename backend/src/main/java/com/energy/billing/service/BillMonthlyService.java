@@ -1,6 +1,7 @@
 package com.energy.billing.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.energy.billing.engine.BillingPeriodService;
 import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillMonthly;
@@ -48,8 +49,7 @@ public class BillMonthlyService {
     private final BillingPeriodService periodService;
     private final MonthlyDemandService monthlyDemandService;
     private final DemandCalculator demandCalculator;
-    /** 账单行租户按站点归属盖章用（复审 G-2）：手工生成与调度同口径 */
-    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private final BillingMeterScope billingMeterScope;
 
     /**
      * 汇总某站点某月的日账单生成月账单。
@@ -63,7 +63,7 @@ public class BillMonthlyService {
         if (siteId == null || yyyyMM == null || yyyyMM.isBlank()) {
             throw new BusinessException("siteId 与 yyyyMM 不能为空");
         }
-        TenantContext.assertSiteVisible(siteId);
+        Long tenant = periodService.lockSite(siteId);
         YearMonth ym;
         try {
             ym = YearMonth.parse(yyyyMM);
@@ -87,6 +87,9 @@ public class BillMonthlyService {
 
         LocalDate start = ym.atDay(1);
         LocalDate end = ym.atEndOfMonth();
+        if (periodService.isLocked(siteId, start, end)) {
+            throw new BusinessException(409, "账期已封账，禁止生成月账单: " + ym);
+        }
 
         List<BillDaily> list = billDailyMapper.selectList(new LambdaQueryWrapper<BillDaily>()
                 .eq(BillDaily::getSiteId, siteId)
@@ -98,6 +101,7 @@ public class BillMonthlyService {
         list = backfillMissingDailies(siteId, ym, list);
 
         assertDailyCoverage(siteId, ym, list);
+        String meterScope = reconcileMeterScope(siteId, list, null);
 
         BigDecimal kwh = BigDecimal.ZERO;
         BigDecimal energy = BigDecimal.ZERO;
@@ -131,9 +135,10 @@ public class BillMonthlyService {
         BigDecimal total = energy.add(demandFee).setScale(2, RoundingMode.HALF_UP);
 
         BillMonthly m = new BillMonthly();
-        m.setTenantId(billTenantOf(siteId));
+        m.setTenantId(tenant);
         m.setSiteId(siteId);
         m.setBillMonth(yyyyMM);
+        m.setMeterScope(meterScope);
         m.setKwh(kwh.setScale(2, RoundingMode.HALF_UP));
         m.setEnergyFee(energy.setScale(2, RoundingMode.HALF_UP));
         m.setDemandFee(demandFee);
@@ -143,12 +148,74 @@ public class BillMonthlyService {
         return m;
     }
 
+    @Transactional
+    public BillMonthly close(Long billId) {
+        BillMonthly bill = requireMonthlyBill(billId);
+        periodService.lockSite(bill.getSiteId());
+        bill = billMonthlyMapper.lockById(billId);
+        if (bill == null) {
+            throw new BusinessException(404, "月账单不存在");
+        }
+        if (bill.getBillingPeriodId() != null) {
+            return bill;
+        }
+        if (!"confirmed".equals(bill.getStatus()) && !"paid".equals(bill.getStatus())) {
+            throw new BusinessException(409, "请先确认月账单，再封账");
+        }
+        YearMonth month = YearMonth.parse(bill.getBillMonth());
+        if (!month.isBefore(YearMonth.now())) {
+            throw new BusinessException(409, "只能封账已结束的自然月");
+        }
+        List<BillDaily> days = billDailyService.listActiveBetween(bill.getSiteId(), month.atDay(1), month.atEndOfMonth());
+        assertDailyCoverage(bill.getSiteId(), month, days);
+        reconcileMeterScope(bill.getSiteId(), days, bill.getMeterScope());
+        BigDecimal kwh = days.stream().map(BillDaily::getKwh).map(BillMonthlyService::nz)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal energyFee = days.stream().map(BillDaily::getEnergyFee).map(BillMonthlyService::nz)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (kwh.compareTo(nz(bill.getKwh())) != 0 || energyFee.compareTo(nz(bill.getEnergyFee())) != 0
+                || energyFee.add(nz(bill.getDemandFee())).compareTo(nz(bill.getTotalFee())) != 0) {
+            throw new BusinessException(409, "月账单与有效日账单对账不一致，禁止封账");
+        }
+        Long periodId = periodService.lockMonth(bill.getSiteId(), month).getId();
+        int changed = billMonthlyMapper.update(null, new LambdaUpdateWrapper<BillMonthly>()
+                .eq(BillMonthly::getId, billId)
+                .isNull(BillMonthly::getBillingPeriodId)
+                .set(BillMonthly::getBillingPeriodId, periodId));
+        if (changed != 1) {
+            throw new BusinessException(409, "月账单已变化，请刷新后重试");
+        }
+        return requireMonthlyBill(billId);
+    }
+
+    private BillMonthly requireMonthlyBill(Long billId) {
+        BillMonthly bill = billMonthlyMapper.selectById(billId);
+        if (bill == null) {
+            throw new BusinessException(404, "月账单不存在");
+        }
+        return bill;
+    }
+
+    private String reconcileMeterScope(Long siteId, List<BillDaily> days, String recordedScope) {
+        BillingMeterScope.Scope current = recordedScope == null ? billingMeterScope.resolve(siteId) : null;
+        String expected = current == null ? recordedScope : current.snapshot();
+        boolean allRecorded = true;
+        for (BillDaily day : days) {
+            String scope = day.getMeterScope();
+            allRecorded &= scope != null;
+            boolean valid = scope == null ? current != null && current.legacyUnambiguous() : expected.equals(scope);
+            if (!valid) {
+                throw new BusinessException(422, "日账单 " + day.getBillDate()
+                        + " 的计量范围未确认或与月账单口径不一致，请核对");
+            }
+        }
+        return allRecorded ? expected : null;
+    }
+
     /**
      * 缺日账单自动补跑（幂等）：完整月内没有日账单的日期逐日生成。
      *
-     * <p>覆盖终点即月末（仅完整过去月可走到这里）。补跑前逐日检查账期锁——
-     * 不能绕开 {@link com.energy.billing.engine.BillingJobService} 的锁检查。
-     * 单日失败整体回滚（{@code @Transactional}），避免半补齐状态。</p>
+     * <p>整月已在站点事务锁内检查账期。单日失败整体回滚，避免半补齐状态。</p>
      */
     private List<BillDaily> backfillMissingDailies(Long siteId, YearMonth ym, List<BillDaily> existing) {
         LocalDate monthStart = ym.atDay(1);
@@ -159,9 +226,6 @@ public class BillMonthlyService {
         for (LocalDate d = monthStart; !d.isAfter(requiredEnd); d = d.plusDays(1)) {
             if (have.contains(d)) {
                 continue;
-            }
-            if (periodService.isLocked(siteId, d)) {
-                throw new BusinessException(409, "账期已锁定, 禁止补跑缺失日账单: site=" + siteId + " date=" + d);
             }
             billDailyService.generate(siteId, d);
             backfilled++;
@@ -359,19 +423,4 @@ public class BillMonthlyService {
         return v == null ? BigDecimal.ZERO : v;
     }
 
-    /**
-     * 账单行租户 = 站点归属租户（复审 G-2，同 BillDailyService）：手工生成与调度路径同口径，
-     * 防止超管代客户站点生成把账单盖成平台租户章。站点缺失回退会话租户。
-     */
-    private Long billTenantOf(Long siteId) {
-        List<Long> rows = jdbcTemplate.queryForList(
-                "SELECT tenant_id FROM site WHERE id = ? AND deleted = 0", Long.class, siteId);
-        Long siteTenant = rows.isEmpty() ? null : rows.get(0);
-        return siteTenant == null ? currentTenantId() : siteTenant;
-    }
-
-    private static Long currentTenantId() {
-        Long t = TenantContext.getTenantId();
-        return t == null ? 1L : t;
-    }
 }

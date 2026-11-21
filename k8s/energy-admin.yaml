@@ -64,16 +64,20 @@ spec:
           volumeMounts:
             - name: app-logs
               mountPath: /app/logs
+          # 复审 DG-01：探针拆分——liveness 只探进程自持（health/liveness 组默认仅 ping，
+          # 依赖故障不重启 Pod）；readiness 打全量聚合健康（DB/Redis DOWN 时摘流量不杀进程）。
+          # 原两探针同打 /actuator/health，Redis/DB 故障 45s 后 kubelet 反复重启 Pod，
+          # 把依赖故障放大成"应用不可用 + 遥测缓冲/SSE 全丢"
           livenessProbe:
             httpGet:
-              path: /actuator/health
+              path: /actuator/health/liveness
               port: 8082
             initialDelaySeconds: 30
             periodSeconds: 15
             timeoutSeconds: 5
           readinessProbe:
             httpGet:
-              path: /actuator/health
+              path: /actuator/health/readiness
               port: 8082
             initialDelaySeconds: 10
             periodSeconds: 10

@@ -11,7 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -244,9 +244,13 @@ class SiteReadAuthorizationIT extends AbstractIT {
         assertEquals(404, assertThrows(BusinessException.class, operation).getCode());
     }
 
+    /** 复审 CC-01：V84 后同租户多站点夹具须唯一名（siteA/siteB 同名会撞部分唯一索引） */
     private long site(long t) {
-        return insert("INSERT INTO site(tenant_id,name,type) VALUES (?,'IT-site-read','factory') RETURNING id", t);
+        return insert("INSERT INTO site(tenant_id,name,type) VALUES (?,?,'factory') RETURNING id", t,
+                "IT-site-read-" + SITE_SEQ.incrementAndGet());
     }
+
+    private static final java.util.concurrent.atomic.AtomicInteger SITE_SEQ = new java.util.concurrent.atomic.AtomicInteger();
 
     private long device(long t, long site, boolean retired) {
         long product = jdbcTemplate.queryForObject("SELECT id FROM product_template ORDER BY id LIMIT 1", Long.class);

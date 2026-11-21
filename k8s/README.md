@@ -14,6 +14,8 @@
 | `postgres.yaml` | TimescaleDB StatefulSet + PVC 20Gi |
 | `redis.yaml` | Redis 7 StatefulSet + PVC 5Gi |
 | `kafka.yaml` | Kafka KRaft 单节点 StatefulSet + PVC 20Gi |
+| `db-backup-cronjob.yaml` | 数据库备份 CronJob（每日 02:30 pg_dump，输出挂 `db-backup-pvc` 留存；仍需另接异地副本） |
+| `db-backup-pvc.yaml` | 备份留存卷（5Gi RWO；集群无默认 StorageClass 时按需补 storageClassName） |
 | `emqx.yaml` | EMQX 5 StatefulSet + PVC 5Gi + ConfigMap 挂载 |
 | `energy-admin.yaml` | 后端 Deployment + Service（port 8080 → targetPort 8082） |
 | `energy-web.yaml` | 前端 nginx Deployment + NodePort Service |

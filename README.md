@@ -2,7 +2,7 @@
 
 一站式**储能/光储充电站运营管理平台**：设备接入 → 遥测采集 → 计费账单 → 收益分析 → 告警运维 → 虚拟电厂，全链路真实数据闭环，内置演示数据池开箱即跑。
 
-> **技术栈**：Java 21 · Spring Boot 3.3 · MyBatis-Plus · Sa-Token · PostgreSQL/TimescaleDB · Redis · EMQX (MQTT) · Kafka · Vue 3 · Vite · TypeScript · Element Plus · ECharts · uni-app
+> **技术栈**：Java 21 · Spring Boot 4.1 · MyBatis-Plus · Sa-Token · PostgreSQL/TimescaleDB · Redis · EMQX (MQTT) · Kafka · Vue 3 · Vite · TypeScript · Element Plus · ECharts · uni-app
 
 ---
 
@@ -17,7 +17,7 @@
 - **AI 辅助**——次日负荷/光伏预测（同日型近期加权，回测 MAPE 报告）、TOU 充放电优化建议、LLM 运营诊断（事实表注入，缓存 10 分钟）
 - **内置模拟器**——合成曲线走真实上报管道（TelemetryBuffer → 计费/告警），真实设备上报后自动让位 10 分钟；演示数据池开箱即跑
 - **可观测内建**——20 个业务指标（遥测/计费/策略/告警）Prometheus 抓取，8 条最小告警集 + promtool 用例 + Grafana 面板随仓库交付
-- **测试护城河**——62 个 UT 类 + 46 个 IT 类（Zonky 进程内 PG，免 Docker），`mvn verify` 一键全量；前端 vitest 54 用例 + Playwright e2e 43 场景；mobile 类型检查 + H5 构建全在 CI 门禁
+- **自动化回归**——`mvn verify` 运行后端单测和集成测试（Zonky 进程内 PG，免 Docker）；CI 运行 Web 单测、Chromium 端到端回归，以及移动端类型检查、H5 和微信小程序构建
 
 ## 💻 运行环境
 
@@ -138,7 +138,7 @@ docker compose up -d
 |---|---|
 | 管理后台 | http://localhost（nginx 80） |
 | 后端 API | http://localhost:8082 |
-| API 文档 | prod 已禁用 springdoc/knife4j（dev 才有 http://localhost:8081/doc.html） |
+| API 文档 | Springdoc 仅在 **dev 本机跑法**提供（http://localhost:8081/doc.html）；compose 路径为 prod profile，springdoc 已关闭且容器端口为 8082，无 API 文档 |
 | EMQX Dashboard | http://localhost:18083（admin / `.env` 中的 `EMQX_DASHBOARD_PASSWORD`） |
 
 ### 二、本地手工跑（开发模式）
@@ -175,12 +175,16 @@ npm run dev:h5                              # http://localhost:5174
 
 ```bash
 cd backend
-mvn clean verify        # UT 373 + IT 133（Zonky 进程内 PG + 本机 Redis，免 Docker）
+mvn clean verify        # 单测和集成测试（Zonky 进程内 PG + 本机 Redis，免 Docker）
 
 cd frontend
-npm test                # vitest 54 用例
-npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
+npm test                # Vitest
+npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASSWORD）
 ```
+
+验证真实 MQTT 和 Kafka 时，另启动回环地址上的隔离 broker，并在运行 `mvn clean verify` 的进程中设置
+`CLOSURE_MQTT_BROKER=tcp://127.0.0.1:<port>` 与 `HSCALE_KAFKA_BOOTSTRAP=127.0.0.1:<port>`。
+该配置启用 MQTT 命令回执与遥测落库，以及 Kafka 消费组与应用遥测落库回归。
 
 ## 🌈 核心功能
 
@@ -203,7 +207,7 @@ npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
 |---|---|---|---|
 | `/platform` | 平台运营概览 | `/asset/devices` | 设备台账 |
 | `/asset/sites` | 站点管理 | `/asset/wizard` | 接入向导 |
-| `/tariff/...` | 费率方案 | `/billing/daily` | 日/月账单 |
+| `/asset/tariff` | 费率方案 | `/revenue/report`（账单管理 tab） | 日/月账单 |
 | `/revenue/report` | 收益报表 | `/carbon` | 碳排管理 |
 | `/alert/center` | 告警中心 | `/alert/rules` | 告警规则 |
 | `/workorders` | 工单 | `/strategy/energy-storage` | 储能策略 |
@@ -232,11 +236,13 @@ npx playwright test     # e2e 43 场景（需 .env 中 E2E_ADMIN_PASSWORD）
 
 | 层 | 规模 | 入口 |
 |---|---|---|
-| 后端 UT | 62 类 / 373 用例 | `mvn test` |
-| 后端 IT | 46 类 / 133 用例（权限矩阵/计费一致性/断路器状态机/并发） | `mvn verify`（failsafe） |
-| 前端单测 | 7 文件 / 54 用例 | `npm test` |
-| 前端 e2e | 3 spec / 43 场景（含 40 路由页面健康巡检） | `npx playwright test` |
-| CI | GitHub Actions：后端 clean verify（真实 Redis service）+ 前端 vitest/build + mobile type-check/H5 + promtool 规则校验 + UT/IT 双报告上传 | `.github/workflows/ci.yml` |
+| 后端 UT | 518 用例 | `mvn test` |
+| 后端 IT | 309 用例（含上述 broker 用例） | `mvn verify`（failsafe） |
+| 前端单测 | 65 用例 | `npm test` |
+| 前端 e2e | 46 场景（含页面健康巡检） | `npx playwright test` |
+| CI | 后端 clean verify、Web 单测与构建、独立 PostgreSQL/Redis 上的 Chromium 回归、移动端类型检查及 H5/微信小程序构建、promtool 规则校验 | `.github/workflows/ci.yml` |
+
+合并到 `main` 所触发的镜像发布须等上述检查通过，并使用同一次 CI 产出的已验证 JAR。浏览器回归使用该 JAR 与 Web 构建产物，测试管理员凭据在隔离库内初始化。发布工作流止于 GHCR 推送，目标环境部署按运维手册执行。
 
 ## 📖 深入文档
 

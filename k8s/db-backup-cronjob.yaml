@@ -1,6 +1,6 @@
 # 数据库备份 CronJob：每日 02:30 pg_dump（自定义格式，内置压缩）输出到 /backups。
-# 当前挂 emptyDir 仅作演示（输出随 Pod 结束丢弃）——生产应把 /backups 改挂 PVC
-# （volumes: persistentVolumeClaim），并另接异地/对象存储副本后清理旧备份。
+# 复审 DOC-03：/backups 挂 PVC（k8s/db-backup-pvc.yaml）——原 emptyDir 演示形态
+# 输出随 Pod 丢弃，等于"有备份动作、零留存"的数据安全错觉。仍需另接异地/对象存储副本。
 # 凭据从既有 Secret energy-ems-secrets 的 DB_PASSWORD 注入，不落仓库。
 # 恢复：gunzip 后经 psql 导入，或 kubectl exec 进 postgres 容器 pg_restore。
 apiVersion: batch/v1
@@ -54,6 +54,9 @@ spec:
                   cpu: "500m"
                   memory: 512Mi
           volumes:
-            # 生产改为：persistentVolumeClaim: { claimName: db-backup-pvc }
+            # 复审 DOC-03：备份必须可留存——挂 PVC（k8s/db-backup-pvc.yaml，RWO），
+            # 集群无默认 StorageClass 时 PVC 会 Pending，按需显式指定 storageClassName。
+            # 仍需另接异地/对象存储副本后清理旧备份（单节点 PV 不防节点故障）
             - name: backups
-              emptyDir: {}
+              persistentVolumeClaim:
+                claimName: db-backup-pvc

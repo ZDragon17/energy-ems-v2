@@ -3,12 +3,15 @@ package com.energy.billing.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.energy.billing.engine.BillingPeriodService;
 import com.energy.billing.engine.TariffSnapshotService;
 import com.energy.billing.engine.TariffVersionSnapshot;
 import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillItem;
+import com.energy.billing.entity.BillMonthly;
 import com.energy.billing.mapper.BillDailyMapper;
 import com.energy.billing.mapper.BillItemMapper;
+import com.energy.billing.mapper.BillMonthlyMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +22,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Set;
 
@@ -38,8 +42,8 @@ public class BillDailyService {
     private final BillItemMapper billItemMapper;
     private final ITariffComputeService tariffComputeService;
     private final TariffSnapshotService tariffSnapshotService;
-    /** 账单行租户按站点归属盖章用（复审 G-2）：手工补算与调度同口径 */
-    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private final BillingPeriodService periodService;
+    private final BillMonthlyMapper billMonthlyMapper;
 
     /**
      * 生成某站点某日的日账单。
@@ -66,7 +70,15 @@ public class BillDailyService {
         if (siteId == null || date == null) {
             throw new BusinessException("siteId 与 date 不能为空");
         }
-        TenantContext.assertSiteVisible(siteId);
+        Long tenant = periodService.lockSite(siteId);
+        if (periodService.isLocked(siteId, date)) {
+            throw new BusinessException(409, "账期已封账，禁止重算日账单: " + date);
+        }
+        if (billMonthlyMapper.exists(new LambdaQueryWrapper<BillMonthly>()
+                .eq(BillMonthly::getSiteId, siteId)
+                .eq(BillMonthly::getBillMonth, YearMonth.from(date).toString()))) {
+            throw new BusinessException(409, "本月已有月账单，禁止改写汇总所用的日账单: " + date);
+        }
         // 快照接线：账单生成即锁定当日费率快照（幂等），后续费率变更不影响历史复算口径
         TariffVersionSnapshot snapshot = tariffSnapshotService.resolveSnapshot(siteId, date);
         // 已存在有效单：用于 reversed_of 链与并发条件更新（此时仍保持 active，供 compute 守卫读取）
@@ -97,7 +109,8 @@ public class BillDailyService {
         }
 
         BillDaily d = new BillDaily();
-        d.setTenantId(billTenantOf(siteId));
+        d.setTenantId(tenant);
+        d.setMeterScope(r.meterScope());
         d.setSiteId(siteId);
         d.setBillDate(date);
         d.setKwh(kwh);
@@ -209,20 +222,4 @@ public class BillDailyService {
         return BigDecimal.valueOf(v).setScale(2, RoundingMode.HALF_UP);
     }
 
-    private static Long currentTenantId() {
-        Long t = TenantContext.getTenantId();
-        return t == null ? 1L : t;
-    }
-
-    /**
-     * 账单行租户 = 站点归属租户（复审 G-2）：手工补算/重算与调度路径同口径——
-     * 原按操作者会话租户盖章，超管代客户站点生成账单会把客户账单盖成平台租户章，
-     * 客户租户管理员确认/收款时按租户门 404。站点缺失回退会话租户（compute 阶段已校验站点）。
-     */
-    private Long billTenantOf(Long siteId) {
-        List<Long> rows = jdbcTemplate.queryForList(
-                "SELECT tenant_id FROM site WHERE id = ? AND deleted = 0", Long.class, siteId);
-        Long siteTenant = rows.isEmpty() ? null : rows.get(0);
-        return siteTenant == null ? currentTenantId() : siteTenant;
-    }
 }

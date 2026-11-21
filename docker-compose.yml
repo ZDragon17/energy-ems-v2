@@ -12,8 +12,15 @@ services:
       POSTGRES_DB: energy_ems
       POSTGRES_USER: energy
       POSTGRES_PASSWORD: ${DB_PASSWORD:?请在 .env 中设置 DB_PASSWORD}
+      # 复审 LC-01：容器缺省 UTC 会把日/月账单窗口、15 分钟需量窗口整体平移 8 小时，
+      # 与业务层 Asia/Shanghai 口径（月需量 javadoc / 客户电表自然日）不符——
+      # DB 会话时区必须与 JVM 时区一致，两者一起改
+      TZ: ${APP_TIMEZONE:-Asia/Shanghai}
+      PGTZ: ${APP_TIMEZONE:-Asia/Shanghai}
     ports:
-      - "5432:5432"
+      # 复审 SEC-01：宿主端口一律绑 127.0.0.1（本机 localhost 调试不受影响，外部网段不可达）——
+      # 服务间通信走 compose 网络服务名；Kafka 无认证（PLAINTEXT），0.0.0.0 暴露即资损敞口
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -33,7 +40,7 @@ services:
     # 注意：字符串形式 command 不经 shell、$VAR 不展开，必须用 sh -c 包一层
     command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -49,9 +56,9 @@ services:
     container_name: energy-emqx
     restart: unless-stopped
     ports:
-      - "1883:1883"   # MQTT
-      - "8083:8083"   # MQTT over WebSocket
-      - "18083:18083" # Dashboard
+      - "127.0.0.1:1883:1883"   # MQTT
+      - "127.0.0.1:8083:8083"   # MQTT over WebSocket
+      - "127.0.0.1:18083:18083" # Dashboard（有密码，同口径收内网）
     environment:
       EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_DASHBOARD_PASSWORD:?请在 .env 中设置 EMQX_DASHBOARD_PASSWORD}
     # 设备认证/授权 HTTP 回调（EmqxHookController）：不挂载时 1883 匿名可发布，
@@ -86,7 +93,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
       interval: 15s
@@ -140,6 +147,8 @@ services:
       # 与 Dockerfile EXPOSE 8082 / ports 8082:8082 对齐：prod profile 未写 server.port，
       # 不设此项应用在容器内回落 8080，宿主 8082 映射到的端口无进程监听
       SERVER_PORT: "8082"
+      # 复审 LC-01：JVM 时区与 DB 会话时区（postgres PGTZ）必须一致，否则账单窗口平移 8 小时
+      TZ: ${APP_TIMEZONE:-Asia/Shanghai}
       LOG_PATH: /app/logs
       # 管理端点暴露面（R07）：默认仅 health 不变；启用监控 profile 时在 .env 里设
       # MANAGEMENT_EXPOSE=health,info,metrics,prometheus —— prometheus 服务在 compose
