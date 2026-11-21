@@ -39,7 +39,10 @@ class WriteEndpointGuardTest {
             "AuthController#updateProfile", "仅改自己的资料",
             "EmqxHookController#authn", "EMQX 回调：由 broker 调用，ANON 白名单 + 设备凭据校验",
             "EmqxHookController#authz", "EMQX 回调：由 broker 调用，ANON 白名单 + 主题权限校验",
-            "DeviceInstanceController#report", "设备遥测上报：ANON 白名单，靠设备 API-Key 鉴权");
+            "DeviceInstanceController#report", "设备遥测上报：ANON 白名单，靠设备 API-Key 鉴权",
+            "WorkOrderController#transition", "工单状态流转：处理权限取决于资源级指派，无法用角色注解表达。"
+                    + "WorkOrderService.transition 只允许当前处理人执行 start/resolve（管理员同样受指派限制），"
+                    + "close/cancel/reopen 仅管理员。两类权限均由 WorkOrderServiceTest 和 WorkOrderInternalsIT 覆盖");
 
     private static List<Class<?>> controllers() throws ClassNotFoundException {
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);

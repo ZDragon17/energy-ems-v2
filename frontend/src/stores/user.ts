@@ -15,6 +15,8 @@ const MENU_TREE_KEY = 'ems_menu_tree'
 const SCENE_KEY = 'ems_scene'
 
 interface UserInfo {
+  /** 后端 CurrentUserVO.id（收款撤销等按「本人」判定的前端只读展示用；服务端仍是最终权威） */
+  id?: number
   username: string
   /** admin / user（isAdmin 语义）；rawRoles 保留角色码原值供角色管理页分级 */
   role: string
@@ -179,6 +181,7 @@ export const useUserStore = defineStore('user', () => {
     const roles: string[] = res.roles || []
     const userRole = roles.includes('SUPER_ADMIN') || roles.includes('admin') ? 'admin' : 'user'
     userInfo.value = {
+      id: user.id,
       username: user.username,
       role: userRole,
       nickname: user.nickname,
@@ -263,6 +266,7 @@ export const useUserStore = defineStore('user', () => {
       const roles: string[] = profile.roles || []
       const modules: string[] = profile.modules || []
       userInfo.value = {
+        id: profile.id,
         username: profile.username || '',
         role: roles.includes('SUPER_ADMIN') || roles.includes('admin')
           ? 'admin'

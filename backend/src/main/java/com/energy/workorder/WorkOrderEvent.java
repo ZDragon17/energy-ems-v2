@@ -24,7 +24,7 @@ public class WorkOrderEvent implements Serializable {
 
     private Long orderId;
 
-    /** create / assign / start / resolve / close */
+    /** create / assign / start / resolve / close(验收关闭) / cancel(取消关单) / reopen(重开处理) */
     private String action;
 
     private String fromStatus;

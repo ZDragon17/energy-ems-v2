@@ -14,7 +14,7 @@
         <el-select v-model="siteId" placeholder="全部站点" clearable filterable style="width: 180px" @change="refresh">
           <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
         </el-select>
-        <el-button size="default" type="primary" plain @click="openCreate">新建工单</el-button>
+        <el-button v-if="canAssign" size="default" type="primary" plain @click="openCreate">新建工单</el-button>
       </template>
 
       <el-table-column prop="id" label="ID" width="70" />
@@ -45,13 +45,14 @@
       <el-table-column label="创建时间" width="150">
         <template #default="{ row }">{{ fmtTime(row.createTime, true) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="280" fixed="right">
+      <el-table-column label="操作" width="330" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="row.status === 'open'" size="small" type="primary" plain @click="onTransition(row, 'start')">
+          <!-- 仅当前指派处理人可开工和提交处理结果。 -->
+          <el-button v-if="canOperate(row) && row.status === 'open'" size="small" type="primary" plain @click="onTransition(row, 'start')">
             开始处理
           </el-button>
           <el-button
-            v-if="row.status === 'processing'"
+            v-if="canOperate(row) && row.status === 'processing'"
             size="small"
             type="success"
             plain
@@ -59,11 +60,24 @@
           >
             处理完毕
           </el-button>
-          <el-button v-if="canAssign && row.status !== 'closed'" size="small" type="warning" plain @click="openAssign(row)">
+          <el-button
+            v-if="canAssign && (row.status === 'open' || row.status === 'processing')"
+            size="small"
+            type="warning"
+            plain
+            @click="openAssign(row)"
+          >
             派单
           </el-button>
-          <el-button v-if="row.status !== 'closed'" size="small" type="danger" plain @click="onTransition(row, 'close')">
-            关闭
+          <!-- 独立验收侧（管理员专属，服务端校验验收人≠最终处理人）：取代旧「直接关闭」 -->
+          <el-button v-if="canAccept && row.status === 'resolved'" size="small" type="danger" plain @click="onCloseAcceptance(row)">
+            验收关闭
+          </el-button>
+          <el-button v-if="canAccept && row.status === 'resolved'" size="small" type="primary" plain @click="onReopen(row)">
+            重开处理
+          </el-button>
+          <el-button v-if="canAccept && (row.status === 'open' || row.status === 'processing')" size="small" type="danger" plain @click="onCancel(row)">
+            取消关单
           </el-button>
           <el-button size="small" text type="primary" @click="openDetail(row)">详情</el-button>
         </template>
@@ -167,14 +181,16 @@ import { subscribeRealtime } from '@/api/realtime'
 import { useUserStore } from '@/stores/user'
 import { onUnmounted } from 'vue'
 
-// 流转留痕 action 是后端英文动词（WorkOrderService：create/assign/start/resolve/close），
-// 时间线展示中文映射，未知动作原样兜底
+// 流转留痕 action 是后端英文动词（WorkOrderService：create/assign/start/resolve/close/cancel/reopen），
+// 时间线展示中文映射，未知动作原样兜底（close 新语义为「验收关闭」，历史直关记录沿用同标签）
 const ACTION_LABELS: Record<string, string> = {
   create: '创建工单',
   assign: '派单',
   start: '开始处理',
   resolve: '处理完毕',
-  close: '关闭工单'
+  close: '验收关闭',
+  cancel: '取消关单',
+  reopen: '重开处理'
 }
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
@@ -184,7 +200,7 @@ const createVisible = ref(false)
 const detailVisible = ref(false)
 const saving = ref(false)
 const sites = ref<Site[]>([])
-const detail = ref<{ order: WorkOrder; events: unknown[] } | null>(null)
+const detail = ref<{ order: WorkOrder; events: WorkOrderEvent[] } | null>(null)
 
 /** 站点名映射（列表站点列；站点未加载时降级 #id） */
 function siteName(id?: number) {
@@ -215,11 +231,16 @@ function loadUsers() {
       /* 无用户列表权限：保持 #id 降级 */
     })
 }
-loadUsers()
-
 const userStore = useUserStore()
-/** 后端 /{id}/assign 限 SUPER_ADMIN|admin；前端同口径隐藏入口，避免普通用户点了才 403 */
+/** 建单、派单和处理人字典接口均要求管理员角色。 */
 const canAssign = computed(() => userStore.isAdmin || userStore.isSuperAdmin)
+if (canAssign.value) void loadUsers()
+/** 验收侧动作（验收关闭/取消关单/重开处理）同为管理员专属（服务端 isAdminActor 校验） */
+const canAccept = canAssign
+/** 执行侧按当前指派身份判定，管理员也须获指派。 */
+function canOperate(row: WorkOrder) {
+  return row.assigneeId != null && row.assigneeId === userStore.userInfo.id
+}
 const assignOptions = computed(() =>
   Object.entries(userNames.value)
     .filter(([, name]) => !!name)
@@ -281,10 +302,7 @@ async function onSave() {
   }
 }
 
-async function onTransition(row: WorkOrder, action: 'start' | 'close') {
-  if (action === 'close') {
-    await ElMessageBox.confirm(`关闭工单「${row.title}」？`, '确认', { type: 'warning' })
-  }
+async function onTransition(row: WorkOrder, action: 'start') {
   await transitionWorkOrder(row.id!, action)
   ElMessage.success('已更新')
   refresh()
@@ -296,6 +314,54 @@ async function onResolve(row: WorkOrder) {
   })
   await transitionWorkOrder(row.id!, 'resolve', value)
   ElMessage.success('已处理完毕')
+  refresh()
+}
+
+/** 从留痕读取末次提交人，兼容旧工单的指派人与提交人不同。最终验收仍由服务端校验。 */
+async function onCloseAcceptance(row: WorkOrder) {
+  if (row.id == null) return
+  const current = await getWorkOrder(row.id).catch(() => null)
+  if (!current) return
+  if (current.order.status !== 'resolved') {
+    ElMessage.warning('工单已更新，请刷新后重试')
+    refresh()
+    return
+  }
+  const lastResolve = current.events.filter((event) => event.action === 'resolve').sort((a, b) => b.id - a.id)[0]
+  if (!lastResolve || lastResolve.operatorId === userStore.userInfo.id) {
+    ElMessage.warning('验收人须不同于最终处理人')
+    return
+  }
+  const { value } = await ElMessageBox.prompt('请填写验收说明（必填；验收人须不同于最终处理人）', `验收关闭：${row.title}`, {
+    confirmButtonText: '确认验收',
+    inputValidator: (v: string) => (v && v.trim() ? true : '验收说明不能为空')
+  })
+  await transitionWorkOrder(row.id!, 'close', value)
+  ElMessage.success('已验收关闭')
+  refresh()
+}
+
+/** 取消关单（管理员专属）：原因必填，取代旧「直接关闭」 */
+async function onCancel(row: WorkOrder) {
+  const { value } = await ElMessageBox.prompt('请填写取消原因（必填）', `取消关单：${row.title}`, {
+    confirmButtonText: '确认取消',
+    type: 'warning',
+    inputValidator: (v: string) => (v && v.trim() ? true : '取消原因不能为空')
+  })
+  await transitionWorkOrder(row.id!, 'cancel', value)
+  ElMessage.success('已取消关单')
+  refresh()
+}
+
+/** 重开处理（管理员专属）：原因必填，resolved→processing 返工回路 */
+async function onReopen(row: WorkOrder) {
+  const { value } = await ElMessageBox.prompt('请填写重开原因（必填）', `重开处理：${row.title}`, {
+    confirmButtonText: '确认重开',
+    type: 'warning',
+    inputValidator: (v: string) => (v && v.trim() ? true : '重开原因不能为空')
+  })
+  await transitionWorkOrder(row.id!, 'reopen', value)
+  ElMessage.success('已重开处理')
   refresh()
 }
 

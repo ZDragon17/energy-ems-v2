@@ -45,8 +45,12 @@ export function createFromAlert(alertRecordId: number, data?: { title?: string; 
   return request.post<unknown, WorkOrder>(`/work-orders/from-alert/${alertRecordId}`, data ?? {})
 }
 
-/** 状态流转：action=start/resolve/close（resolve 须带 note） */
-export function transitionWorkOrder(id: number, action: 'start' | 'resolve' | 'close', note?: string) {
+/** 状态流转：action=start/resolve/close(验收关闭)/cancel(取消关单)/reopen(重开处理)；resolve/close/cancel/reopen 须带 note */
+export function transitionWorkOrder(
+  id: number,
+  action: 'start' | 'resolve' | 'close' | 'cancel' | 'reopen',
+  note?: string
+) {
   return request.post<unknown, WorkOrder>(`/work-orders/${id}/transition`, { action, note })
 }
 

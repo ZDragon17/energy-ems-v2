@@ -19,7 +19,7 @@ public class WorkOrder implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** 状态机（WorkOrderService.TRANSITIONS） */
+    /** 状态机（WorkOrderService.ALLOWED_ACTIONS） */
     public static final String OPEN = "open";
     public static final String PROCESSING = "processing";
     public static final String RESOLVED = "resolved";
