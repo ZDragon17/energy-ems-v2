@@ -58,6 +58,9 @@ public class VppSettlementService {
     /** 当前有效版本 */
     public static final String LIFECYCLE_CURRENT = "current";
 
+    /** V80 预留：结算基线按调度填报值（当前唯一口径） */
+    public static final String BASELINE_REPORTED = "reported";
+
     /** 历史版本（永久可查） */
     public static final String LIFECYCLE_SUPERSEDED = "superseded";
 
@@ -176,6 +179,9 @@ public class VppSettlementService {
         s.setCapacityPriceUsed(capacityPrice);
         s.setEnergyPriceUsed(energyPrice);
         s.setPriceSource(priceSource);
+        // V80 预留：结算基线当前恒按调度填报值（reported）；实测基线（metered）
+        // 算法落地后从此处区分，报表口径见 inputSnapshot.algo。
+        s.setBaselineSource(BASELINE_REPORTED);
         s.setBillVersion(1);
         s.setLifecycle(LIFECYCLE_CURRENT);
         s.setInputSnapshot(snapshot);
@@ -351,6 +357,7 @@ public class VppSettlementService {
         next.setCapacityPriceUsed(current.getCapacityPriceUsed());
         next.setEnergyPriceUsed(current.getEnergyPriceUsed());
         next.setPriceSource(current.getPriceSource());
+        next.setBaselineSource(current.getBaselineSource());
         next.setBillVersion(current.getBillVersion() + 1);
         next.setLifecycle(LIFECYCLE_CURRENT);
         next.setReversedOf(current.getId());

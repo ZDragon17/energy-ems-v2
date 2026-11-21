@@ -46,6 +46,9 @@ public class VppSettlement {
     /** 单价来源：signing=签约行级单价 / fallback=签约无单价回退旧固定价（V18 落库） */
     private String priceSource;
 
+    /** 基线来源：reported=按调度填报值 / metered=按实测基线（V80 预留，当前恒 reported） */
+    private String baselineSource;
+
     /** 同签约同周期版本号，从 1 起递增（V62） */
     private Integer billVersion;
 
