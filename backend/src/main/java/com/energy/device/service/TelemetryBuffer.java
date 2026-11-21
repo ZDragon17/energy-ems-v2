@@ -69,6 +69,11 @@ public class TelemetryBuffer {
     @Value("${energy.telemetry.flush-batch:500}")
     private int flushBatch;
 
+    /** 单轮冲刷最多批数（复审 PF-01）：8×500=4000 帧/500ms=8000 帧/s 应用层吞吐，
+     * 队列清空即止——原单批 500 使应用层吞吐封顶 1000 帧/s（约 5000 设备即触顶丢计费原始数据） */
+    @Value("${energy.telemetry.flush-max-batches:8}")
+    private int flushMaxBatches;
+
     /** 设备注册缓存 TTL（毫秒） */
     private static final long DEVICE_CACHE_TTL_MS = 5 * 60 * 1000L;
     /** 未知 SN 负缓存 TTL（毫秒） */
@@ -151,34 +156,39 @@ public class TelemetryBuffer {
      * 冲刷一轮：把队列内容批量落库（由 {@link #flushScheduler} 按 fixedDelay 触发）。
      */
     public void flush() {
-        List<TelemetryReportRequest> batch = new ArrayList<>(flushBatch);
-        queue.drainTo(batch, flushBatch);
-        metrics.setBufferUsage(queue.size());
-        if (batch.isEmpty()) {
-            return;
-        }
-        long started = System.nanoTime();
-        try {
-            persistBatch(batch);
-        } catch (Exception e) {
-            // 批写失败整批回灌队列尾（下一轮重试）；队列满则按 QoS0 丢弃并计数
-            log.error("telemetry batch persist failed, requeue {} frames", batch.size(), e);
-            int back = 0;
-            for (TelemetryReportRequest req : batch) {
-                if (queue.offer(req)) {
-                    back++;
-                } else {
-                    metrics.telemetryDropped();
-                    droppedCount.incrementAndGet();
+        // 复审 PF-01：单轮抽干至多 flushMaxBatches 批，队列清空即止——
+        // 原单批实现把应用层吞吐封顶在 flushBatch/flushInterval（1000 帧/s），
+        // 高峰期队列 20000 帧仅约 20s 缓冲即开始丢计费原始数据
+        for (int round = 0; round < Math.max(1, flushMaxBatches); round++) {
+            List<TelemetryReportRequest> batch = new ArrayList<>(flushBatch);
+            queue.drainTo(batch, flushBatch);
+            metrics.setBufferUsage(queue.size());
+            if (batch.isEmpty()) {
+                return;
+            }
+            long started = System.nanoTime();
+            try {
+                persistBatch(batch);
+            } catch (Exception e) {
+                // 批写失败整批回灌队列尾（下一轮重试）；队列满则按 QoS0 丢弃并计数
+                log.error("telemetry batch persist failed, requeue {} frames", batch.size(), e);
+                int back = 0;
+                for (TelemetryReportRequest req : batch) {
+                    if (queue.offer(req)) {
+                        back++;
+                    } else {
+                        metrics.telemetryDropped();
+                        droppedCount.incrementAndGet();
+                    }
                 }
+                if (back < batch.size()) {
+                    log.warn("requeue full, dropped {} frames on retry", batch.size() - back);
+                }
+                return;
             }
-            if (back < batch.size()) {
-                log.warn("requeue full, dropped {} frames on retry", batch.size() - back);
-            }
-            return;
+            metrics.telemetryFlushed(batch.size(), System.nanoTime() - started);
+            notifyRealtimeTick(batch.size());
         }
-        metrics.telemetryFlushed(batch.size(), System.nanoTime() - started);
-        notifyRealtimeTick(batch.size());
     }
 
     /**

@@ -72,11 +72,25 @@ public class MonthlyDemandService {
         return new FormalDemand(maxKw, price);
     }
 
-    /** 月内逐日需量价必须存在且一致（不含 38 元缺省兜底） */
+    /**
+     * 月内逐日需量价必须存在且一致（不含 38 元缺省兜底）。
+     * <p>复审 PF-02：按「生效方案+快照」memo 化——价通常整月不变，同一取价源连续日期
+     * 复用上次结果，把 31×3 次查询压到常数级；跨月/换价时自动失效重取。</p>
+     */
     private BigDecimal resolveMonthPrice(Long siteId, YearMonth ym) {
         BigDecimal monthPrice = null;
+        String lastSourceKey = null;
+        BigDecimal lastPrice = null;
         for (LocalDate d = ym.atDay(1); !d.isAfter(ym.atEndOfMonth()); d = d.plusDays(1)) {
-            BigDecimal price = resolveDemandPrice(siteId, d);
+            String sourceKey = resolveDemandPriceSourceKey(siteId, d);
+            BigDecimal price;
+            if (sourceKey != null && sourceKey.equals(lastSourceKey) && lastPrice != null) {
+                price = lastPrice;
+            } else {
+                price = resolveDemandPrice(siteId, d);
+                lastSourceKey = sourceKey;
+                lastPrice = price;
+            }
             if (price == null || price.signum() <= 0) {
                 throw new BusinessException(422, "站点 " + siteId + " " + d
                         + " 无明确需量价(tariff_demand max 或费率快照缺失)，拒绝出具正式月单");
@@ -89,6 +103,16 @@ public class MonthlyDemandService {
             }
         }
         return monthPrice;
+    }
+
+    /** 取价源标识（快照价/方案 id）：相同视为同价源，跨日 memo 复用。 */
+    private String resolveDemandPriceSourceKey(Long siteId, LocalDate date) {
+        TariffSnapshotView snap = tariffSnapshotService.findForDate(siteId, date);
+        if (snap != null && snap.demandPricePerKw() != null) {
+            return "snap:" + snap.demandPricePerKw();
+        }
+        TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
+        return scheme == null ? null : "scheme:" + scheme.getId();
     }
 
     /** 单日明确需量价：快照优先，回退 tariff_demand 活表；均缺返回 null（绝不回退 38） */

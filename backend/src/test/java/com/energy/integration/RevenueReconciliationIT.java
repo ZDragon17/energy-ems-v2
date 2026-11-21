@@ -262,6 +262,27 @@ class RevenueReconciliationIT extends AbstractIT {
     }
 
     @Test
+    void should_rejectRecalc_when_periodLocked() {
+        // 复审 X-01/W4-03：封账月收益不可重写（电费链三道闸的对称闸）
+        LocalDate d = LocalDate.now().minusDays(3);
+        java.sql.Date start = java.sql.Date.valueOf(d.withDayOfMonth(1));
+        java.sql.Date end = java.sql.Date.valueOf(d.withDayOfMonth(1).plusMonths(1).minusDays(1));
+        jdbcTemplate.update(
+                "INSERT INTO billing_period (tenant_id, site_id, period_type, period_start, period_end, status) "
+                        + "VALUES (1, ?, 'natural_month', ?, ?, 'locked')", SITE_ID, start, end);
+        try {
+            com.energy.common.exception.BusinessException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                    com.energy.common.exception.BusinessException.class,
+                    () -> revenueService.calculateDaily(SITE_ID, d));
+            org.junit.jupiter.api.Assertions.assertEquals(409, ex.getCode());
+            org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("封账"), ex.getMessage());
+        } finally {
+            jdbcTemplate.update("DELETE FROM billing_period WHERE site_id = ? AND status = 'locked' "
+                    + "AND period_start = ?", SITE_ID, start);
+        }
+    }
+
+    @Test
     void should_allowRecalc_when_telemetryStillPresent() {
         LocalDate oldDate = LocalDate.now().minusDays(200);
         // 当日有遥测（走查夹具形态）：数据感知守卫放行正常重算

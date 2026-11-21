@@ -49,6 +49,15 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class VppSettlementService {
 
+    /**
+     * 口径声明（复审 X-04，勾稽专项）：VPP 电量补偿与收益账的套利收益、需量节省
+     * <b>互不感知、可对同一物理放电三账各记一次</b>——VPP 响应时段放电可同时产出
+     * 峰谷套利（收益账）、削峰需量节省（收益账）与 VPP 电量补偿（本账，0.5 元/kWh），
+     * 无任何去重字段或排除规则。是否对「已纳入 VPP 响应的时段」停记套利/需量节省，
+     * 属业务边界决策（见 TECH-DEBT 第三轮遗留批 X-04 行），接入方/报表消费方
+     * 合计三账前必须先做边界确认。
+     */
+
     /** 容量补偿单价：15 元/kW·月 */
     public static final BigDecimal CAPACITY_PRICE_PER_KW = new BigDecimal("15");
 

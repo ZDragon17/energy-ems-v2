@@ -52,6 +52,9 @@ public class BillingMeterScope {
             selected = candidates;
         }
         List<String> sorted = selected.stream().sorted().toList();
+        // 复审 W4-02 复核回退：registered 含软删表是有意设计——换表站点的 NULL-scope 存量
+        // 日单存在真实歧义（当年可能用已删的分表计费），BillingWalkthroughIT 断言 422 +
+        // 逃生通道（恢复歧义表 → 日单重算 v2 → 出月单）为刻意语义，不可放宽
         return new Scope(sorted, candidates.size() == 1 && registered.size() == 1,
                 objectMapper.valueToTree(sorted).toString());
     }

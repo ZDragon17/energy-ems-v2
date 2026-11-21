@@ -383,9 +383,16 @@ async function refreshLayout() {
   }
 }
 usePolling(() => void refreshLayout(), 60_000)
-// SSE 实时刷新信号（遥测冲刷 ≥1s 一次）：推到即重拉，轮询保留为断线降级
+// SSE 实时刷新信号（遥测冲刷 ≥1s 一次）：推到即重拉，轮询保留为断线降级。
+// 复审 PF-04：tick 节流到 ≥5s——原每 tick 全量重拉 5 接口（后端合计 ~15 SQL + O(设备)
+// Redis 串行点查），7×24 投屏即每屏 5-6 req/s
+let lastTickLoad = 0
 const offRealtime = subscribeRealtime((event) => {
-  if (event === 'telemetry.tick') void loadData()
+  if (event !== 'telemetry.tick') return
+  const now = Date.now()
+  if (now - lastTickLoad < 5000) return
+  lastTickLoad = now
+  void loadData()
 })
 
 function onResize() {

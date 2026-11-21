@@ -206,7 +206,9 @@ public class BillMonthlyService {
             boolean valid = scope == null ? current != null && current.legacyUnambiguous() : expected.equals(scope);
             if (!valid) {
                 throw new BusinessException(422, "日账单 " + day.getBillDate()
-                        + " 的计量范围未确认或与月账单口径不一致，请核对");
+                        + " 的计量范围未确认或与月账单口径不一致：站点存在多块活跃电表且未配置进线表"
+                        + "（energy.billing.metering.meters-by-site）。如需对历史月份出账，"
+                        + "请先配置进线表后对该月日账单重算（billVersion+1）以确认计量范围");
             }
         }
         return allRecorded ? expected : null;

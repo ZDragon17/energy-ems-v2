@@ -165,23 +165,33 @@ public class TelemetryRevenueInputAssembler {
         System.arraycopy(meterSns.toArray(), 0, params, 0, meterSns.size());
         params[meterSns.size()] = Timestamp.valueOf(dayStart);
         params[meterSns.size() + 1] = Timestamp.valueOf(dayEnd);
-        // 实际需量：各电表窗口平均最大值之和（多表进线按需量口径相加）
+        // 实际需量：逐表「15 分钟窗口平均的当日最大值」求和（复审 X-02：原 SQL 把多表
+        // 同桶读数混池平均，与月需量计费 MonthlyDemandService 的逐表求和口径矛盾，
+        // 双表站点需量差 N 倍）。多表时储能出力归属不可知，基线按实际计（宁少计）
         Double actual = jdbcTemplate.queryForObject(
-                "SELECT COALESCE(MAX(b.kw), 0) FROM ("
-                        + "SELECT (extract(epoch FROM time)::int / 900) * 900 AS bucket, "
+                "SELECT COALESCE(SUM(pm.kw), 0) FROM ("
+                        + "SELECT device_sn, MAX(b.kw) AS kw FROM ("
+                        + "SELECT device_sn, (extract(epoch FROM time)::int / 900) * 900 AS bucket, "
                         + "AVG(GREATEST(value, 0)) AS kw "
                         + "FROM device_telemetry WHERE device_sn IN (" + meterPh + ") "
                         + "AND metric = 'activePower' AND time >= ? AND time < ? "
-                        + "GROUP BY 1) b",
+                        + "GROUP BY device_sn, bucket) b GROUP BY device_sn) pm",
                 Double.class, params);
         if (actual == null || actual <= 0) {
             return null;
         }
-        // 基线需量：逐桶把储能出力加回电表负荷后取最大
         List<String> pcsSns = findSnsByCategory(siteId, "pcs");
         if (pcsSns.isEmpty()) {
             return new DemandWindow(actual, actual);
         }
+        if (meterSns.size() > 1) {
+            // 复审 X-02：多表未配置进线表时无法把储能出力归属到具体电表，
+            // 基线=实际（节省按 0，宁少计）；配置进线表后由月需量口径接管
+            log.warn("需量节省测算：站点 {} 有 {} 块电表且未配置进线表，储能出力归属不可知，"
+                    + "节省按 0 计（宁少计）", siteId, meterSns.size());
+            return new DemandWindow(actual, actual);
+        }
+        // 基线需量（单表）：逐桶把储能出力加回电表负荷后取最大（单表下逐表=池化，口径一致）
         String pcsPh = String.join(",", java.util.Collections.nCopies(pcsSns.size(), "?"));
         Object[] pparams = new Object[pcsSns.size() + 2];
         System.arraycopy(pcsSns.toArray(), 0, pparams, 0, pcsSns.size());

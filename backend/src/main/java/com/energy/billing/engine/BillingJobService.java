@@ -246,6 +246,11 @@ public class BillingJobService {
      * @return 任务记录
      */
     public BillingJobRecord runDailyRevenue(Long siteId, LocalDate date, int billVersion) {
+        // 复审 X-01/W4-03：封账月收益不可重写（与 runDailyBill 的账期锁同口径）
+        if (periodService.isLocked(siteId, date)) {
+            throw new BusinessException(409, "账期 " + date + " 所在账期已封账（locked），收益不可重写");
+        }
+
         return executeIdempotent("daily_revenue", siteId, date.toString(), billVersion, () -> {
             var r = revenueService.calculateDaily(siteId, date);
             return "total=" + r.getTotal();

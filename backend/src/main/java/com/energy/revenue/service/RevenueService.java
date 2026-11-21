@@ -12,6 +12,7 @@ import com.energy.revenue.dto.InvestmentResponse;
 import com.energy.revenue.entity.RevenueDaily;
 import com.energy.revenue.mapper.RevenueDailyMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +20,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 收益服务。
@@ -57,6 +59,14 @@ public class RevenueService {
             throw new BusinessException("siteId 与 date 不能为空");
         }
         TenantContext.assertSiteVisible(siteId);
+        // 复审 X-01/W4-03：封账月收益不可重写——电费链在封账月有三道闸（日单 isLocked +
+        // 月单存在 409 + 月单重算 409），收益链此前无同等闸，封账月的套利/需量节省/服务费
+        // 会被手工重算静默改写且无版本留痕，月度勾稽（composition 卡片）事后漂移。
+        // 按表直查 billing_period（同 alert 域模式）：revenue→billing 反向依赖会成模块环
+        if (periodLocked(siteId, date)) {
+            throw new BusinessException(409, "账期 " + date + " 所在账期已封账（locked），收益不可重写；"
+                    + "如需修正请走财务更正流程");
+        }
 
         // ---- 真实输入：device_telemetry / tariff 聚合（缺失项回退 0，见装配器 log.warn） ----
         TelemetryRevenueInput input = telemetryAssembler.assemble(siteId, date);
@@ -136,14 +146,14 @@ public class RevenueService {
             throw new BusinessException("siteId 不能为空");
         }
         TenantContext.assertSiteVisible(siteId);
-        List<RevenueDaily> all = revenueDailyMapper.selectList(new LambdaQueryWrapper<RevenueDaily>()
-                .eq(RevenueDaily::getSiteId, siteId));
-        BigDecimal sum = BigDecimal.ZERO;
-        int days = 0;
-        for (RevenueDaily d : all) {
-            sum = sum.add(nz(d.getTotal()));
-            days++;
-        }
+        // 复审 PF-05：SQL 聚合替代全量拉行内存求和（历史行数随运营年限单调增长）
+        Map<String, Object> row = revenueDailyMapper.selectMaps(
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<RevenueDaily>()
+                        .eq("site_id", siteId)
+                        .select("COALESCE(SUM(total),0) AS total_sum, COUNT(*) AS day_count"))
+                .stream().findFirst().orElse(Map.of());
+        BigDecimal sum = row.get("total_sum") == null ? BigDecimal.ZERO : new BigDecimal(String.valueOf(row.get("total_sum")));
+        int days = row.get("day_count") == null ? 0 : Integer.parseInt(String.valueOf(row.get("day_count")));
         BigDecimal monthlyAverage = days == 0
                 ? BigDecimal.ZERO
                 : sum.divide(BigDecimal.valueOf(days), 4, RoundingMode.HALF_UP)
@@ -187,29 +197,30 @@ public class RevenueService {
      * @return 三项合计（元，2 位小数）
      */
     public MonthRevenueSummary monthRevenueSummary(Long siteId, java.time.YearMonth month) {
-        LambdaQueryWrapper<RevenueDaily> q = new LambdaQueryWrapper<>();
+        // 复审 PF-05：SQL 聚合替代全量拉行（整月×全部可见站点，千站=3.1 万行/请求）
+        com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<RevenueDaily> sq =
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<>();
         if (siteId != null) {
-            q.eq(RevenueDaily::getSiteId, siteId);
+            sq.eq("site_id", siteId);
         } else {
             java.util.Set<Long> visible = TenantContext.getVisibleSiteIds();
             if (visible != null) {
-                q.in(RevenueDaily::getSiteId, visible.isEmpty() ? java.util.Set.of(-1L) : visible);
+                sq.in("site_id", visible.isEmpty() ? java.util.Set.of(-1L) : visible);
             }
         }
-        q.ge(RevenueDaily::getRevenueDate, month.atDay(1));
-        q.le(RevenueDaily::getRevenueDate, month.atEndOfMonth());
-        BigDecimal arbitrage = BigDecimal.ZERO;
-        BigDecimal demandSave = BigDecimal.ZERO;
-        BigDecimal service = BigDecimal.ZERO;
-        for (RevenueDaily d : revenueDailyMapper.selectList(q)) {
-            arbitrage = arbitrage.add(nz(d.getArbitrageFee()));
-            demandSave = demandSave.add(nz(d.getDemandSaveFee()));
-            service = service.add(nz(d.getServiceFee()));
-        }
+        sq.ge("revenue_date", month.atDay(1)).le("revenue_date", month.atEndOfMonth())
+                .select("COALESCE(SUM(arbitrage_fee),0) AS arbitrage_sum, "
+                        + "COALESCE(SUM(demand_save_fee),0) AS demand_sum, "
+                        + "COALESCE(SUM(service_fee),0) AS service_sum");
+        List<Map<String, Object>> rows = revenueDailyMapper.selectMaps(sq);
+        Map<String, Object> r = rows.isEmpty() ? Map.of() : rows.get(0);
         return new MonthRevenueSummary(
-                arbitrage.setScale(2, RoundingMode.HALF_UP),
-                demandSave.setScale(2, RoundingMode.HALF_UP),
-                service.setScale(2, RoundingMode.HALF_UP));
+                r.get("arbitrage_sum") == null ? BigDecimal.ZERO
+                        : new BigDecimal(String.valueOf(r.get("arbitrage_sum"))).setScale(2, RoundingMode.HALF_UP),
+                r.get("demand_sum") == null ? BigDecimal.ZERO
+                        : new BigDecimal(String.valueOf(r.get("demand_sum"))).setScale(2, RoundingMode.HALF_UP),
+                r.get("service_sum") == null ? BigDecimal.ZERO
+                        : new BigDecimal(String.valueOf(r.get("service_sum"))).setScale(2, RoundingMode.HALF_UP));
     }
 
     /**
@@ -220,6 +231,19 @@ public class RevenueService {
      * @param serviceFee    服务费收入
      */
     public record MonthRevenueSummary(BigDecimal arbitrageFee, BigDecimal demandSaveFee, BigDecimal serviceFee) {
+    }
+
+    /**
+     * 账期是否封账（复审 X-01）：与 {@code BillingPeriodService.isLocked} 同一查询语义
+     * （site_id + status='locked' + [period_start, period_end] 覆盖 date），
+     * 按表直查避免 revenue→billing 新增依赖方向（billing→revenue 已存在）。
+     */
+    private boolean periodLocked(Long siteId, LocalDate date) {
+        Integer cnt = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM billing_period WHERE site_id = ? AND status = 'locked' "
+                        + "AND period_start <= ? AND period_end >= ?",
+                Integer.class, siteId, java.sql.Date.valueOf(date), java.sql.Date.valueOf(date));
+        return cnt != null && cnt > 0;
     }
 
     /** 当日站点任一设备是否上报过遥测（数据感知守卫：有遥测即放行重算）。 */

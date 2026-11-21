@@ -920,10 +920,14 @@ public class DashboardQueryService {
         List<String> sns = chargers.stream().map(DeviceInstance::getSn).toList();
         String placeholders = placeholders(sns.size());
         Map<String, Map<String, Object>> latestBySn = new LinkedHashMap<>();
-        // 每桩取最新一条 chargingPower 读数（含时间供新鲜度判断）
+        // 每桩取最新一条 chargingPower 读数（含时间供新鲜度判断）。
+        // 复审 PF-03：加 2 天时间下界——原查询扫全历史（DISTINCT ON 需整段有序读），
+        // 随历史线性劣化且被桩监控页 1Hz tick 放大；最新读数不可能早于 2 天前
+        // （超 2 天视为离线，新鲜度判断语义不变）
         for (Map<String, Object> row : jdbcTemplate.queryForList(
                 "SELECT DISTINCT ON (device_sn) device_sn, value, time FROM device_telemetry "
                         + "WHERE device_sn IN (" + placeholders + ") AND metric = 'chargingPower' "
+                        + "AND time >= now() - interval '2 days' "
                         + "ORDER BY device_sn, time DESC", sns.toArray())) {
             latestBySn.put((String) row.get("device_sn"), row);
         }

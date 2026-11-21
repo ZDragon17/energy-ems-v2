@@ -37,6 +37,10 @@ class RevenueServiceTest {
     @Mock
     private TelemetryRevenueInputAssembler telemetryAssembler;
 
+    /** 复审 PF-05：investment/monthRevenueSummary 改 SQL 聚合——mock 聚合行 */
+    @Mock
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @InjectMocks
     private RevenueService revenueService;
 
@@ -56,8 +60,8 @@ class RevenueServiceTest {
         Site site = new Site();
         site.setId(1L);
         when(siteMapper.selectById(1L)).thenReturn(site);
-        when(revenueDailyMapper.selectList(any())).thenReturn(
-                List.of(daily(1, "100.00", "10.00"), daily(2, "60.00", "8.00")));
+        when(revenueDailyMapper.selectMaps(any())).thenReturn(List.of(
+                java.util.Map.of("total_sum", "160.00", "day_count", 2)));
 
         InvestmentResponse resp = revenueService.investment(1L);
 
@@ -78,8 +82,8 @@ class RevenueServiceTest {
         site.setId(1L);
         site.setInitialInvestment(new BigDecimal("1200000"));
         when(siteMapper.selectById(1L)).thenReturn(site);
-        when(revenueDailyMapper.selectList(any())).thenReturn(
-                List.of(daily(1, "1000.00", "100.00")));
+        when(revenueDailyMapper.selectMaps(any())).thenReturn(List.of(
+                java.util.Map.of("total_sum", "1000.00", "day_count", 1)));
 
         InvestmentResponse resp = revenueService.investment(1L);
 
@@ -100,7 +104,10 @@ class RevenueServiceTest {
         RevenueDaily b = daily(2, "60.00", "8.00");
         b.setArbitrageFee(new BigDecimal("0.005"));
         b.setDemandSaveFee(new BigDecimal("2.50"));
-        when(revenueDailyMapper.selectList(any())).thenReturn(List.of(a, b));
+        when(revenueDailyMapper.selectMaps(any())).thenReturn(List.of(java.util.Map.of(
+                "arbitrage_sum", "12.350",
+                "demand_sum", "3.50",
+                "service_sum", "18.005")));
 
         RevenueService.MonthRevenueSummary summary = revenueService.monthRevenueSummary(1L, YearMonth.now());
 

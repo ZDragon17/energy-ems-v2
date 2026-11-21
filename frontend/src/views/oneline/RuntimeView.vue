@@ -191,8 +191,15 @@ onMounted(() => {
 })
 
 usePolling(() => void loadValues(), 60_000)
+// 复审 PF-07：tick 节流到 ≥5s——原每 tick 触发 (N+1) 请求（全量设备列表 + 逐台 state），
+// N 设备站点 = (N+1) req/s 的前端风暴；valuesInFlight 只防重叠不限频
+let lastTickLoad = 0
 const offRealtime = subscribeRealtime((event) => {
-  if (event === 'telemetry.tick') void loadValues()
+  if (event !== 'telemetry.tick') return
+  const now = Date.now()
+  if (now - lastTickLoad < 5000) return
+  lastTickLoad = now
+  void loadValues()
 })
 
 onBeforeUnmount(() => {
