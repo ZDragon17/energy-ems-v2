@@ -70,7 +70,9 @@ async function load() {
   error.value = ''
   try {
     device.value = await getDevice(deviceId.value)
-    products.value = await getProducts()
+    // 产品接口需 storage/evcs 模块权限，未开通模块的租户会 403：降级为空数组按空处理
+    // （isPcs=false 仅隐藏"运行模式"卡片），设备档案本身不受影响、也不误报整页错误
+    products.value = await getProducts().catch(() => [])
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   }

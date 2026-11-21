@@ -50,7 +50,7 @@
           <el-input v-model="form.name" placeholder="如 电池过放保护（SOC < 15%）" />
         </el-form-item>
         <el-form-item label="指标" required>
-          <el-input v-model="form.metric" placeholder="如 soc / powerKw / cellTempMax" />
+          <el-input v-model="form.metric" placeholder="如 soc / activePower / temperature" />
         </el-form-item>
         <el-form-item label="比较条件" required>
           <div class="cond-row">

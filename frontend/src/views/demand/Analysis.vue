@@ -24,18 +24,36 @@
 
       <template v-if="summary.data.value">
         <el-row :gutter="16" style="margin-top: 12px">
-          <el-col :span="8">
-            <div class="stat"><div class="stat-num">¥ {{ fmtMoney(summary.data.value.demandFee) }}</div><div class="stat-label">需量电费合计</div></div>
+          <el-col :span="6">
+            <div class="stat"><div class="stat-num">¥ {{ fmtMoney(summary.data.value.demandFee) }}</div><div class="stat-label">日单需量费（日单不计，恒 0）</div></div>
           </el-col>
-          <el-col :span="8">
+          <el-col :span="6">
+            <div class="stat"><div class="stat-num">¥ {{ fmtMoney(summary.data.value.formalDemandFee) }}</div><div class="stat-label">正式月需量费合计</div></div>
+          </el-col>
+          <el-col :span="6">
             <div class="stat"><div class="stat-num">¥ {{ fmtMoney(summary.data.value.energyFee) }}</div><div class="stat-label">电度电费合计</div></div>
           </el-col>
-          <el-col :span="8">
-            <div class="stat"><div class="stat-num">{{ summary.data.value.billDays }}</div><div class="stat-label">账单天数</div></div>
+          <el-col :span="6">
+            <div class="stat"><div class="stat-num">{{ demandPeakKw ?? '—' }}</div><div class="stat-label">窗口内最大需量（kW）</div></div>
           </el-col>
         </el-row>
-        <p class="note">口径说明：需量电费与电费账单完全一致；功率（kW）级需量曲线将在账单支持后开放。</p>
+        <p class="note">
+          口径说明：F1 业务确认（2026-11-06）日账单只收电度费，需量费按月单独结算——「正式月需量费」取月账单
+          bill_monthly.demand_fee，仅当站点已配置进线表（energy.billing.demand.meters-by-site）后才非 0；
+          需量 kW 曲线来自日账单明细的当日最大需量观测值，老账单无明细时不展示。
+        </p>
 
+        <ChartCard
+          title="日最大需量"
+          subtitle="kW"
+          :loading="series.loading.value"
+          :error="series.error.value"
+          :empty="demandEmpty"
+          :option="demandOption"
+          height="280px"
+          style="margin-top: 8px"
+          @retry="reloadAll"
+        />
         <ChartCard
           title="日费用趋势"
           subtitle="元"
@@ -43,7 +61,7 @@
           :error="series.error.value"
           :empty="empty"
           :option="feeOption"
-          height="340px"
+          height="280px"
           style="margin-top: 8px"
           @retry="reloadAll"
         />
@@ -108,6 +126,24 @@ function reloadAll() {
 }
 
 const empty = computed(() => !(series.data.value ?? []).length)
+
+// 需量 kW 曲线：老账单无明细（maxDemandKw=null）时该日留空，不编造 0
+const demandRows = computed(() => (series.data.value ?? []).filter((r) => r.maxDemandKw != null))
+const demandEmpty = computed(() => !demandRows.value.length)
+const demandPeakKw = computed(() => {
+  const rows = demandRows.value
+  return rows.length ? Math.max(...rows.map((r) => r.maxDemandKw as number)).toFixed(1) : null
+})
+
+const demandOption = computed(() => {
+  const rows = series.data.value ?? []
+  return lineChartBase(
+    rows.map((r) => r.date.slice(5)),
+    [
+      { name: '最大需量', type: 'line', smooth: true, symbol: 'none', data: rows.map((r) => r.maxDemandKw), itemStyle: { color: '#f59e0b' } }
+    ]
+  )
+})
 
 const feeOption = computed(() => {
   const rows = series.data.value ?? []

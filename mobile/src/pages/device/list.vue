@@ -88,7 +88,12 @@ function iconColor(tone: string): string {
 async function load() {
   error.value = ''
   try {
-    const [devices, prods] = await Promise.all([getDeviceList(), getProducts()])
+    const [devices, prods] = await Promise.all([
+      getDeviceList(),
+      // 产品接口（GET /api/devices/products）需 storage/evcs 模块权限，未开通模块的租户会 403：
+      // 降级为空列表，设备行退化为默认图标/无类型标注，不影响设备列表主请求（同 home.vue 站点名降级先例）
+      getProducts().catch(() => [])
+    ])
     list.value = devices
     products.value = prods
   } catch (e) {

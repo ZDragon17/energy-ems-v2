@@ -23,7 +23,7 @@
           <text class="grid-value">{{ m.value }}</text>
           <text v-if="m.unit" class="unit">{{ m.unit }}</text>
         </view>
-        <text v-if="m.extra" class="kpi-extra">{{ m.extra }}</text>
+        <text v-if="m.extra" class="kpi-extra" :class="m.extraTone">{{ m.extra }}</text>
       </view>
     </view>
 
@@ -123,41 +123,60 @@ function onBarTap(item: { hour: string; value: number }) {
   uni.showToast({ title: `${item.hour} · ${fmtNum(item.value, 1)} kW`, icon: 'none' })
 }
 
-/** KPI 卡：数值深色主体，语义只上图标（与 Web StatCard 同语言，不再整卡染绿） */
-const kpiCards = computed(() => [
-  {
-    label: '今日收益',
-    value: `¥${fmtNum(overview.value.todayRevenue)}`,
-    unit: '',
-    icon: 'wallet',
-    tone: 'success',
-    extra: ''
-  },
-  {
-    label: '储能 SOC',
-    value: fmtNum(overview.value.soc, 0),
-    unit: '%',
-    icon: 'loop',
-    tone: 'brand',
-    extra: overview.value.socStale ? '读数非实时' : ''
-  },
-  {
-    label: '变压器负荷率',
-    value: fmtNum(overview.value.transformerLoadPct, 1),
-    unit: '%',
-    icon: 'bars',
-    tone: 'warning',
-    extra: overview.value.transformerStale ? '读数非实时' : ''
-  },
-  {
-    label: '今日充电量',
-    value: fmtNum(overview.value.todayChargeKwh),
-    unit: 'kWh',
-    icon: 'download-filled',
-    tone: 'brand',
-    extra: ''
-  }
-])
+/** 今日收益/充电量口径为最近账单日（R79）：dataDate 非今日时副标注提示，与 Web 端 dashboard dateExtra 同语义 */
+function billDateNote(dataDate?: string): string {
+  if (!dataDate) return ''
+  const now = new Date()
+  const today = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0')
+  ].join('-')
+  return dataDate !== today ? `截至 ${dataDate}` : ''
+}
+
+/** KPI 卡：数值深色主体，语义只上图标（与 Web StatCard 同语言，不再整卡染绿）；extraTone 区分副标注配色（gray=数据口径提示 / warning=读数过期） */
+const kpiCards = computed(() => {
+  const note = billDateNote(overview.value.dataDate)
+  return [
+    {
+      label: '今日收益',
+      value: `¥${fmtNum(overview.value.todayRevenue)}`,
+      unit: '',
+      icon: 'wallet',
+      tone: 'success',
+      extra: note,
+      extraTone: 'gray'
+    },
+    {
+      label: '储能 SOC',
+      value: fmtNum(overview.value.soc, 0),
+      unit: '%',
+      icon: 'loop',
+      tone: 'brand',
+      extra: overview.value.socStale ? '读数非实时' : '',
+      extraTone: 'warning'
+    },
+    {
+      label: '变压器负荷率',
+      value: fmtNum(overview.value.transformerLoadPct, 1),
+      unit: '%',
+      icon: 'bars',
+      tone: 'warning',
+      extra: overview.value.transformerStale ? '读数非实时' : '',
+      extraTone: 'warning'
+    },
+    {
+      label: '今日充电量',
+      value: fmtNum(overview.value.todayChargeKwh),
+      unit: 'kWh',
+      icon: 'download-filled',
+      tone: 'brand',
+      extra: note,
+      extraTone: 'gray'
+    }
+  ]
+})
 
 /** uni-icons 颜色取语义色（从 theme.ts 取，与 App.vue token 同源） */
 function iconColor(tone: string): string {
@@ -327,6 +346,11 @@ onPullDownRefresh(async () => {
   font-size: 20rpx;
   color: var(--warning-text);
   margin-top: 8rpx;
+}
+
+/* 数据口径副标注（截至账单日）用中性灰，区别于读数过期的警示色 */
+.kpi-extra.gray {
+  color: var(--text-3);
 }
 
 /* ---- 光伏柱状图 ---- */

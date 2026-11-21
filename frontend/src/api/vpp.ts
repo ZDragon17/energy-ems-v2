@@ -89,9 +89,14 @@ export function terminateSigning(id: number, data: { effectiveDate: string; reas
   return request.post(`/vpp/signings/${id}/terminate`, data)
 }
 
-/** 结算更正预览（V62）：只读，返回补录/冲销差额与新输入指纹 */
+/**
+ * 结算更正预览（V62）：只读，返回补录/冲销差额与新输入指纹。
+ * body 对齐后端 CorrectionPreviewRequest：reason 必填（@NotBlank）；additions 元素
+ * 对齐 CorrectionDispatchInput（dispatchDate/reductionKw/hours，后端无 remark 字段）。
+ */
 export function previewCorrection(id: number, data: {
-  additions: Array<{ dispatchDate: string; reductionKw: number; hours: number; remark?: string }>
+  reason: string
+  additions: Array<{ dispatchDate: string; reductionKw: number; hours: number }>
   voidDispatchIds: number[]
 }) {
   return request.post<unknown, {
@@ -103,12 +108,13 @@ export function previewCorrection(id: number, data: {
   }>(`/vpp/settlements/${id}/corrections/preview`, data)
 }
 
-/** 结算更正提交（V62）：requestId 幂等 + expectedVersion 乐观锁 + 指纹重校 */
+/** 结算更正提交（V62）：requestId 幂等 + expectedVersion 乐观锁 + 指纹重校；body 继承预览请求，reason 必填 */
 export function submitCorrection(id: number, data: {
   requestId: string
   expectedVersion: number
   inputFingerprint: string
-  additions: Array<{ dispatchDate: string; reductionKw: number; hours: number; remark?: string }>
+  reason: string
+  additions: Array<{ dispatchDate: string; reductionKw: number; hours: number }>
   voidDispatchIds: number[]
 }) {
   return request.post<unknown, VppSettlement>(`/vpp/settlements/${id}/corrections`, data)

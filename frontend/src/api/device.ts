@@ -9,8 +9,6 @@ export interface Device {
   sn?: string
   protocol?: string
   status?: string
-  soc?: number
-  powerKw?: number
 }
 
 export type StrategyMode = 'STANDARD_ARBITRAGE' | 'DEMAND_PROTECTION' | 'BACKUP_POWER' | 'CHARGE_FIRST'

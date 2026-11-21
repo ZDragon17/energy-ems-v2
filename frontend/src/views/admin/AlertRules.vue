@@ -61,7 +61,16 @@
       <el-table-column label="设备" width="90">
         <template #default="{ row }">{{ row.deviceId ? `#${row.deviceId}` : '全部' }}</template>
       </el-table-column>
-      <el-table-column prop="metric" label="指标" width="130" />
+      <el-table-column label="指标" width="200">
+        <template #default="{ row }">
+          <span>{{ row.metric }}</span>
+          <!-- metricSourced=null=未计算（模板行）；false=当前无遥测/物模型/寄存器来源，
+               设备尚未上报属正常态，数据到达后自动翻正（复审 P1-11） -->
+          <el-tooltip v-if="row.metricSourced === false" content="该指标当前无数据来源（近30天遥测、物模型、寄存器映射均未声明），设备上报该指标前规则不会触发" placement="top">
+            <el-tag type="warning" size="small" style="margin-left: 4px">待数据</el-tag>
+          </el-tooltip>
+        </template>
+      </el-table-column>
       <el-table-column label="条件" width="160">
         <template #default="{ row }">
           {{ OP_LABELS[row.op] ?? row.op }} {{ row.threshold }}
@@ -136,7 +145,7 @@
           />
         </el-form-item>
         <el-form-item label="指标" required>
-          <el-input v-model="form.metric" placeholder="如 soc / powerKw / cellTempMax" />
+          <el-input v-model="form.metric" placeholder="如 soc / activePower / temperature" />
         </el-form-item>
         <el-form-item label="比较条件" required>
           <div class="cond-row">

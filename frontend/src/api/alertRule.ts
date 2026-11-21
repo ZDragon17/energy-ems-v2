@@ -5,7 +5,7 @@ export interface AlertRule {
   id: number
   siteId?: number
   deviceId?: number
-  /** 监控指标，如 soc / powerKw */
+  /** 监控指标，如 soc / activePower */
   metric: string
   /** 比较符：gt / lt / eq（后端 AlertEvaluator 仅支持这三种） */
   op: string
@@ -21,6 +21,8 @@ export interface AlertRule {
   enabled: number
   /** 展示/评估顺序（画板拖拽排序持久化，小者在前） */
   sort?: number
+  /** 指标数据源标注（列表返回，非提交字段）：null=未计算（模板行）；false=当前无遥测/物模型/寄存器来源（设备上报前不触发） */
+  metricSourced?: boolean | null
 }
 
 export function listAlertRules(siteId?: number) {
