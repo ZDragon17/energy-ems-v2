@@ -1,4 +1,4 @@
-# EMS 数据库备份轮转脚本（M4.3）
+﻿# EMS 数据库备份轮转脚本（M4.3）
 # 用途: pg_dump 全量备份 + 30 天保留轮转; 生产 cron/任务计划每日 02:00 调用
 # 用法: .\backup-rotation.ps1 -PgDumpPath "C:\pg\bin\pg_dump.exe" -DbUrl "energy_ems" -BackupDir "D:\ems-backup"
 # 注意: 凭据从环境变量 PGPASSWORD 读取, 不入脚本不入任务计划参数

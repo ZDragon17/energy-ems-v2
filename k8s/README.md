@@ -76,7 +76,9 @@ kubectl delete -f k8s/ -n energy-ems
 ## 说明
 
 - Service `energy-admin` port 8080 → targetPort 8082：容器内应用监听 8082（SERVER_PORT env），
-  emqx-auth.hocon 回调与 nginx 代理约定均指向 `energy-admin:8080`，经 Service 统一。
+  nginx 代理与 emqx-auth.hocon 回调指向 `energy-admin:8080`（Service 暴露端口）；
+  仓库内 `deploy/emqx/emqx-auth.hocon` 与本目录 configmap-emqx.yaml 同源但端口随部署形态——
+  compose 直连容器端口 8082，K8s 走 Service 端口 8080（见 configmap-emqx.yaml 头部说明）。
 - Ingress 需要集群有 Ingress Controller（如 ingress-nginx），host 按实际域名修改。
 
 ## IEC104 接入（prod）

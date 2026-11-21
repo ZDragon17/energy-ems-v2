@@ -24,11 +24,22 @@ services:
   redis:
     image: redis:7-alpine
     container_name: energy-redis
-    command: redis-server --requirepass ${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}
+    # 密码经容器环境变量注入（$$ 在 YAML 层转义为字面量 $，由容器内 sh 展开），
+    # 不再内嵌进 compose 解析后的 command（docker inspect .Config.Cmd 里看不到）
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}
+    # 注意：字符串形式 command 不经 shell、$VAR 不展开，必须用 sh -c 包一层
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      # requirepass 下无凭证 PING 恒错，必须带密码探活（否则永远 unhealthy）
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # MQTT Broker
   emqx:
@@ -81,7 +92,7 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
       kafka:
         condition: service_healthy
       emqx:
@@ -115,6 +126,12 @@ services:
       # 平台订阅连接凭据（emqx-auth.hocon 超级用户约定；.env 注入，密码不得入库）
       MQTT_USERNAME: ${MQTT_USERNAME:?请在 .env 中设置 MQTT_USERNAME}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?请在 .env 中设置 MQTT_PASSWORD}
+      # 只读日志诊断（logdiag）：默认关闭；开关与外发 webhook 凭据经 .env 注入，
+      # 不透传时容器内永远拿不到启用/外发配置（应用默认 false，安全侧默认）
+      ENERGY_LOGDIAG_ENABLED: ${ENERGY_LOGDIAG_ENABLED:-false}
+      ENERGY_LOGDIAG_EGRESS_ENABLED: ${ENERGY_LOGDIAG_EGRESS_ENABLED:-false}
+      ENERGY_LOGDIAG_WEBHOOK_URL: ${ENERGY_LOGDIAG_WEBHOOK_URL:-}
+      ENERGY_LOGDIAG_WEBHOOK_SECRET: ${ENERGY_LOGDIAG_WEBHOOK_SECRET:-}
     ports:
       - "8082:8082"
     volumes:

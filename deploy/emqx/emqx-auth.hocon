@@ -7,7 +7,7 @@
 # 启用方式（任选其一，均属部署变更，上线前须评审）：
 #   1. 挂载为 /opt/emqx/etc/emqx.conf 的 include 片段，或把下面两段并入 emqx.conf；
 #   2. 在 Dashboard「访问控制」中按相同参数手工创建 HTTP 认证器与 HTTP 授权源。
-# url 中的主机名按部署调整（docker-compose 内为 energy-admin:8080）。
+# url 中的主机名/端口按部署调整（docker-compose 内为 energy-admin:8082，与 SERVER_PORT 一致）。
 
 authentication = [
   {
@@ -15,7 +15,7 @@ authentication = [
     backend = http
     enable = true
     method = post
-    url = "http://energy-admin:8080/api/device-auth/emqx/authn"
+    url = "http://energy-admin:8082/api/device-auth/emqx/authn"
     headers { "content-type" = "application/json" }
     body {
       username = "${username}"
@@ -37,7 +37,7 @@ authorization {
       type = http
       enable = true
       method = post
-      url = "http://energy-admin:8080/api/device-auth/emqx/authz"
+      url = "http://energy-admin:8082/api/device-auth/emqx/authz"
       headers { "content-type" = "application/json" }
       body {
         username = "${username}"
