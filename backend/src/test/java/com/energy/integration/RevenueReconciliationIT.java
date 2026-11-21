@@ -207,6 +207,30 @@ class RevenueReconciliationIT extends AbstractIT {
     }
 
     /**
+     * 复审 B-1 口径：套利只统计 TOU 窗口内的电量——峰段（10 时）充电不计入谷充成本。
+     *
+     * <p>种子：在正常谷充 440 之外，10 时（峰段）追加 100 kWh 充电。旧口径（全天电量
+     * 套谷价）会把套利拉低 30 元（100×0.30 计入成本）；新口径只认谷段窗口内的增量，
+     * 套利仍为 288.00。</p>
+     */
+    @Test
+    void should_ignoreChargeOutsideValleyWindow_when_peakingHourCharging() {
+        // 峰段 10 时充电 100 kWh（谷段为 00:00-08:00，该拍不在窗口内）
+        jdbcTemplate.update(
+                "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'chargeKwh', ?)",
+                Timestamp.valueOf(DATE.atTime(10, 0)), PCS_SN, new BigDecimal("100"));
+
+        RevenueDaily real = revenueService.calculateDaily(SITE_ID, DATE);
+
+        // 套利仍 = 400×1.05 − 440×0.30 = 288.00；窗口外充电不计成本
+        BigDecimal expectArbitrage = new BigDecimal("400").multiply(new BigDecimal("1.05"))
+                .subtract(new BigDecimal("440").multiply(new BigDecimal("0.30")))
+                .setScale(2, RoundingMode.HALF_UP);
+        assertEquals(0, real.getArbitrageFee().compareTo(expectArbitrage),
+                "峰段充电不应按谷价计入成本（B-1 窗口化）");
+    }
+
+    /**
      * Wave C 口径：chargingPower 30s 采样下逐小时 AVG×1h 不放大。
      *
      * <p>种子：DENSE_DATE 10 时恒 50kW，每 30s 一拍（120 拍）。旧口径 SUM×1h 会得

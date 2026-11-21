@@ -1,6 +1,7 @@
 package com.energy.alert.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -66,4 +67,13 @@ public class AlertRule {
 
     /** 是否启用：1 启用 / 0 停用 */
     private Integer enabled;
+
+    /**
+     * 指标数据源标注（非持久化列，list 时按租户指标空间计算，复审 P1-11）：
+     * true=近 30 天遥测/物模型属性/寄存器映射至少一处可供给；
+     * false=当前范围内无任何来源，规则可能永不触发（设备尚未上报/新装设备属正常态，
+     * 数据到达后翻正）；null=未计算（模板行）。
+     */
+    @TableField(exist = false)
+    private Boolean metricSourced;
 }

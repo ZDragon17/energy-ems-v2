@@ -27,7 +27,8 @@ import java.math.BigDecimal;
  * @param chargeKwh          充电桩日充电量（kWh）
  * @param chargeEnergyPrice  充电电费单价（元/kWh，evcs_pricing；无配置=0）
  * @param chargeServicePrice 充电服务费单价（元/kWh，evcs_pricing；无配置=0）
- * @param demandSaveKwh      需量节省量（kW，即基线需量与实际需量之差；无口径=0）
+ * @param demandSaveKw       需量节省量（kW，即基线需量与实际需量之差；无口径=0；
+ *                           名从 kW 实义，勿当 kWh 复用——复审 B-8 命名修正）
  * @param demandPricePerKw   需量单价（元/kW；无配置=0）
  */
 public record TelemetryRevenueInput(
@@ -38,7 +39,7 @@ public record TelemetryRevenueInput(
         double chargeKwh,
         BigDecimal chargeEnergyPrice,
         BigDecimal chargeServicePrice,
-        double demandSaveKwh,
+        double demandSaveKw,
         BigDecimal demandPricePerKw) {
 
     /**

@@ -41,6 +41,8 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
     private final SysUserMapper sysUserMapper;
     private final SysRoleMapper sysRoleMapper;
     private final DeviceInstanceMapper deviceInstanceMapper;
+    /** 删除站点前关联配置清点用（按表直查，同 alert 域模式，避免新增模块依赖方向） */
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     /** 超管登录名 */
     private static final String ADMIN_USERNAME = "admin";
 
@@ -50,13 +52,16 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
      * @param userSiteMapper 用户站点绑定 Mapper
      * @param sysUserMapper  系统用户 Mapper
      * @param deviceInstanceMapper 设备实例 Mapper（删除站点前校验挂载设备）
+     * @param jdbcTemplate 关联配置清点用（删除站点前核对活跃业务配置）
      */
     public SiteServiceImpl(UserSiteMapper userSiteMapper, SysUserMapper sysUserMapper, SysRoleMapper sysRoleMapper,
-                           DeviceInstanceMapper deviceInstanceMapper) {
+                           DeviceInstanceMapper deviceInstanceMapper,
+                           org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
         this.userSiteMapper = userSiteMapper;
         this.sysUserMapper = sysUserMapper;
         this.sysRoleMapper = sysRoleMapper;
         this.deviceInstanceMapper = deviceInstanceMapper;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     /**
@@ -246,7 +251,37 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         if (deviceCount != null && deviceCount > 0) {
             throw new BusinessException(409, "站点下仍有 " + deviceCount + " 台设备，请先移除设备后再删除站点");
         }
+        // 复审 P1-10：删除侧与创建侧对称收口——建站后的活跃业务配置（电价方案/一次图/报表
+        // 模板/充电定价/调度策略/VPP 签约/虚拟点位/用户绑定）不允许静默挂死站点。
+        // 已关闭工单与账单/收益等历史留档不阻断（删除站点即下线，历史按 site_id 留档查询）。
+        List<String> blockers = new ArrayList<>();
+        countSiteRows(blockers, "电价方案", "tariff_scheme", id);
+        countSiteRows(blockers, "一次接线图", "one_line_diagram", id);
+        countSiteRows(blockers, "报表模板", "report_template", id);
+        countSiteRows(blockers, "充电定价", "evcs_pricing", id);
+        countSiteRows(blockers, "调度策略", "dispatch_strategy", id);
+        countSiteRows(blockers, "VPP 签约", "vpp_signing", id);
+        countSiteRows(blockers, "虚拟点位", "computed_point", id);
+        countSiteRows(blockers, "用户绑定", "user_site", id);
+        Long openOrders = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM work_order WHERE site_id = ? AND status <> 'closed'", Long.class, id);
+        if (openOrders != null && openOrders > 0) {
+            blockers.add("未关闭工单 " + openOrders + " 单");
+        }
+        if (!blockers.isEmpty()) {
+            throw new BusinessException(409, "站点删除被以下关联数据阻止，请先处理: "
+                    + String.join("、", blockers));
+        }
         baseMapper.deleteById(id);
+    }
+
+    /** 统计某表挂在目标站点下的行数，非零记为删除阻断项。 */
+    private void countSiteRows(List<String> blockers, String label, String table, Long siteId) {
+        Long c = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM " + table + " WHERE site_id = ?", Long.class, siteId);
+        if (c != null && c > 0) {
+            blockers.add(label + " " + c + " 条");
+        }
     }
 
     /**

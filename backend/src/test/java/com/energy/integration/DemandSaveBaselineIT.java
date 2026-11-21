@@ -90,7 +90,7 @@ class DemandSaveBaselineIT extends AbstractIT {
 
         TelemetryRevenueInput in = assembler.assemble(siteId, DAY);
 
-        assertEquals(50.0, in.demandSaveKwh(), 0.001, "基线 200 − 实际 150");
+        assertEquals(50.0, in.demandSaveKw(), 0.001, "基线 200 − 实际 150");
         assertEquals(0, new BigDecimal((int) PRICE_PER_KW).compareTo(in.demandPricePerKw()));
     }
 
@@ -99,7 +99,7 @@ class DemandSaveBaselineIT extends AbstractIT {
         createDevice("pcs", pcsSn);
         seedMeter(b -> b == bucket(10, 0) ? 150 : 100);
 
-        assertEquals(0.0, assembler.assemble(siteId, DAY).demandSaveKwh(), 0.001);
+        assertEquals(0.0, assembler.assemble(siteId, DAY).demandSaveKw(), 0.001);
     }
 
     @Test
@@ -109,7 +109,7 @@ class DemandSaveBaselineIT extends AbstractIT {
         seedMeter(b -> b == bucket(10, 0) ? 150 : 100);
         pcs("chargeKwh", 10, 0, "12.5");
 
-        assertEquals(0.0, assembler.assemble(siteId, DAY).demandSaveKwh(), 0.001, "充电压低基线，不能反向抬出节省");
+        assertEquals(0.0, assembler.assemble(siteId, DAY).demandSaveKw(), 0.001, "充电压低基线，不能反向抬出节省");
     }
 
     @Test
@@ -119,7 +119,7 @@ class DemandSaveBaselineIT extends AbstractIT {
         seedMeter(b -> b == bucket(10, 0) ? 200 : b == bucket(14, 0) ? 50 : 100);
         pcs("dischargeKwh", 14, 0, "12.5");
 
-        assertEquals(0.0, assembler.assemble(siteId, DAY).demandSaveKwh(), 0.001,
+        assertEquals(0.0, assembler.assemble(siteId, DAY).demandSaveKw(), 0.001,
                 "按桶对齐相加；若把全天最大放电直接加到最大电表读数会虚报 50kW");
     }
 

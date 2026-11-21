@@ -34,9 +34,9 @@ public class TelemetryRevenueCalculator {
                 input.valleyChargeKwh(), input.valleyPrice(),
                 input.peakDischargeKwh(), input.peakPrice());
         // 需量节省：削峰量（kW）× 需量单价（元/kW）；无口径时两者为 0，结果为 0
-        BigDecimal demandSave = input.demandSaveKwh() <= 0 || input.demandPricePerKw() == null
+        BigDecimal demandSave = input.demandSaveKw() <= 0 || input.demandPricePerKw() == null
                 ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
-                : BigDecimal.valueOf(input.demandSaveKwh())
+                : BigDecimal.valueOf(input.demandSaveKw())
                         .multiply(input.demandPricePerKw())
                         .setScale(2, RoundingMode.HALF_UP);
         ChargeRevenueResult charge = chargeCalc.calculate(

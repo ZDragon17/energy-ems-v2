@@ -106,16 +106,37 @@ public class BillingController {
                             HttpServletResponse response) {
         // 用带站点可见性校验的列表取数（不复用无校验的 listActiveBetween）：
         // 未指定站点时按会话可见站点集合过滤，超管不受限——导出不能成为越权读取的口子。
-        // 单次上限 5000 行，避免超大数据集把内存与响应时间拖垮。
-        Page<BillDaily> page = billDailyService.page(siteId, start, end, 1, 5000);
+        // 分页拉全量（复审 B-6：原单页 5000 行静默截断）；200_000 行硬上限兜底内存与响应时间，
+        // 超限显式报错提示缩小窗口而非无声丢数据。
         List<List<String>> head = List.of(
                 List.of("账单日期"), List.of("总电量(kWh)"), List.of("峰段(kWh)"), List.of("平段(kWh)"),
                 List.of("谷段(kWh)"), List.of("电度电费(元)"), List.of("需量电费(元)"), List.of("总电费(元)"));
         List<List<Object>> body = new ArrayList<>();
-        for (BillDaily b : page.getRecords()) {
-            body.add(List.of(
-                    b.getBillDate(), nz(b.getKwh()), nz(b.getPeakKwh()), nz(b.getFlatKwh()), nz(b.getValleyKwh()),
-                    nz(b.getEnergyFee()), nz(b.getDemandFee()), nz(b.getTotalFee())));
+        final int pageSize = 5000;
+        final int hardCap = 200_000;
+        long pageNo = 1;
+        long total = 0;
+        while (true) {
+            Page<BillDaily> page = billDailyService.page(siteId, start, end, pageNo, pageSize);
+            List<BillDaily> records = page.getRecords();
+            if (records.isEmpty()) {
+                break;
+            }
+            for (BillDaily b : records) {
+                body.add(List.of(
+                        b.getBillDate(), nz(b.getKwh()), nz(b.getPeakKwh()), nz(b.getFlatKwh()), nz(b.getValleyKwh()),
+                        nz(b.getEnergyFee()), nz(b.getDemandFee()), nz(b.getTotalFee())));
+            }
+            total += records.size();
+            if (total >= page.getTotal()) {
+                break;
+            }
+            if (total >= hardCap) {
+                throw new com.energy.common.exception.BusinessException(400,
+                        "日账单导出超过 " + hardCap + " 行上限（当前 " + total + "/" + page.getTotal()
+                                + "），请缩小日期范围或指定站点后重试");
+            }
+            pageNo++;
         }
         ExcelExport.write(response, "日账单-" + (start == null ? "全部" : start.toString()) + ".xlsx",
                 "日账单", head, body);

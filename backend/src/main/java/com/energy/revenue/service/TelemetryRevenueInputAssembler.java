@@ -1,14 +1,11 @@
 package com.energy.revenue.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.entity.ProductTemplate;
 import com.energy.device.mapper.DeviceInstanceMapper;
 import com.energy.device.mapper.ProductTemplateMapper;
 import com.energy.revenue.calc.TelemetryRevenueInput;
-import com.energy.tariff.entity.TariffScheme;
-import com.energy.tariff.entity.TariffTouPeriod;
-import com.energy.tariff.mapper.TariffTouPeriodMapper;
+import com.energy.tariff.engine.TariffPeriod;
 import com.energy.tariff.service.TariffQueryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +16,7 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 
@@ -28,20 +26,23 @@ import java.util.Map;
  * <p>取数模式与计费 {@code TelemetryTariffComputeServiceImpl} 一致（产品 category 筛 SN、
  * 时间窗聚合、参数序对齐占位符）。指标口径（待业务签字确认，与 V4 演示种子一致）：</p>
  * <ul>
- *   <li>PCS 套利电量：chargeKwh / dischargeKwh 逐拍增量求和（物模型口径：逐拍增量为瞬时增量，
- *       直接 SUM 即当日电量），按站点全部 PCS 求和；</li>
+ *   <li>PCS 套利电量：chargeKwh / dischargeKwh 逐拍增量（物模型口径：逐拍增量为瞬时增量），
+ *       <b>仅统计落在对应 TOU 窗口内的电量</b>——谷充取谷段窗口内的充电增量、峰放取峰段窗口内
+ *       的放电增量（复审 B-1 修正：原口径把全天电量整套谷/峰价，白天充电场景收益虚高）；
+ *       窗口外电量按 0 计（与计费引擎「未覆盖时段漏计」同口径，宁可少计）；
+ *       TOU 时段表经 {@link TariffQueryService#touPeriods} 快照优先解析，与计费链同源
+ *       （复审 B-7 对齐：收益不再读电价活表，历史重算不被改价影响）；</li>
  *   <li>充电量：充电桩 chargingPower 逐小时 AVG × 1h 求和（时间加权近似，kW·h≈kWh）——
  *       真实采样率 30s 下 SUM(value)×1h 会把电量放大 120 倍，已修正；</li>
  *   <li>充电单价：evcs_pricing 中账期日当天生效的行（effective_date &lt;= 账期日的最新一行，
  *       改价只影响生效日起，不回溯历史）；当日无生效定价则电费/服务费均按 0 计并 log.warn
  *       （口径：宁可少计不可多计）；</li>
- *   <li>价差：tariff 生效方案（site 无方案回退 site_id=0）峰/谷段电价，
- *       与计费同一方案口径；</li>
+ *   <li>峰/谷单价：TOU 时段表同型多段取首段（与历史口径一致）；缺失回退 0 并打 warn；</li>
  *   <li>需量节省：储能削峰抵减的需量电费 =（基线最大需量 − 实际最大需量）× 需量单价；
  *       基线需量 = 实际需量 + 储能净出力贡献（放电抬高基线、充电压低基线），
- *       需量按 15 分钟窗口平均的最大值取（与月需量计费同口径）；
+ *       需量按 15 分钟窗口平均的最大值取（与月需量计费同口径）；需量单价同样快照优先
+ *       （{@link TariffQueryService#demandPriceForDate}）；
  *       无电表/无需求价/窗口数据不足时按 0 计（宁可少计不可多计）。</li>
- *   <li>任一输入缺失回退 0（宁可少计不可多计），并打 log.warn。</li>
  * </ul>
  */
 @Slf4j
@@ -53,7 +54,6 @@ public class TelemetryRevenueInputAssembler {
     private final DeviceInstanceMapper deviceInstanceMapper;
     private final ProductTemplateMapper productTemplateMapper;
     private final TariffQueryService tariffQueryService;
-    private final TariffTouPeriodMapper periodMapper;
 
     /**
      * 装配站点某日的收益计算输入。
@@ -66,32 +66,36 @@ public class TelemetryRevenueInputAssembler {
         LocalDateTime dayStart = date.atStartOfDay();
         LocalDateTime dayEnd = date.plusDays(1).atStartOfDay();
 
-        // 1. 套利电量：站点 PCS 的 chargeKwh / dischargeKwh 逐时增量求和
+        // 1. TOU 时段表（快照优先，与计费同源）：窗口过滤与峰谷价都从这里取
+        List<TariffPeriod> periods = tariffQueryService.touPeriods(siteId, date);
+        List<TariffPeriod> valleyWindows = periodsOf(periods, "valley");
+        List<TariffPeriod> peakWindows = periodsOf(periods, "peak");
+        if (periods.isEmpty()) {
+            log.warn("收益装配：站点无 TOU 时段表（无生效方案/非 tou 模式/无快照），套利按 0 计 "
+                    + "siteId={} date={}", siteId, date);
+        }
+        PricePair price = pricesOf(siteId, periods);
+
+        // 2. 套利电量：站点 PCS 的 chargeKwh / dischargeKwh 逐拍增量，仅统计谷/峰窗口内的电量
         List<String> pcsSns = findSnsByCategory(siteId, "pcs");
-        PcsEnergy pcs = pcsSns.isEmpty()
-                ? new PcsEnergy(0, 0) : queryPcsEnergy(pcsSns, dayStart, dayEnd);
+        PcsEnergy pcs = (pcsSns.isEmpty() || periods.isEmpty())
+                ? new PcsEnergy(0, 0)
+                : queryPcsEnergyWindowed(pcsSns, dayStart, dayEnd, valleyWindows, peakWindows);
         if (pcsSns.isEmpty()) {
             log.warn("收益装配：站点无 PCS 设备，套利电量按 0 计 siteId={} date={}", siteId, date);
         }
 
-        // 2. 充电量：站点充电桩 chargingPower 逐小时 AVG × 1h（时间加权，防 30s 采样放大 120 倍）
+        // 3. 充电量：站点充电桩 chargingPower 逐小时 AVG × 1h（时间加权，防 30s 采样放大 120 倍）
         List<String> chargerSns = findSnsByCategory(siteId, "charger");
         double chargeKwh = chargerSns.isEmpty() ? 0 : queryChargeKwh(chargerSns, dayStart, dayEnd);
         if (chargerSns.isEmpty()) {
             log.warn("收益装配：站点无充电桩设备，充电量按 0 计 siteId={} date={}", siteId, date);
         }
 
-        // 3. 充电单价：账期日当天生效的 evcs_pricing 行（改价不回溯历史）；无则按 0 计（宁可少计不可多计）
-        java.math.BigDecimal[] chargePrice = queryChargePricing(siteId, date);
-        TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
-        PricePair price = scheme == null
-                ? new PricePair(BigDecimal.ZERO, BigDecimal.ZERO)
-                : queryPeakValleyPrice(scheme.getId());
-        if (scheme == null) {
-            log.warn("收益装配：站点无生效费率方案，峰谷价差按 0 计 siteId={} date={}", siteId, date);
-        }
+        // 4. 充电单价：账期日当天生效的 evcs_pricing 行（改价不回溯历史）；无则按 0 计（宁可少计不可多计）
+        BigDecimal[] chargePrice = queryChargePricing(siteId, date);
 
-        // 4. 需量节省：储能削峰量 × 需量单价（无电表/无需求价时为 0）
+        // 5. 需量节省：储能削峰量 × 需量单价（无电表/无需求价时为 0）
         DemandSave demandSave = demandSave(siteId, date, dayStart, dayEnd);
 
         log.info("收益装配 siteId={} date={} pcs={} charger={} valleyCharge={} peakDischarge={} chargeKwh={} "
@@ -119,12 +123,8 @@ public class TelemetryRevenueInputAssembler {
      * 与其余输入项同一口径。</p>
      */
     private DemandSave demandSave(Long siteId, LocalDate date, LocalDateTime dayStart, LocalDateTime dayEnd) {
-        // 需量单价：账期日生效方案的 tariff_demand（max 类型）；无则不做节省测算
-        TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
-        if (scheme == null) {
-            return new DemandSave(0, BigDecimal.ZERO);
-        }
-        BigDecimal price = demandPrice(scheme.getId());
+        // 需量单价：快照优先，回退 tariff_demand 活表（与计费/月需量同源）；无则不做节省测算
+        BigDecimal price = tariffQueryService.demandPriceForDate(siteId, date);
         if (price == null || price.signum() <= 0) {
             return new DemandSave(0, BigDecimal.ZERO);
         }
@@ -215,12 +215,44 @@ public class TelemetryRevenueInputAssembler {
         return out;
     }
 
-    /** 方案的需量单价（tariff_demand 的 max 类型）；无配置返回 null（不用缺省价兜底）。 */
-    private BigDecimal demandPrice(Long schemeId) {
-        List<BigDecimal> rows = jdbcTemplate.query(
-                "SELECT price_per_kw FROM tariff_demand WHERE scheme_id = ? AND demand_type = 'max' LIMIT 1",
-                (rs, i) -> rs.getBigDecimal("price_per_kw"), schemeId);
-        return rows.isEmpty() ? null : rows.get(0);
+    /** 筛出指定类型的时段（peak / valley / flat）。 */
+    private List<TariffPeriod> periodsOf(List<TariffPeriod> periods, String type) {
+        return periods.stream().filter(p -> type.equals(p.periodType())).toList();
+    }
+
+    /**
+     * 方案峰/谷电价：同型多段取首段，缺失回退 0 并打 warn。
+     */
+    private PricePair pricesOf(Long siteId, List<TariffPeriod> periods) {
+        BigDecimal peak = firstPrice(periods, "peak");
+        BigDecimal valley = firstPrice(periods, "valley");
+        if (peak == null) {
+            log.warn("收益装配：站点 {} 的 TOU 时段表缺峰段价格，峰放收入按 0 计（口径待业务签字）", siteId);
+            peak = BigDecimal.ZERO;
+        }
+        if (valley == null) {
+            log.warn("收益装配：站点 {} 的 TOU 时段表缺谷段价格，谷充成本按 0 计（口径待业务签字）", siteId);
+            valley = BigDecimal.ZERO;
+        }
+        return new PricePair(peak, valley);
+    }
+
+    private BigDecimal firstPrice(List<TariffPeriod> periods, String type) {
+        return periods.stream()
+                .filter(p -> type.equals(p.periodType()))
+                .map(TariffPeriod::price)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** 某时刻是否落在任一时段窗口内（跨天时段由 {@link TariffPeriod#contains} 兜住）。 */
+    private boolean inAny(List<TariffPeriod> periods, LocalTime time) {
+        for (TariffPeriod p : periods) {
+            if (p.contains(time)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -236,9 +268,15 @@ public class TelemetryRevenueInputAssembler {
     }
 
     /**
-     * PCS 当日充/放电量：chargeKwh / dischargeKwh 逐时增量按 SN 求和。
+     * PCS 当日充/放电量（TOU 窗口过滤）：chargeKwh / dischargeKwh 逐拍增量按 SN 求和，
+     * 充电增量仅统计谷段窗口、放电增量仅统计峰段窗口（复审 B-1）。
+     *
+     * <p>逐拍过滤在 Java 侧完成：TOU 时段支持跨天（如 22:00-06:00），SQL 端表达跨天窗口
+     * 需逐段拼 OR 条件且易错；时段表一天至多十来段、逐帧判断走
+     * {@link TariffPeriod#contains}（与计费引擎同一份窗口判定逻辑）。</p>
      */
-    private PcsEnergy queryPcsEnergy(List<String> sns, LocalDateTime start, LocalDateTime end) {
+    private PcsEnergy queryPcsEnergyWindowed(List<String> sns, LocalDateTime start, LocalDateTime end,
+                                             List<TariffPeriod> valleyWindows, List<TariffPeriod> peakWindows) {
         String placeholders = String.join(",", sns.stream().map(s -> "?").toList());
         // 参数序与 SQL 占位符一致：IN(sns...) -> time >= start -> time < end
         Object[] params = new Object[sns.size() + 2];
@@ -246,21 +284,28 @@ public class TelemetryRevenueInputAssembler {
         params[sns.size()] = start;
         params[sns.size() + 1] = end;
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT metric, COALESCE(SUM(value), 0) AS total FROM device_telemetry "
+                "SELECT time, metric, value FROM device_telemetry "
                         + "WHERE device_sn IN (" + placeholders + ") AND metric IN ('chargeKwh', 'dischargeKwh') "
-                        + "AND time >= ? AND time < ? GROUP BY metric",
+                        + "AND time >= ? AND time < ?",
                 params);
         double charge = 0;
         double discharge = 0;
         for (Map<String, Object> row : rows) {
-            double v = ((Number) row.get("total")).doubleValue();
-            if ("chargeKwh".equals(row.get("metric"))) {
-                charge = Math.max(0, v);
-            } else if ("dischargeKwh".equals(row.get("metric"))) {
-                discharge = Math.max(0, v);
+            double v = ((Number) row.get("value")).doubleValue();
+            if (v <= 0) {
+                continue;
+            }
+            LocalTime t = ((Timestamp) row.get("time")).toLocalDateTime().toLocalTime();
+            String metric = (String) row.get("metric");
+            if ("chargeKwh".equals(metric)) {
+                if (inAny(valleyWindows, t)) {
+                    charge += v;
+                }
+            } else if ("dischargeKwh".equals(metric) && inAny(peakWindows, t)) {
+                discharge += v;
             }
         }
-        return new PcsEnergy(charge, discharge);
+        return new PcsEnergy(Math.max(0, charge), Math.max(0, discharge));
     }
 
     /**
@@ -302,52 +347,24 @@ public class TelemetryRevenueInputAssembler {
      * <p>账期日早于该站点首个定价生效日、或从未配置时，电费/服务费均按 0 计并 log.warn
      * （口径：宁可少计不可多计——当时确实没有配置过价格）。</p>
      */
-    private java.math.BigDecimal[] queryChargePricing(Long siteId, LocalDate date) {
-        java.util.List<java.math.BigDecimal[]> row = jdbcTemplate.query(
+    private BigDecimal[] queryChargePricing(Long siteId, LocalDate date) {
+        List<BigDecimal[]> row = jdbcTemplate.query(
                 "SELECT energy_price, service_price FROM evcs_pricing "
                         + "WHERE site_id = ? AND effective_date <= ? "
                         + "ORDER BY effective_date DESC, id DESC LIMIT 1",
-                (java.sql.ResultSet rs, int i) -> new java.math.BigDecimal[]{
+                (rs, i) -> new BigDecimal[]{
                         rs.getBigDecimal("energy_price"), rs.getBigDecimal("service_price")},
                 siteId, java.sql.Date.valueOf(date));
         if (row.isEmpty()) {
             log.warn("收益装配：站点在 {} 当日无生效的 evcs_pricing 定价，充电电费/服务费按 0 计 siteId={}",
                     date, siteId);
-            return new java.math.BigDecimal[]{java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO};
+            return new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO};
         }
         return row.get(0);
     }
 
     /**
-     * 方案峰/谷电价：同型多段取首段，缺失回退 0 并打 warn。
-     */
-    private PricePair queryPeakValleyPrice(Long schemeId) {
-        List<TariffTouPeriod> periods = periodMapper.selectList(
-                new LambdaQueryWrapper<TariffTouPeriod>()
-                        .eq(TariffTouPeriod::getSchemeId, schemeId)
-                        .orderByAsc(TariffTouPeriod::getId));
-        BigDecimal peak = null;
-        BigDecimal valley = null;
-        for (TariffTouPeriod p : periods) {
-            if ("peak".equals(p.getPeriodType()) && peak == null) {
-                peak = p.getPrice();
-            } else if ("valley".equals(p.getPeriodType()) && valley == null) {
-                valley = p.getPrice();
-            }
-        }
-        if (peak == null) {
-            log.warn("收益装配：方案 {} 缺峰段价格，峰放收入按 0 计（口径待业务签字）", schemeId);
-            peak = BigDecimal.ZERO;
-        }
-        if (valley == null) {
-            log.warn("收益装配：方案 {} 缺谷段价格，谷充成本按 0 计（口径待业务签字）", schemeId);
-            valley = BigDecimal.ZERO;
-        }
-        return new PricePair(peak, valley);
-    }
-
-    /**
-     * PCS 充放电量（值对象）。
+     * PCS 充放电量（值对象）：谷段窗口内充电量 / 峰段窗口内放电量。
      */
     private record PcsEnergy(double chargeKwh, double dischargeKwh) {
     }

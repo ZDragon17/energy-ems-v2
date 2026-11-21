@@ -9,7 +9,10 @@ import com.energy.alert.mapper.AlertRuleMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.support.ClusterSignals;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -21,6 +24,7 @@ import java.util.Set;
 /**
  * 告警规则服务。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AlertRuleService {
@@ -43,6 +47,13 @@ public class AlertRuleService {
         // 告警阈值是设备安全面：站点必须可见，防跨站写规则
         TenantContext.assertSiteVisible(req.getSiteId());
         assertDeviceInScope(req.getDeviceId(), req.getSiteId());
+        // metric 数据源提示（复审 P1-11）：「先配规则、后接数据」是合法交付流（设备先建、
+        // 遥测后报），不做硬拒绝；无来源时 log.warn 留痕，列表页 metricSourced=false 标注给配置者
+        if (!metricHasSource(req.getSiteId(), req.getDeviceId(), req.getMetric())) {
+            log.warn("告警规则 metric 在目标范围内暂无数据来源（近30天遥测/物模型/寄存器映射），"
+                    + "设备上报该指标前不会触发: siteId={} deviceId={} metric={}",
+                    req.getSiteId(), req.getDeviceId(), req.getMetric());
+        }
         AlertRule r = new AlertRule();
         apply(r, req);
         r.setTenantId(currentTenantId());
@@ -82,6 +93,12 @@ public class AlertRuleService {
             TenantContext.assertSiteVisible(req.getSiteId());
         }
         assertDeviceInScope(req.getDeviceId(), req.getSiteId());
+        // metric 数据源提示（复审 P1-11）：不硬拒绝（改指标可在数据到达前完成），无来源留痕
+        if (!metricHasSource(req.getSiteId(), req.getDeviceId(), req.getMetric())) {
+            log.warn("告警规则 metric 在目标范围内暂无数据来源（近30天遥测/物模型/寄存器映射），"
+                    + "设备上报该指标前不会触发: 规则 {} siteId={} deviceId={} metric={}",
+                    id, req.getSiteId(), req.getDeviceId(), req.getMetric());
+        }
         boolean wasEnabled = r.getEnabled() != null && r.getEnabled() == 1;
         apply(r, req);
         alertRuleMapper.updateById(r);
@@ -149,6 +166,9 @@ public class AlertRuleService {
         // 与阈值节点同一匹配顺序（站点优先 → 全部站点兜底 → sort → id 倒序）：列表 = 画板 = 实际命中顺序
         List<AlertRule> rules = new ArrayList<>(alertRuleMapper.selectList(q));
         rules.sort(AlertRule.MATCH_ORDER);
+        // 指标数据源标注（复审 P1-11）：配置者画板直读「该规则指标当前是否有来源」，
+        // 无来源即显示「可能永不触发」提示（设备尚未上报属正常态，数据到达后翻正）
+        annotateMetricSourced(rules);
         return rules;
     }
 
@@ -303,6 +323,11 @@ public class AlertRuleService {
         r.setName(t.getName());
         r.setEnabled(1);
         r.setIsTemplate(0);
+        // 模板指标暂无来源只提示不阻断（与 create/update 同口径，复审 P1-11）
+        if (!metricHasSource(siteId, null, r.getMetric())) {
+            log.warn("模板引用的 metric 在目标租户/站点暂无数据来源（近30天遥测/物模型/寄存器映射）: "
+                    + "template={} siteId={} metric={}", templateId, siteId, r.getMetric());
+        }
         // 模板引用查重：同条件启用规则已存在时禁止重复引用（第三轮走查 C3）
         assertNoDuplicate(r.getTenantId(), r.getSiteId(), r.getDeviceId(), r.getMetric(), r.getOp(), r.getThreshold());
         LambdaQueryWrapper<AlertRule> maxQ = new LambdaQueryWrapper<>();
@@ -336,6 +361,182 @@ public class AlertRuleService {
         if (ruleSiteId != null && !ruleSiteId.equals(deviceSite)) {
             throw new BusinessException("规则站点与设备所属站点不一致");
         }
+    }
+
+    /**
+     * 指标数据源判定（复审 P1-11）：metric 在目标范围（设备/站点/租户的设备集）的
+     * 「可上报指标空间」内是否有来源，三选一：
+     * <ol>
+     *   <li>近 30 天遥测历史出现过该指标（有界窗口防大表全扫）；</li>
+     *   <li>目标设备的物模型属性声明了该指标（产品草稿 thing_model_json，发布时同步）；</li>
+     *   <li>目标设备的寄存器映射声明了该指标（Modbus 解码依据）。</li>
+     * </ol>
+     * <b>只判定不拒绝</b>：设备先建、规则先配、遥测后报是合法交付流，硬拒绝会破坏
+     * 「先配规则后接数据」；无来源由 create/update 打 warn、list 标注 metricSourced=false
+     * 给配置者可见提示（指标开始上报后自动翻正）。
+     */
+    private boolean metricHasSource(Long siteId, Long deviceId, String metric) {
+        if (metric == null || metric.isBlank()) {
+            // metric 非空由 validate() 把守；此处只做数据源判定，避免把「未携带 metric」当无来源误判
+            return true;
+        }
+        Long tenantId = currentTenantId();
+        StringBuilder devQ = new StringBuilder(
+                "SELECT COUNT(*) FROM device_instance WHERE deleted = 0 AND tenant_id = ?");
+        List<Object> devParams = new ArrayList<>();
+        devParams.add(tenantId);
+        if (deviceId != null) {
+            devQ.append(" AND id = ?");
+            devParams.add(deviceId);
+        }
+        if (siteId != null) {
+            devQ.append(" AND site_id = ?");
+            devParams.add(siteId);
+        }
+        Long deviceCount = jdbcTemplate.queryForObject(devQ.toString(), Long.class, devParams.toArray());
+        if (deviceCount == null || deviceCount == 0) {
+            // 目标范围无设备：无法判定，按有来源放行（规则可先于设备接入配置）
+            return true;
+        }
+        // 1) 近 30 天遥测历史
+        StringBuilder telQ = new StringBuilder("SELECT 1 FROM device_telemetry WHERE metric = ? "
+                + "AND time >= now() - interval '30 days' AND device_sn IN ("
+                + "SELECT sn FROM device_instance WHERE deleted = 0 AND tenant_id = ?");
+        List<Object> telParams = new ArrayList<>();
+        telParams.add(metric);
+        telParams.add(tenantId);
+        if (deviceId != null) {
+            telQ.append(" AND id = ?");
+            telParams.add(deviceId);
+        }
+        if (siteId != null) {
+            telQ.append(" AND site_id = ?");
+            telParams.add(siteId);
+        }
+        telQ.append(") LIMIT 1");
+        if (!jdbcTemplate.queryForList(telQ.toString(), Integer.class, telParams.toArray()).isEmpty()) {
+            return true;
+        }
+        // 2) 物模型属性 / 3) 寄存器映射
+        StringBuilder prodQ = new StringBuilder(
+                "SELECT DISTINCT product_id FROM device_instance WHERE deleted = 0 AND tenant_id = ?");
+        List<Object> prodParams = new ArrayList<>();
+        prodParams.add(tenantId);
+        if (deviceId != null) {
+            prodQ.append(" AND id = ?");
+            prodParams.add(deviceId);
+        }
+        if (siteId != null) {
+            prodQ.append(" AND site_id = ?");
+            prodParams.add(siteId);
+        }
+        List<Long> productIds = jdbcTemplate.queryForList(prodQ.toString(), Long.class, prodParams.toArray());
+        return !productIds.isEmpty() && thingModelDeclaresMetric(productIds, metric);
+    }
+
+    /** 物模型属性（产品草稿 JSON properties[].metric）或寄存器映射是否声明了该指标。 */
+    private boolean thingModelDeclaresMetric(List<Long> productIds, String metric) {
+        String in = String.join(",", java.util.Collections.nCopies(productIds.size(), "?"));
+        List<String> modelJsons = jdbcTemplate.queryForList(
+                "SELECT thing_model_json FROM product_template WHERE id IN (" + in + ")",
+                String.class, productIds.toArray());
+        for (String json : modelJsons) {
+            if (json == null || json.isBlank()) {
+                continue;
+            }
+            try {
+                JsonNode props = new ObjectMapper().readTree(json).get("properties");
+                if (props != null && props.isArray()) {
+                    for (JsonNode p : props) {
+                        if (p.hasNonNull("metric") && metric.equals(p.get("metric").asText())) {
+                            return true;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                // 草稿 JSON 损坏按无声明处理，走遥测/寄存器映射兜底
+            }
+        }
+        List<String> registerMetrics = jdbcTemplate.queryForList(
+                "SELECT metric FROM thing_register_map WHERE product_id IN (" + in + ")",
+                String.class, productIds.toArray());
+        return registerMetrics.contains(metric);
+    }
+
+    /**
+     * 为列表批量标注 metricSourced（租户级指标空间，3 条查询与规则数无关）：
+     * 租户内任一设备近 30 天上报过该指标、或任一在册产品物模型/寄存器映射声明了该指标
+     * 即视为有来源（阈值引擎按租户隔离匹配，租户级判定与实际命中范围一致）。
+     */
+    private void annotateMetricSourced(List<AlertRule> rules) {
+        if (rules.isEmpty()) {
+            return;
+        }
+        Long tenantId = currentTenantId();
+        List<String> metrics = rules.stream()
+                .map(AlertRule::getMetric)
+                .filter(m -> m != null && !m.isBlank())
+                .distinct()
+                .toList();
+        if (metrics.isEmpty()) {
+            return;
+        }
+        try {
+            String in = String.join(",", java.util.Collections.nCopies(metrics.size(), "?"));
+            List<Object> params = new ArrayList<>(metrics);
+            // 1) 近 30 天租户遥测出现过的指标
+            java.util.Set<String> sourced = new java.util.HashSet<>(jdbcTemplate.queryForList(
+                    "SELECT DISTINCT metric FROM device_telemetry WHERE metric IN (" + in + ") "
+                            + "AND time >= now() - interval '30 days' AND device_sn IN ("
+                            + "SELECT sn FROM device_instance WHERE deleted = 0 AND tenant_id = ?)",
+                    String.class, appendTenant(params, tenantId).toArray()));
+            // 2/3) 租户在册产品的物模型属性 + 寄存器映射
+            List<Long> productIds = jdbcTemplate.queryForList(
+                    "SELECT DISTINCT product_id FROM device_instance WHERE deleted = 0 AND tenant_id = ?",
+                    Long.class, tenantId);
+            if (!productIds.isEmpty()) {
+                String pin = String.join(",", java.util.Collections.nCopies(productIds.size(), "?"));
+                sourced.addAll(jdbcTemplate.queryForList(
+                        "SELECT metric FROM thing_register_map WHERE product_id IN (" + pin + ")",
+                        String.class, productIds.toArray()));
+                List<String> modelJsons = jdbcTemplate.queryForList(
+                        "SELECT thing_model_json FROM product_template WHERE id IN (" + pin + ")",
+                        String.class, productIds.toArray());
+                for (String json : modelJsons) {
+                    if (json == null || json.isBlank()) {
+                        continue;
+                    }
+                    try {
+                        JsonNode props = new ObjectMapper().readTree(json).get("properties");
+                        if (props != null && props.isArray()) {
+                            for (JsonNode p : props) {
+                                if (p.hasNonNull("metric")) {
+                                    sourced.add(p.get("metric").asText());
+                                }
+                            }
+                        }
+                    } catch (Exception e) {
+                        // 草稿 JSON 损坏按无声明处理
+                    }
+                }
+            }
+            for (AlertRule r : rules) {
+                String m = r.getMetric();
+                r.setMetricSourced(m != null && !m.isBlank() && sourced.contains(m));
+            }
+        } catch (Exception e) {
+            // 标注是提示性能力，失败不阻断列表：置 null（前端不显示提示）
+            log.warn("告警规则 metricSourced 标注失败（按未标注处理）: {}", e.getMessage());
+            for (AlertRule r : rules) {
+                r.setMetricSourced(null);
+            }
+        }
+    }
+
+    private List<Object> appendTenant(List<Object> params, Long tenantId) {
+        List<Object> out = new ArrayList<>(params);
+        out.add(tenantId);
+        return out;
     }
 
     private void validate(AlertRuleRequest req) {

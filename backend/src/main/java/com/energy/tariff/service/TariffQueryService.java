@@ -8,9 +8,11 @@ import com.energy.tariff.engine.SteppedTariffEngine;
 import com.energy.tariff.engine.TariffPeriod;
 import com.energy.tariff.engine.TouBillResult;
 import com.energy.tariff.engine.TouTariffEngine;
+import com.energy.tariff.entity.TariffDemand;
 import com.energy.tariff.entity.TariffScheme;
 import com.energy.tariff.entity.TariffStep;
 import com.energy.tariff.entity.TariffTouPeriod;
+import com.energy.tariff.mapper.TariffDemandMapper;
 import com.energy.tariff.mapper.TariffSchemeMapper;
 import com.energy.tariff.mapper.TariffStepMapper;
 import com.energy.tariff.mapper.TariffTouPeriodMapper;
@@ -39,6 +41,7 @@ public class TariffQueryService implements ITariffComputeService {
     private final TariffSchemeMapper schemeMapper;
     private final TariffTouPeriodMapper periodMapper;
     private final TariffStepMapper stepMapper;
+    private final TariffDemandMapper demandMapper;
     private final ObjectProvider<TariffSnapshotProvider> snapshotProvider;
 
     @Override
@@ -157,6 +160,36 @@ public class TariffQueryService implements ITariffComputeService {
      */
     public TariffScheme findEffectiveScheme(Long siteId) {
         return findEffectiveScheme(siteId, LocalDate.now());
+    }
+
+    /**
+     * 账期日明确的需量单价（元/kW·月）：快照优先，回退 tariff_demand 活表；均缺返回 null。
+     *
+     * <p>解析顺序与 {@link #calculateTou(Long, LocalDate, List)} 一致（快照先行），供收益/需量
+     * 展示链与计费链同源取价——活表改价不再影响历史日期的需量测算（复审 B-7 对齐）。
+     * 与月需量正式结算 {@code MonthlyDemandService#resolveDemandPrice} 同口径：
+     * 无配置返回 null，不使用缺省价兜底。</p>
+     *
+     * @param siteId 站点ID
+     * @param onDate 账期日
+     * @return 需量单价或 null（无快照且无 tariff_demand max 配置）
+     */
+    public java.math.BigDecimal demandPriceForDate(Long siteId, LocalDate onDate) {
+        TariffSnapshotView snap = snapshotProvider.stream().findFirst()
+                .map(p -> p.findForDate(siteId, onDate)).orElse(null);
+        if (snap != null && snap.demandPricePerKw() != null) {
+            return snap.demandPricePerKw();
+        }
+        TariffScheme scheme = findEffectiveScheme(siteId, onDate);
+        if (scheme == null) {
+            return null;
+        }
+        List<TariffDemand> rows = demandMapper.selectList(
+                new LambdaQueryWrapper<TariffDemand>()
+                        .eq(TariffDemand::getSchemeId, scheme.getId())
+                        .eq(TariffDemand::getDemandType, "max")
+                        .last("LIMIT 1"));
+        return rows.isEmpty() ? null : rows.get(0).getPricePerKw();
     }
     /**
      * 查账期日生效的 TOU 时段表（仅用于账单链路内切分区间边界，不改对外计算契约）。

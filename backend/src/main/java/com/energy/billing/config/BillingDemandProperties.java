@@ -13,6 +13,12 @@ import java.util.Map;
  *
  * <p>只有管理员逐站点显式配置、并确认这些进线表互不重叠时才允许正式月需量；
  * 默认空 = 该站点不出正式需量账（月单需量费按 0，不构成正式需量结算）。</p>
+ *
+ * <p><b>配置通道（复审 B-3，经 BillingDemandPropertiesBindingTest 锁定）：</b>
+ * 只能走 properties/YAML 路径（如 {@code energy.billing.demand.meters-by-site.1001: SN1,SN2}），
+ * 典型做法是环境变量 {@code SPRING_CONFIG_ADDITIONAL_LOCATION} 指向挂载的覆盖 yml；
+ * <b>环境变量无法直接绑定本 Map 的站点键</b>（{@code ENERGY_BILLING_DEMAND_METERSBYSITE_1}
+ * 一类变量静默不生效，SystemEnvironmentPropertyMapper 不支持嵌套 Map+List 的 env 形式）。</p>
  */
 @Component
 @ConfigurationProperties(prefix = "energy.billing.demand")
