@@ -20,7 +20,7 @@
 - 端点：`/actuator/health|metrics|prometheus`（`show-details: when-authorized`）——已引入 `micrometer-registry-prometheus`，dev 实测 `/actuator/prometheus` 返回 200；prod 仍只暴露 health
 - traceId（2026-11-03 实测）：OTel tracing 写入 MDC（32 位 W3C）——HTTP 请求经 ServerHttpObservationFilter、`@Scheduled` 任务经 Spring 调度观测（`tasks.scheduled.execution`）各自成链，遥测冲刷为每批一条链而非每帧；响应头 `X-Trace-Id` 回传与日志相同的 traceId（前端报障可对查）；上游续链用 W3C `traceparent` 头（带 traceparent 时响应头即上游 traceId）；无追踪上下文时 TraceIdFilter 兜底（合法上游 X-Trace-Id 或 8 位短 ID）。已知：`@Async` 操作日志落库线程未传播上下文（日志为 N/A）；BillScheduleService 仍自造 8 位 traceId 覆盖调度观测的值
 - 指标：JVM/HTTP/连接池/调度任务 micrometer 自动；业务指标 `energy.*` 由 `BusinessMetrics` 集中注册（遥测 received〔仅 source tag〕/dropped/flush、命令 sent、告警 triggered/recovered/evaluate.batch、策略 executed/skipped/action/evaluated/eval.skipped、MQTT inbound；Gauge：telemetry.buffer.usage、mqtt.connected〔仅 mqtt.enabled=true 注册〕）
-- 生产部署：Prometheus 抓 `/actuator/prometheus`，Grafana 大盘模板随环境配；链路追踪导出只需设环境变量 `MANAGEMENT_OTLP_TRACING_ENDPOINT`（如 `http://otel-collector:4318/v1/traces`，鉴权头/超时同前缀配置），代码与 yml 无需改动；采样率 `management.tracing.sampling.probability`（默认 0.1）
+- 生产部署使用 Prometheus 抓取 `/actuator/prometheus`，Grafana 大盘模板随环境配置。链路追踪用 `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` 指向 collector 的 `/v1/traces`，鉴权头和超时使用 `management.opentelemetry.tracing.export.otlp` 前缀。采样率由 `management.tracing.sampling.probability` 控制，默认 0.1。
 
 ## 熔断降级（M4.3）
 

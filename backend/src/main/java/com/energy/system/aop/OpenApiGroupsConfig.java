@@ -7,7 +7,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 接口文档按功能分组（Knife4j 左上角下拉切换），按路径前缀归类；新增前缀须补到对应组，
+ * 接口文档按功能分组，按路径前缀归类；新增前缀须补到对应组，
  * 否则只能在「全部」组里看到。springdoc 的全局 OperationCustomizer 不作用于分组，须显式挂到每组。
  */
 @Configuration

@@ -126,6 +126,7 @@ tests:
         alertname: EmsAdminDown
         exp_alerts:
           - exp_labels:
+              job: energy-admin
               severity: critical
             exp_annotations:
               summary: "energy-admin 实例不可达"

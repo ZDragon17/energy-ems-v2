@@ -28,16 +28,22 @@ test.describe('告警中心', () => {
     const adminToken = ((await loginRes.json()) as { data: { token: string } }).data.token
     const auth = { Authorization: `Bearer ${adminToken}` }
 
-    // ---- 建一次性设备（站点 232；产品模板取任一可用项） ----
+    // ---- 建一次性设备（取当前库的可见站点与产品模板） ----
     const stamp = Date.now()
     const sn = `E2E-ALERT-${stamp}`
+    const sitesRes = await page.request.get('/api/sites', { headers: auth })
+    expect(sitesRes.ok(), '站点列表应可访问').toBeTruthy()
+    const sites = ((await sitesRes.json()) as { data: { records: Array<{ id: number }> } }).data.records
+    expect(sites.length, '应存在可见站点').toBeGreaterThan(0)
+    const siteId = sites[0].id
     const productsRes = await page.request.get('/api/devices/products', { headers: auth })
-    const products = ((await productsRes.json()) as { data: Array<{ id: number }> }).data ?? []
-    expect(products.length, '应存在产品模板').toBeGreaterThan(0)
+    const products = ((await productsRes.json()) as { data: Array<{ id: number; category: string }> }).data
+    const product = products.find((entry) => entry.category === 'pcs')
+    if (!product) throw new Error('应存在储能变流器产品模板')
 
     const devRes = await page.request.post('/api/devices', {
       headers: auth,
-      data: { siteId: 232, productId: products[0].id, sn, name: `E2E 告警设备 ${stamp}`, protocol: 'mqtt' }
+      data: { siteId, productId: product.id, sn, name: `E2E 告警设备 ${stamp}`, protocol: 'mqtt' }
     })
     expect(devRes.ok(), '创建一次性设备失败').toBeTruthy()
     const deviceId = ((await devRes.json()) as { data: { id: number } }).data.id
@@ -53,7 +59,7 @@ test.describe('告警中心', () => {
     const ruleRes = await page.request.post('/api/alert/rules', {
       headers: auth,
       data: {
-        siteId: 232,
+        siteId,
         deviceId,
         metric,
         op: 'gt',

@@ -2,6 +2,8 @@ package com.energy.integration;
 
 import com.energy.device.dto.CommandRequest;
 import com.energy.device.service.DeviceCommandService;
+import org.eclipse.paho.client.mqttv3.MqttClient;
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,13 +12,18 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
-/** Exercises the command publisher, simulated device and ACK subscriber on a disposable broker. */
+/** Exercises the command/ACK and telemetry paths on a disposable MQTT broker. */
 @EnabledIfEnvironmentVariable(named = "CLOSURE_MQTT_BROKER", matches = ".+")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "mqtt.enabled=true", "mqtt.command-ack-enabled=true", "mqtt.share-group=",
@@ -25,7 +32,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
         "energy.simulator.mqtt-publish=true", "energy.command.ack-timeout-scan-enabled=false"
 })
 @ActiveProfiles("it")
-// Keep this context alive while later tests use the Redis DAO registered by Sa-Token.
 class SimulatorCommandBrokerIT extends AbstractIT {
     private static final String SN = "it-ack-" + UUID.randomUUID();
 
@@ -44,7 +50,7 @@ class SimulatorCommandBrokerIT extends AbstractIT {
     }
 
     @Test
-    void mqttCommandEndsInSuccessAfterSimulatedDeviceAck() throws InterruptedException {
+    void mqttCommandEndsInSuccessAndDeviceTelemetryIsStored() throws Exception {
         Long siteId = null;
         Long productId = null;
         Long deviceId = null;
@@ -75,8 +81,25 @@ class SimulatorCommandBrokerIT extends AbstractIT {
             assertEquals("success", state);
             assertNotNull(jdbcTemplate.queryForMap("SELECT ack_time FROM device_command_log WHERE id = ?", logId)
                     .get("ack_time"));
+
+            try (MqttClient device = new MqttClient(System.getenv("CLOSURE_MQTT_BROKER"), MqttClient.generateClientId(),
+                    new MemoryPersistence())) {
+                device.connect();
+                try {
+                    device.publish("energy/" + SN + "/telemetry",
+                            "{\"metric\":\"activePower\",\"value\":7.25}".getBytes(StandardCharsets.UTF_8), 1, false);
+                    await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                            assertThat(jdbcTemplate.queryForList("""
+                                    SELECT value FROM device_telemetry WHERE device_sn = ? AND metric = 'activePower'
+                                    """, BigDecimal.class, SN))
+                                    .singleElement().satisfies(value -> assertThat(value).isEqualByComparingTo("7.25")));
+                } finally {
+                    device.disconnect();
+                }
+            }
         } finally {
             if (deviceId != null) {
+                jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", SN);
                 jdbcTemplate.update("DELETE FROM device_command_log WHERE device_id = ?", deviceId);
                 jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", deviceId);
             }

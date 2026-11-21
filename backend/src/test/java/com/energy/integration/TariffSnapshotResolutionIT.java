@@ -11,7 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.math.BigDecimal;
@@ -51,6 +51,7 @@ class TariffSnapshotResolutionIT extends AbstractIT {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("INSERT INTO site (id, tenant_id, name, type) VALUES (?, 1, '快照对账站', 'factory')", SITE);
         // F4 计量契约：compute 要求站点有可用电表，先铺电表夹具（含全天 60min 内整点遥测）
         jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", METER_SN);
         jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", METER_DEVICE_ID);
@@ -79,6 +80,7 @@ class TariffSnapshotResolutionIT extends AbstractIT {
         jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", METER_SN);
         jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", METER_DEVICE_ID);
         jdbcTemplate.update("DELETE FROM tariff_scheme WHERE id IN (?, ?)", schemeA, schemeB);
+        jdbcTemplate.update("DELETE FROM site WHERE id = ?", SITE);
     }
 
     /** 复现 F1：旧方案已快照后，新方案生效日之后的账期必须用新方案 */

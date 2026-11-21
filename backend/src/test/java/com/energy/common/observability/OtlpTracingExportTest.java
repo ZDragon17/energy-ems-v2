@@ -5,8 +5,10 @@ import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.actuate.autoconfigure.tracing.otlp.OtlpAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.OpenTelemetryTracingAutoConfiguration;
+import org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.otlp.OtlpTracingAutoConfiguration;
+import org.springframework.boot.opentelemetry.autoconfigure.OpenTelemetrySdkAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -22,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * OTLP 导出走 Boot 标准装配：加载真实 application.yml / application-dev.yml，只起追踪相关自动配置。
- * 不配 endpoint 不建 exporter（追踪上下文照常）；配了（生产即环境变量 MANAGEMENT_OTLP_TRACING_ENDPOINT）就推送；
+ * 不配 endpoint 不建 exporter（追踪上下文照常）；配置 endpoint 后就推送；
  * 写成「已设置但为空」上下文起不来——yml 不能写 {@code endpoint: ${X:}}。
  *
  * <p>不用 @SpringBootTest：第二个完整应用上下文会改写 Sa-Token 的全局静态（SaManager 持有 StpInterface），
@@ -35,10 +37,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OtlpTracingExportTest {
 
     /**
-     * 隔离系统环境变量与系统属性：生产正是用 MANAGEMENT_OTLP_TRACING_ENDPOINT 环境变量配置导出，构建机若恰好
+     * 隔离系统环境变量与系统属性：构建机若恰好
      * 导出该变量（或 SPRING_PROFILES_ACTIVE），「不配 endpoint」的结论会随机器漂移。只保留 application.yml
      * （其中 spring.profiles.active=dev 带出 application-dev.yml）与用例内联属性。
-     * 自动配置里 opentelemetry 包提供 SDK 与 Resource，tracing 包的同名类提供 TracerProvider 与批处理器。
+     * SDK、Tracing 和 OTLP 自动配置负责资源、TracerProvider 与 HTTP exporter。
      */
     private final ApplicationContextRunner runner = new ApplicationContextRunner(() -> {
                 AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
@@ -50,9 +52,9 @@ class OtlpTracingExportTest {
             })
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withConfiguration(AutoConfigurations.of(
-                    org.springframework.boot.actuate.autoconfigure.opentelemetry.OpenTelemetryAutoConfiguration.class,
-                    org.springframework.boot.actuate.autoconfigure.tracing.OpenTelemetryAutoConfiguration.class,
-                    OtlpAutoConfiguration.class));
+                    OpenTelemetrySdkAutoConfiguration.class,
+                    OpenTelemetryTracingAutoConfiguration.class,
+                    OtlpTracingAutoConfiguration.class));
 
     private HttpServer collector;
 
@@ -88,7 +90,7 @@ class OtlpTracingExportTest {
         collector.start();
 
         runner.withPropertyValues(
-                        "management.otlp.tracing.endpoint=http://127.0.0.1:" + collector.getAddress().getPort()
+                        "management.opentelemetry.tracing.export.otlp.endpoint=http://127.0.0.1:" + collector.getAddress().getPort()
                                 + "/v1/traces",
                         "management.tracing.sampling.probability=1.0")
                 .run(ctx -> {
@@ -103,7 +105,7 @@ class OtlpTracingExportTest {
 
     @Test
     void endpoint已设置但为空时上下文启动失败() {
-        runner.withPropertyValues("management.otlp.tracing.endpoint=")
+        runner.withPropertyValues("management.opentelemetry.tracing.export.otlp.endpoint=")
                 .run(ctx -> {
                     assertThat(ctx).hasFailed();
                     // 根因须是 exporter 拒收空地址，而不是其他装配问题（文案来自 OpenTelemetry 导出器构建器，升级后需复核）

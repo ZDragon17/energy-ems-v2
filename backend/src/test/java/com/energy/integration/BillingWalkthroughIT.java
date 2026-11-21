@@ -1,12 +1,14 @@
 package com.energy.integration;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.energy.billing.config.BillingMeteringProperties;
 import com.energy.common.context.TenantContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.*;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -41,6 +43,9 @@ class BillingWalkthroughIT extends AbstractIT {
     private final List<Long> schemeIds = new ArrayList<>();
     private String suffix, sn, adminToken;
 
+    @Autowired
+    private BillingMeteringProperties metering;
+
     @BeforeEach
     void setUp() {
         TenantContext.clear();
@@ -74,6 +79,7 @@ class BillingWalkthroughIT extends AbstractIT {
             jdbcTemplate.update("DELETE FROM bill_item WHERE bill_type = 'monthly' AND bill_id IN (SELECT id FROM bill_monthly WHERE site_id = ?)", siteId);
             jdbcTemplate.update("DELETE FROM bill_daily WHERE site_id = ?", siteId);
             jdbcTemplate.update("DELETE FROM bill_monthly WHERE site_id = ?", siteId);
+            jdbcTemplate.update("DELETE FROM billing_period WHERE site_id = ?", siteId);
             jdbcTemplate.update("DELETE FROM billing_job WHERE site_id = ?", siteId);
             jdbcTemplate.update("DELETE FROM tariff_version_snapshot WHERE site_id = ?", siteId);
             for (Long id : schemeIds) {
@@ -81,8 +87,9 @@ class BillingWalkthroughIT extends AbstractIT {
                 jdbcTemplate.update("DELETE FROM tariff_demand WHERE scheme_id = ?", id);
                 jdbcTemplate.update("DELETE FROM tariff_scheme WHERE id = ?", id);
             }
-            jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", sn);
-            jdbcTemplate.update("DELETE FROM device_instance WHERE sn = ?", sn);
+            metering.getMetersBySite().remove(siteId.toString());
+            jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn IN (?, ?)", sn, sn + "-SUB");
+            jdbcTemplate.update("DELETE FROM device_instance WHERE site_id = ?", siteId);
             jdbcTemplate.update("DELETE FROM sys_operation_log WHERE user_id = ?", adminId);
             jdbcTemplate.update("DELETE FROM user_site WHERE user_id = ?", adminId);
             jdbcTemplate.update("DELETE FROM sys_user_role WHERE user_id = ?", adminId);
@@ -218,19 +225,33 @@ class BillingWalkthroughIT extends AbstractIT {
     }
 
     @Test
-    void monthlyBillSumsDailyBillsOfAFullyMeteredMonth() {
+    void monthlyBillReconcilesTheMainMeterAndClosesOnce() throws Exception {
         touSchemeA(LocalDate.of(2026, 1, 1));
         LocalDate first = LocalDate.of(2026, 5, 1);
-        seedReadings(first.atStartOfDay(), first.plusMonths(1).atStartOfDay(), Set.of());
+        LocalDate nextMonth = first.plusMonths(1);
+        String subMeter = addSecondMeter();
+        metering.getMetersBySite().put(siteId.toString(), List.of(sn));
+        seedReadings(first.atStartOfDay(), nextMonth.plusDays(1).atStartOfDay(), Set.of());
+        seedReadings(subMeter, 5, first.atStartOfDay(), nextMonth.atStartOfDay(), Set.of());
+
+        data(generateDaily(first, 1), 200);
+        jdbcTemplate.update("UPDATE bill_daily SET meter_scope = NULL WHERE site_id = ? AND bill_date = ?", siteId, first);
+        jdbcTemplate.update("UPDATE device_instance SET deleted = 1 WHERE sn = ?", subMeter);
+        data(generateMonthly("2026-05"), 422);
+        assertEquals(0, activeDailyCount(first.plusDays(1)), "拒绝旧范围时，本轮补跑的日单应回滚");
+        jdbcTemplate.update("UPDATE device_instance SET deleted = 0 WHERE sn = ?", subMeter);
+        data(generateDaily(first, 2), 200);
 
         data(generateMonthly("2026-05"), 200);
 
         Map<String, Object> month = jdbcTemplate.queryForMap(
-                "SELECT kwh, energy_fee, demand_fee, total_fee FROM bill_monthly WHERE site_id = ? AND bill_month = '2026-05'", siteId);
+                "SELECT id, kwh, energy_fee, demand_fee, total_fee, meter_scope FROM bill_monthly "
+                        + "WHERE site_id = ? AND bill_month = '2026-05'", siteId);
         assertMoney("7440", month.get("kwh"));
         assertMoney("3596.00", month.get("energy_fee"));
         assertMoney("0", month.get("demand_fee"));
         assertMoney("3596.00", month.get("total_fee"));
+        assertEquals("[\"" + sn + "\"]", month.get("meter_scope"));
         assertEquals(31, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM bill_daily WHERE site_id = ? AND status = 'active'", Integer.class, siteId),
                 "缺日由月账单补跑生成");
@@ -241,6 +262,50 @@ class BillingWalkthroughIT extends AbstractIT {
                 "SELECT count(*) FROM bill_monthly WHERE site_id = ?", Integer.class, siteId));
         assertEquals(1, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM billing_job WHERE site_id = ? AND job_type = 'monthly_bill'", Integer.class, siteId));
+
+        String billApi = "/api/billing/monthly/" + month.get("id");
+        data(request(HttpMethod.POST, billApi + "/close", null, adminToken), 409);
+        data(generateDaily(first, 3), 409);
+        data(request(HttpMethod.POST, billApi + "/confirm", null, adminToken), 200);
+
+        jdbcTemplate.update("UPDATE bill_daily SET energy_fee = 117 WHERE site_id = ? AND bill_date = ?", siteId, first);
+        data(request(HttpMethod.POST, billApi + "/close", null, adminToken), 409);
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM billing_period WHERE site_id = ?", Integer.class, siteId));
+        jdbcTemplate.update("UPDATE bill_daily SET energy_fee = 116 WHERE site_id = ? AND bill_date = ?", siteId, first);
+
+        long periodId;
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            var closeOne = pool.submit(() -> request(HttpMethod.POST, billApi + "/close", null, adminToken));
+            var closeTwo = pool.submit(() -> request(HttpMethod.POST, billApi + "/close", null, adminToken));
+            periodId = data(closeOne.get(10, TimeUnit.SECONDS), 200).path("billingPeriodId").asLong();
+            assertTrue(periodId > 0);
+            assertEquals(periodId, data(closeTwo.get(10, TimeUnit.SECONDS), 200).path("billingPeriodId").asLong());
+        }
+        assertEquals("locked", jdbcTemplate.queryForObject("SELECT status FROM billing_period WHERE id = ?", String.class, periodId));
+        assertEquals(nextMonth.minusDays(1), jdbcTemplate.queryForObject(
+                "SELECT period_end FROM billing_period WHERE id = ?", LocalDate.class, periodId));
+        data(generateDaily(nextMonth.minusDays(1), 2), 409);
+        data(generateDaily(nextMonth, 1), 200);
+    }
+
+    @Test
+    void multipleMetersRequireAnExplicitNonDuplicatedSetOfSiteMeters() {
+        touSchemeA(LocalDate.of(2026, 1, 1));
+        String secondMeter = addSecondMeter();
+        seedReadings(DAY.atStartOfDay(), DAY.plusDays(1).atStartOfDay(), Set.of());
+        seedReadings(secondMeter, 5, DAY.atStartOfDay(), DAY.plusDays(1).atStartOfDay(), Set.of());
+
+        data(generateDaily(DAY, 1), 422);
+        metering.getMetersBySite().put(siteId.toString(), List.of(sn, sn));
+        data(generateDaily(DAY, 1), 422);
+        metering.getMetersBySite().put(siteId.toString(), List.of("DEMO-MTR-001"));
+        data(generateDaily(DAY, 1), 422);
+        assertEquals(0, activeDailyCount(DAY));
+
+        // 本场景的两只表代表独立进线，按各自增量相加。
+        metering.getMetersBySite().put(siteId.toString(), List.of(secondMeter, sn));
+        data(generateDaily(DAY, 1), 200);
+        assertMoney("174.00", dailyTotal(DAY));
     }
 
     @Test
@@ -281,14 +346,28 @@ class BillingWalkthroughIT extends AbstractIT {
 
     /** 整点（或起点对齐）读数：importKwh 每小时 +10，值以起点为 100 起算；excluded 中的时刻不写。 */
     private void seedReadings(LocalDateTime from, LocalDateTime toInclusive, Set<LocalDateTime> excluded) {
+        seedReadings(sn, 10, from, toInclusive, excluded);
+    }
+
+    private void seedReadings(String serial, int hourlyKwh, LocalDateTime from,
+                              LocalDateTime toInclusive, Set<LocalDateTime> excluded) {
         List<Object[]> rows = new ArrayList<>();
         for (LocalDateTime t = from; !t.isAfter(toInclusive); t = t.plusHours(1)) {
             if (excluded.contains(t)) continue;
             long hours = ChronoUnit.HOURS.between(from, t);
-            rows.add(new Object[]{Timestamp.valueOf(t), sn, "importKwh", new BigDecimal(100L + 10L * hours)});
-            rows.add(new Object[]{Timestamp.valueOf(t), sn, "activePower", new BigDecimal("42.5")});
+            rows.add(new Object[]{Timestamp.valueOf(t), serial, "importKwh", new BigDecimal(100L + hourlyKwh * hours)});
+            rows.add(new Object[]{Timestamp.valueOf(t), serial, "activePower", new BigDecimal("42.5")});
         }
         jdbcTemplate.batchUpdate("INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, ?, ?)", rows);
+    }
+
+    private String addSecondMeter() {
+        String second = sn + "-SUB";
+        jdbcTemplate.update("""
+                INSERT INTO device_instance (tenant_id, site_id, product_id, sn, name, protocol, status)
+                VALUES (?, ?, ?, ?, ?, 'mqtt', 'online')
+                """, tenantId, siteId, productId, second, second);
+        return second;
     }
 
     private int activeDailyCount(LocalDate day) {

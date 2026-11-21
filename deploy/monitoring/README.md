@@ -17,13 +17,13 @@
 # 2) 起监控 profile（prometheus 只在 compose 内网可达，不映射宿主端口）
 docker compose --profile monitoring up -d prometheus
 # 3) 校验规则（本地无 promtool 时用 CI 同款镜像）
-docker run --rm -v "${PWD}/deploy/monitoring:/etc/prometheus:ro" \
-  prom/prometheus:v2.53.0 promtool check rules /etc/prometheus/alerts.yml
-docker run --rm -v "${PWD}/deploy/monitoring:/etc/prometheus:ro" \
-  prom/prometheus:v2.53.0 promtool test rules /etc/prometheus/rules-test.yml
+docker run --rm --entrypoint /bin/promtool -v "${PWD}/deploy/monitoring:/etc/prometheus:ro" -w /etc/prometheus \
+  prom/prometheus:v2.53.0 check rules alerts.yml
+docker run --rm --entrypoint /bin/promtool -v "${PWD}/deploy/monitoring:/etc/prometheus:ro" -w /etc/prometheus \
+  prom/prometheus:v2.53.0 test rules rules-test.yml
 ```
 
-CI 已内置上述两条校验（`.github/workflows/ci.yml` 的 `monitoring-rules` job），规则语法或语义回归会阻断合并。
+CI 的 `monitoring-rules` 作业运行上述校验。规则回归会阻断镜像发布。需要同时阻断合并时，在仓库规则中把此作业设为必需检查。
 
 ## 生产接入
 

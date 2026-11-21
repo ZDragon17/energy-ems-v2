@@ -1,7 +1,7 @@
 # 源枢能源管理平台（energy-ems-v2）架构总览
 
 > 版本：2026-11-05 · 基于双角色后台分离 / 积木化授权 / 资产自助划界后的终态
-> 技术栈：Spring Boot 3.3.5 · JDK21 · PostgreSQL/TimescaleDB · MyBatis-Plus · Sa-Token · Flyway · Vue 3 + Element Plus · ArchUnit 模块无环冻结
+> 技术栈：Spring Boot 4.1.3 · JDK21 · PostgreSQL/TimescaleDB · MyBatis-Plus · Sa-Token · Flyway · Vue 3 + Element Plus · ArchUnit 模块无环冻结
 
 ---
 

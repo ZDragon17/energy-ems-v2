@@ -128,6 +128,9 @@
         <el-table-column label="站点" min-width="140">
           <template #default="{ row }">{{ siteName(row.siteId) }}</template>
         </el-table-column>
+        <el-table-column label="结算电表" min-width="145" show-overflow-tooltip>
+          <template #default="{ row }">{{ meterScopeText(row.meterScope) }}</template>
+        </el-table-column>
         <el-table-column label="电量(kWh)" width="110" align="right">
           <template #default="{ row }">{{ fmtNum(row.kwh) }}</template>
         </el-table-column>
@@ -147,9 +150,19 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="封账" width="95">
+          <template #default="{ row }">
+            <el-tag v-if="row.billingPeriodId" type="success" size="small">已封账</el-tag>
+            <span v-else>未封账</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="205" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'generated'" size="small" link type="primary" :loading="confirmingId === row.id" @click="onConfirm(row)">确认账单</el-button>
+            <el-button
+              v-if="userStore.isAdmin && !row.billingPeriodId && (row.status === 'confirmed' || row.status === 'paid')"
+              size="small" link type="primary" :loading="closingId === row.id" @click="onClose(row)"
+            >封账</el-button>
             <el-button size="small" link type="primary" @click="openPayments(row)">收款 / 查看</el-button>
           </template>
         </el-table-column>
@@ -248,7 +261,7 @@ import { fmtMoney, fmtNum } from '@/utils/format'
 import { ApiResponseError } from '@/api/request'
 import {
   listMonthlyBills, pageDailyBills, generateDailyBill, generateMonthlyBill,
-  confirmMonthlyBill, listPayments, registerPayment, deletePayment,
+  confirmMonthlyBill, closeMonthlyBill, listPayments, registerPayment, deletePayment,
   type BillingJob, type BillDaily, type BillMonthly, type BillPayment, type BillPaymentSave
 } from '@/api/billingAdmin'
 import { useSiteOptions } from './useSiteOptions'
@@ -362,6 +375,36 @@ async function onConfirm(row: BillMonthly) {
     ElMessage.error(e instanceof Error && e.message ? e.message : '确认失败，请刷新后重试')
   } finally {
     confirmingId.value = null
+  }
+}
+
+function meterScopeText(scope?: string | null) {
+  if (!scope) return '历史范围未记录'
+  try {
+    const meters = JSON.parse(scope)
+    return Array.isArray(meters) && meters.length ? meters.join('、') : '历史范围未记录'
+  } catch {
+    return '计量范围无法读取'
+  }
+}
+
+const closingId = ref<number | null>(null)
+async function onClose(row: BillMonthly) {
+  if (closingId.value !== null) return
+  closingId.value = row.id
+  try {
+    const confirmed = await ElMessageBox.confirm(
+      `${siteName(row.siteId)} · ${row.billMonth}。结算电表为 ${meterScopeText(row.meterScope)}。封账后该月计费明细将锁定。`,
+      '确认封账',
+      { type: 'warning' }
+    ).catch(() => false)
+    if (!confirmed) return
+    const updated = await closeMonthlyBill(row.id).catch(() => null)
+    if (!updated) return
+    row.billingPeriodId = updated.billingPeriodId
+    ElMessage.success('账期已封账')
+  } finally {
+    closingId.value = null
   }
 }
 

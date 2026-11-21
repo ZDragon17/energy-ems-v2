@@ -9,7 +9,7 @@ import com.energy.device.service.TelemetryService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.PayloadApplicationEvent;
@@ -42,7 +42,7 @@ import static org.mockito.Mockito.when;
 
 /** 独立 Spring 上下文之间经真实 Redis 投递信号。测试通道和 key 都使用随机后缀。 */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = RedisAutoConfiguration.class, initializers = ConfigDataApplicationContextInitializer.class)
+@ContextConfiguration(classes = DataRedisAutoConfiguration.class, initializers = ConfigDataApplicationContextInitializer.class)
 @TestPropertySource(properties = "spring.data.redis.database=15")
 class ClusterSignalsIT {
 

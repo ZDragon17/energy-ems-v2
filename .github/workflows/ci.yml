@@ -1,4 +1,4 @@
-# EMS 后端 CI：编译 + 单测 + 集成测试（Zonky embedded PG，无需 Docker）
+# EMS 验证与镜像发布
 name: ci
 
 # 覆盖范围（复核 R05）：不加全局 paths 过滤——纯前端/mobile 的 PR 也必须触发
@@ -8,21 +8,55 @@ on:
     branches: [main]
   pull_request: {}
 
+permissions:
+  contents: read
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
-    # IT 依赖 Redis（会话/断路器/静默链路）：干净 runner 上提供真实实例，
-    # 正常路径与依赖故障分开验证（复核 R05 验收）
+    # 全量回归在 runner 的回环地址使用独立的 Redis、EMQX 和 Kafka。
     services:
       redis:
         image: redis:7-alpine
         ports:
-          - 6379:6379
+          - 127.0.0.1:6379:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      mqtt:
+        image: emqx/emqx:5.7.2
+        ports:
+          - 127.0.0.1:18887:1883
+        options: >-
+          --health-cmd "/opt/emqx/bin/emqx ctl status"
+          --health-start-period 30s
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 12
+      kafka:
+        image: apache/kafka:3.8.1
+        env:
+          KAFKA_NODE_ID: "1"
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:19292,CONTROLLER://127.0.0.1:19293
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:19292
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@127.0.0.1:19293
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+        ports:
+          - 127.0.0.1:19292:19292
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:19292 --list"
+          --health-start-period 20s
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
 
@@ -33,14 +67,34 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: 编译 + 全量测试（UT+IT，Zonky 进程内 PG + 本 job Redis）
+      - name: 编译 + 全量测试（含真实 MQTT 和 Kafka）
         working-directory: backend
         env:
-          REDIS_HOST: localhost
+          REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
           # 无密码 redis：显式置空（覆盖 dev 默认占位 change-me，避免 AUTH 报错）
           REDIS_PASSWORD: ""
+          CLOSURE_MQTT_BROKER: tcp://127.0.0.1:18887
+          HSCALE_KAFKA_BOOTSTRAP: 127.0.0.1:19292
         run: mvn -B clean verify
+
+      - name: 确认 broker 用例均已执行
+        working-directory: backend
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          reports = Path('target/failsafe-reports')
+          for suite in ('SimulatorCommandBrokerIT', 'KafkaBrokerFanoutIT', 'KafkaTelemetryBrokerIT'):
+              path = reports / f'TEST-com.energy.integration.{suite}.xml'
+              if not path.is_file():
+                  raise SystemExit(f'{suite}: missing integration test report')
+              counts = ElementTree.parse(path).getroot().attrib
+              if int(counts['tests']) == 0 or int(counts['skipped']) != 0:
+                  raise SystemExit(f'{suite}: expected executed tests and zero skips, got {counts}')
+              print(f'{suite}: {counts["tests"]} executed')
+          PY
 
       - name: 上传测试报告（UT + IT 双份，复核 R05）
         if: always()
@@ -52,15 +106,23 @@ jobs:
             backend/target/failsafe-reports/
           retention-days: 7
 
+      - name: 保存已验证的后端产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: energy-admin-jar
+          path: backend/target/energy-admin.jar
+          if-no-files-found: error
+          retention-days: 7
+
   frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 Node 20
+      - name: 安装 Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -76,6 +138,112 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      - name: 保存待验证的 Web 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: energy-web-dist
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  browser-e2e:
+    runs-on: ubuntu-latest
+    needs: [build-test, frontend]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: energy_ems_e2e
+          POSTGRES_USER: energy
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U energy -d energy_ems_e2e"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: energy-admin-jar
+          path: backend/target
+      - uses: actions/download-artifact@v4
+        with:
+          name: energy-web-dist
+          path: frontend/dist
+      - name: 安装 Web 依赖和 Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: 运行真实后端浏览器回归
+        env:
+          SPRING_PROFILES_ACTIVE: dev
+          SERVER_ADDRESS: 127.0.0.1
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/energy_ems_e2e
+          DB_USER: energy
+          DB_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          REDIS_HOST: 127.0.0.1
+          REDIS_PASSWORD: ""
+          ENERGY_SIMULATOR_ENABLED: "false"
+          ENERGY_BILLING_SCHEDULE_ENABLED: "false"
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          java -jar backend/target/energy-admin.jar > backend/e2e-server.log 2>&1 &
+          backend_pid=$!
+          trap 'kill "$backend_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..90}; do
+            kill -0 "$backend_pid"
+            if curl --fail --silent --max-time 2 http://127.0.0.1:8081/actuator/health > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8081/actuator/health
+
+          export E2E_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$E2E_ADMIN_PASSWORD"
+          seeded_admin=$(docker exec -i "$POSTGRES_CONTAINER" psql -XqAt -U energy -d energy_ems_e2e \
+            -v ON_ERROR_STOP=1 -v password="$E2E_ADMIN_PASSWORD" <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS pgcrypto;
+          UPDATE sys_user
+          SET password = crypt(:'password', gen_salt('bf', 10)), password_changed = true
+          WHERE username = 'admin' AND tenant_id = 1 AND deleted = 0
+          RETURNING id;
+          SQL
+          )
+          test -n "$seeded_admin"
+          npm --prefix frontend run test:e2e -- --workers=2
+      - name: 上传失败诊断
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-diagnostics
+          path: |
+            backend/e2e-server.log
+            frontend/test-results/
+          retention-days: 7
+
   # 监控规则校验（R07）：promtool check rules + promtool test rules
   # 用官方镜像跑，无需 runner 预装 promtool；规则语法与时序语义双验证
   monitoring-rules:
@@ -88,11 +256,11 @@ jobs:
 
       - name: promtool check rules（语法与表达式校验）
         run: |
-          docker run --rm -v "${PWD}/deploy/monitoring:/etc/prometheus:ro"             prom/prometheus:v2.53.0 promtool check rules /etc/prometheus/alerts.yml
+          docker run --rm --entrypoint /bin/promtool -v "${PWD}/deploy/monitoring:/etc/prometheus:ro" -w /etc/prometheus prom/prometheus:v2.53.0 check rules alerts.yml
 
       - name: promtool test rules（规则时序语义校验）
         run: |
-          docker run --rm -v "${PWD}/deploy/monitoring:/etc/prometheus:ro"             prom/prometheus:v2.53.0 promtool test rules /etc/prometheus/rules-test.yml
+          docker run --rm --entrypoint /bin/promtool -v "${PWD}/deploy/monitoring:/etc/prometheus:ro" -w /etc/prometheus prom/prometheus:v2.53.0 test rules rules-test.yml
 
   # mobile（复核 R05：此前无 mobile job，H5/小程序构建不在门禁内）
   mobile:
@@ -100,10 +268,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 Node 20
+      - name: 安装 Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
@@ -119,10 +287,14 @@ jobs:
         working-directory: mobile
         run: npm run build:h5
 
-  # CD：后端容器镜像构建 + 推送 GHCR（部署到 vm 由 deploy.sh 一键执行）
+      - name: 微信小程序构建
+        working-directory: mobile
+        run: npm run build:mp-weixin
+
+  # 所有验证通过后，用已测试的 JAR 构建镜像。
   docker-image:
     runs-on: ubuntu-latest
-    needs: build-test
+    needs: [build-test, frontend, browser-e2e, monitoring-rules, mobile]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -130,16 +302,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 JDK 21
-        uses: actions/setup-java@v4
+      - uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-
-      - name: 编译打包（跳过测试，测试已在上游 build-test 门禁跑过）
-        working-directory: backend
-        run: mvn -B package -DskipTests
+          name: energy-admin-jar
+          path: backend/target
 
       - name: 登录 GHCR
         uses: docker/login-action@v3
@@ -157,15 +323,3 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}/energy-admin:latest
             ghcr.io/${{ github.repository }}/energy-admin:${{ github.sha }}
-
-  # 手动部署触发：对接 vm 的 deploy.sh（一键下载最新镜像产物并滚动重启双实例）
-  deploy:
-    runs-on: ubuntu-latest
-    needs: docker-image
-    if: github.event_name == 'workflow_dispatch'
-    steps:
-      - uses: actions/checkout@v4
-      - name: 触发 vm 部署（deploy.sh 下载最新 jar → 备份 → fail-fast 校验 → 双实例滚动重启）
-        run: |
-          echo "CD 到目标环境的部署由 /home/user/deploy/deploy.sh 执行；"
-          echo "在真实接入场景下此处改为 ssh/scp 或云厂商部署钩子。"

@@ -11,8 +11,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -21,6 +22,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -44,6 +47,9 @@ class BillingEngineIT extends AbstractIT {
 
     @Autowired
     private BillingPeriodService periodService;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     private static final Long SITE_ID = 200L;
     private static final LocalDate BILL_DATE = LocalDate.now().minusDays(1);
@@ -217,6 +223,42 @@ class BillingEngineIT extends AbstractIT {
             assertEquals(1, monthlyRowCount(site, month), "不得因重算新增月单行");
         } finally {
             cleanupMonthlyFixture(site, month);
+        }
+    }
+
+    @Test
+    void monthlyBillUsesTheDailyWriteThatCommitsWhileItWaitsForTheSiteLock() throws Exception {
+        String month = "2025-04";
+        String editedDay = month + "-01";
+        cleanupMonthlyFixture(SITE_ID, month);
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            for (int day = 1; day <= 30; day++) {
+                seedDaily(SITE_ID, String.format("2025-04-%02d", day), "10.00", 1);
+            }
+            Future<BillingJobRecord> monthly = transactionTemplate.execute(status -> {
+                periodService.lockSite(SITE_ID);
+                var submitted = executor.submit(() -> jobService.runMonthlyBill(SITE_ID, month, 1));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (System.nanoTime() < deadline) {
+                    if (Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                            SELECT EXISTS(SELECT 1 FROM billing_job
+                            WHERE job_type = 'monthly_bill' AND site_id = ? AND period = ? AND status = 'running')
+                            """, Boolean.class, SITE_ID, month))) {
+                        jdbcTemplate.update("""
+                                UPDATE bill_daily SET energy_fee = 11, total_fee = 11
+                                WHERE site_id = ? AND bill_date = ?
+                                """, SITE_ID, LocalDate.parse(editedDay));
+                        return submitted;
+                    }
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                }
+                throw new AssertionError("月单任务未进入生成阶段");
+            });
+
+            assertEquals("success", monthly.get(10, TimeUnit.SECONDS).getStatus());
+            assertEquals(0, new java.math.BigDecimal("301.00").compareTo(monthlyTotal(SITE_ID, month)));
+        } finally {
+            cleanupMonthlyFixture(SITE_ID, month);
         }
     }
 

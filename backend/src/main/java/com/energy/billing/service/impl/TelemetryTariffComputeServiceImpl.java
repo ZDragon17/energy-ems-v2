@@ -1,13 +1,9 @@
 package com.energy.billing.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.billing.service.ITariffComputeService;
 import com.energy.billing.service.TouComputeResult;
 import com.energy.common.exception.BusinessException;
-import com.energy.device.entity.DeviceInstance;
-import com.energy.device.entity.ProductTemplate;
-import com.energy.device.mapper.DeviceInstanceMapper;
-import com.energy.device.mapper.ProductTemplateMapper;
+import com.energy.billing.service.BillingMeterScope;
 import com.energy.tariff.engine.IntervalEnergy;
 import com.energy.tariff.engine.IntervalEnergyAllocator;
 import com.energy.tariff.engine.TariffPeriod;
@@ -56,8 +52,7 @@ import java.util.List;
 public class TelemetryTariffComputeServiceImpl implements ITariffComputeService {
 
     private final JdbcTemplate jdbcTemplate;
-    private final DeviceInstanceMapper deviceInstanceMapper;
-    private final ProductTemplateMapper productTemplateMapper;
+    private final BillingMeterScope billingMeterScope;
     private final com.energy.tariff.service.ITariffComputeService tariffComputeService;
     private final com.energy.tariff.service.TariffQueryService tariffQueryService;
     private final org.springframework.beans.factory.ObjectProvider<com.energy.tariff.service.TariffSnapshotProvider> snapshotProvider;
@@ -71,8 +66,8 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
         LocalDateTime dayStart = date.atStartOfDay();
         LocalDateTime dayEnd = dayStart.plusDays(1);
 
-        // 1. 站点电表 SN 列表（product category = meter）
-        List<String> meterSns = findMeterSns(siteId);
+        BillingMeterScope.Scope scope = billingMeterScope.resolve(siteId);
+        List<String> meterSns = scope.meters();
         if (meterSns.isEmpty()) {
             // 无计量表 = 电量未知；正式日账单不得以 0 代替未知
             throw new BusinessException(422, "站点 " + siteId + " 无可用计量表(category=meter)，"
@@ -113,7 +108,8 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
                 round2(bill.valleyKwh()),
                 bill.energyFee(),
                 round2(maxDemand),
-                demandPrice);
+                demandPrice,
+                scope.snapshot());
     }
 
     /**
@@ -141,22 +137,6 @@ public class TelemetryTariffComputeServiceImpl implements ITariffComputeService 
             return TouComputeResult.DEFAULT_DEMAND_PRICE;
         }
         return demand.get(0);
-    }
-
-    /**
-     * 站点下电表类设备 SN。
-     */
-    private List<String> findMeterSns(Long siteId) {
-        List<ProductTemplate> meterProducts = productTemplateMapper.selectList(
-                new LambdaQueryWrapper<ProductTemplate>().eq(ProductTemplate::getCategory, "meter"));
-        if (meterProducts.isEmpty()) {
-            return List.of();
-        }
-        List<Long> productIds = meterProducts.stream().map(ProductTemplate::getId).toList();
-        return deviceInstanceMapper.selectList(new LambdaQueryWrapper<DeviceInstance>()
-                        .eq(DeviceInstance::getSiteId, siteId)
-                        .in(DeviceInstance::getProductId, productIds))
-                .stream().map(DeviceInstance::getSn).toList();
     }
 
     /**

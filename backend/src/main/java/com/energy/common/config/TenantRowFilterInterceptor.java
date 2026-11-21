@@ -15,7 +15,6 @@ import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.RowBounds;
 
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -56,7 +55,7 @@ public class TenantRowFilterInterceptor extends TenantLineInnerInterceptor {
 
     @Override
     public void beforeQuery(Executor executor, MappedStatement ms, Object parameter, RowBounds rowBounds,
-                            ResultHandler resultHandler, BoundSql boundSql) throws SQLException {
+                            ResultHandler resultHandler, BoundSql boundSql) {
         if (bypass()) {
             return;
         }

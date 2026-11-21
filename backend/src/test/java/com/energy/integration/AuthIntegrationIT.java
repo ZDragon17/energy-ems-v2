@@ -1,8 +1,12 @@
 package com.energy.integration;
 
+import cn.dev33.satoken.stp.StpUtil;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -22,12 +26,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class AuthIntegrationIT extends AbstractIT {
 
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
     /**
      * 完整认证闭环：admin 登录拿到 token，再用 token 访问 /me 拿到昵称，
      * 最后不带 token 访问 /api/sites 应被业务码 401 拒绝。
      */
     @Test
-    void loginMeAndRejectAnonymous() {
+    void loginMeAndRejectAnonymous() throws Exception {
         // 1. 登录
         HttpHeaders loginHeaders = new HttpHeaders();
         loginHeaders.setContentType(MediaType.APPLICATION_JSON);
@@ -42,6 +52,11 @@ class AuthIntegrationIT extends AbstractIT {
         String token = (String) data.get("token");
         assertNotNull(token, "登录后 token 不应为空");
         assertTrue(token.length() > 0, "token 不应是空串");
+
+        String session = redis.opsForValue().get(StpUtil.getStpLogic().splicingKeySession(1L));
+        assertNotNull(session, "登录会话应保存在 Redis");
+        assertEquals("cn.dev33.satoken.dao.SaSessionForJacksonCustomized",
+                objectMapper.readTree(session).path("@class").asText(), "保留旧应用可读的 Redis 类型名");
 
         // 2. 带 token 访问 /me，断言昵称（token-prefix: Bearer，须带前缀）
         HttpHeaders meHeaders = new HttpHeaders();

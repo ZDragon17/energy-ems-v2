@@ -102,6 +102,7 @@ public class BillingJobService {
         }
 
         // 事务外执行实际计费（BillDailyService.generate 等自带事务）
+        int failureCode = 422;
         try {
             String snippet = executor.get();
             claimed.setStatus("success");
@@ -109,6 +110,9 @@ public class BillingJobService {
             claimed.setErrorMsg(null);
             metrics.billingJob(jobType, "success");
         } catch (Exception e) {
+            if (e instanceof BusinessException business && business.getCode() == 409) {
+                failureCode = 409;
+            }
             claimed.setStatus("failed");
             claimed.setErrorMsg(e.getMessage());
             // 失败计数（R07 监控告警输入）：此前计费失败仅落日志，Prometheus 侧无信号
@@ -138,7 +142,7 @@ public class BillingJobService {
             // 不是系统故障——500 会让前端按「系统内部错误」提示，掩盖真正原因。
             // 文案把原始拒绝原因放在前面（运营人员看的是缺什么，不是 jobId）。
             String reason = claimed.getErrorMsg() == null ? "" : claimed.getErrorMsg();
-            throw new BusinessException(422, "计费未完成：" + reason + "（任务 " + jobId + "）");
+            throw new BusinessException(failureCode, "计费未完成：" + reason + "（任务 " + jobId + "）");
         }
         return claimed;
     }
@@ -276,52 +280,12 @@ public class BillingJobService {
         }
         // 站点授权前置（复核 R12）：同 runDailyBill，幂等复用不经过 executor 内权限检查
         com.energy.common.context.TenantContext.assertSiteVisible(siteId);
-        // 有界重试（P1 竞态修复）：月汇总与日账单重算/补日交错时，generate 读到的日账单
-        // 状态与执行后的真实状态可能不一致——旧实现只记执行后 fp，会把「旧金额 + 新指纹」
-        // 幂等锁死永不自愈。现比对 pre/post 指纹：不一致即日账单在汇总期间变化，自动
-        // version+1 重跑（≤3 次；重跑期间日账单稳定后必然收敛）。
-        BillingJobRecord last = null;
-        int maxAttempts = billVersion > 1 ? 1 : 3;
-        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            int effective;
-            if (billVersion > 1) {
-                effective = billVersion;
-            } else if (attempt == 1) {
-                effective = resolveMonthlyVersion(siteId, month, 1);
-            } else {
-                // 重试轮强制「最新成功版本 + 1」：resolveMonthlyVersion 会把 fp 一致的错误账单
-                // 判为可复用（幂等命中），重试必须绕过幂等真正重算
-                effective = latestVersion("monthly_bill", siteId, month) + 1;
-            }
-            String preFp = monthlyDailyFingerprint(siteId, month);
-            // 月内日账单不齐时 generate 会先补跑缺日，执行前后指纹必然不同——这不是竞态，
-            // 不能据此重试（重试轮会撞上第 1 轮刚落库的月账单而 422）；此时只比对 摘要指纹 vs 当前指纹
-            boolean dailiesComplete = billDailyService.listActiveBetween(siteId,
-                    YearMonth.parse(month).atDay(1), YearMonth.parse(month).atEndOfMonth()).size()
-                    >= YearMonth.parse(month).lengthOfMonth();
-            last = executeIdempotent("monthly_bill", siteId, month, effective, () -> {
-                var bill = billMonthlyService.generate(siteId, month);
-                // 指纹取执行后状态（月账单实际依据的日账单集合）：generate 内部的缺日补跑
-                // 会改变日账单集合，取执行前状态会让首次与二次指纹必然不同、永不幂等
-                return "fp=" + monthlyDailyFingerprint(siteId, month) + ";total=" + bill.getTotalFee();
-            });
-            String nowFp = monthlyDailyFingerprint(siteId, month);
-            String storedFp = extractFp(last.getResultSnippet());
-            if ((!dailiesComplete || nowFp.equals(preFp)) && nowFp.equals(storedFp)) {
-                // 执行前后日账单稳定且与摘要一致 → 月账单与日账单明细对齐
-                return last;
-            }
-            if (attempt < maxAttempts) {
-                log.warn("monthly bill raced with daily changes, auto version+1 retry: "
-                                + "site={} month={} attempt={} preFp={} postFp={} storedFp={}",
-                        siteId, month, attempt, preFp, nowFp, storedFp);
-            }
-        }
-        // 重试耗尽（日账单高频变化）：落库的 fp 与摘要不一致，下次触发 resolveMonthlyVersion
-        // 会判不匹配自动升版自愈；此处不再抛错以免调度失败告警噪音
-        log.warn("monthly bill fingerprint unsettled after {} attempts, next trigger will self-heal: site={} month={}",
-                maxAttempts, siteId, month);
-        return last;
+        int effective = billVersion > 1 ? billVersion : resolveMonthlyVersion(siteId, month, 1);
+        return executeIdempotent("monthly_bill", siteId, month, effective, () -> {
+            var bill = billMonthlyService.generate(siteId, month);
+            // 月单提交后日单受写保护，指纹包含月单事务内补齐的日单。
+            return "fp=" + monthlyDailyFingerprint(siteId, month) + ";total=" + bill.getTotalFee();
+        });
     }
 
     /** 从结果摘要提取 fp= 段（历史记录无指纹返回 null，判不匹配走升级重算） */

@@ -58,6 +58,8 @@ public class BillDaily {
 
     /** 计费所用费率快照ID（V19 前生成的存量行为 null） */
     private Long snapshotId;
+    /** 本单实际计费电表的 SN 列表（JSON 文本），存量日单可能为空。 */
+    private String meterScope;
 
     /** 生成本单的计费任务幂等键（非任务触发为 null） */
     private String jobId;

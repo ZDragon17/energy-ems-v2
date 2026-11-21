@@ -182,6 +182,13 @@ public class BillingController {
         return Result.success(billPaymentService.confirm(id));
     }
 
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @com.energy.system.aop.OpLog(module = "计费", action = "月账单封账")
+    @PostMapping("/monthly/{id}/close")
+    public Result<BillMonthly> closeMonthly(@PathVariable Long id) {
+        return Result.success(billMonthlyService.close(id));
+    }
+
     /**
      * 登记一笔收款（仅 confirmed 账单；合计 ≥ totalFee 自动置 paid）。
      */

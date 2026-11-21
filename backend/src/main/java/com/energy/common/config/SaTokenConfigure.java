@@ -1,9 +1,13 @@
 package com.energy.common.config;
 
+import cn.dev33.satoken.dao.SaSessionForJacksonCustomized;
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
+import cn.dev33.satoken.strategy.SaStrategy;
 import com.energy.common.context.TenantContextHolder;
 import com.energy.common.spi.TenantModuleProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -37,6 +41,14 @@ public class SaTokenConfigure implements WebMvcConfigurer {
 
     public SaTokenConfigure(TenantModuleProvider tenantModuleProvider) {
         this.tenantModuleProvider = tenantModuleProvider;
+    }
+
+    @Bean
+    SmartInitializingSingleton compatibleRedisSessionFormat() {
+        return () -> {
+            SaStrategy.instance.sessionClassType = SaSessionForJacksonCustomized.class;
+            SaStrategy.instance.setCreateSession(SaSessionForJacksonCustomized::new);
+        };
     }
 
     /**

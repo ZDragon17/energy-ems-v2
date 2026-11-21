@@ -17,7 +17,13 @@ public record TouComputeResult(double peakKwh,
                                double valleyKwh,
                                BigDecimal energyFee,
                                double maxDemandKw,
-                               BigDecimal demandPricePerKw) {
+                               BigDecimal demandPricePerKw,
+                               String meterScope) {
+
+    public TouComputeResult(double peakKwh, double flatKwh, double valleyKwh,
+                            BigDecimal energyFee, double maxDemandKw, BigDecimal demandPricePerKw) {
+        this(peakKwh, flatKwh, valleyKwh, energyFee, maxDemandKw, demandPricePerKw, null);
+    }
 
     /** 需量电价兜底值（tariff_demand 无记录时使用，与原硬编码一致） */
     public static final BigDecimal DEFAULT_DEMAND_PRICE = new BigDecimal("38");

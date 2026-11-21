@@ -1,10 +1,9 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Response } from '@playwright/test'
 import { login } from './helpers'
 
 /**
  * R133 UI 面健康巡检：登录后遍历主路由，收集 console error 与失败请求。
- * 断言口径：页面可达（无白屏/路由死链）、无未捕获异常、无 5xx/404 接口噪音。
- * 页面级空态/无数据属正常业务态，不算失败。
+ * 检查页面渲染、未捕获异常与 HTTP 错误。已知的 AI 配置缺失必须显示处理提示。
  */
 const ROUTES: Array<[string, string]> = [
   ['/platform', '平台概览'],
@@ -48,19 +47,29 @@ const ROUTES: Array<[string, string]> = [
   ['/vpp/settlement', 'VPP 结算'],
   ['/scene', '场景选择'],
 ]
+const EXPECTED_REJECTIONS: Record<string, [path: string, message: string]> = {
+  '/strategy/energy-storage': ['/api/ai/dispatch/recommend', '请先在站点台账中填写储能额定功率'],
+  '/energy/analysis': ['/api/ai/pv-forecast', '请先在站点台账中填写光伏装机容量']
+}
+
 test.describe('页面健康巡检', () => {
   for (const [route, name] of ROUTES) {
     test(`页面可达且无异常: ${name} ${route}`, async ({ page }) => {
       const consoleErrors: string[] = []
       const badResponses: string[] = []
+      const businessResponses: Response[] = []
+      const expected = EXPECTED_REJECTIONS[route]
+      page.on('pageerror', (error) => consoleErrors.push(error.message))
       page.on('console', (msg) => {
-        if (msg.type() === 'error') consoleErrors.push(msg.text().slice(0, 200))
+        // Chromium 的资源加载日志由响应状态检查覆盖。
+        if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource:')) {
+          consoleErrors.push(msg.text().slice(0, 200))
+        }
       })
       page.on('response', (res) => {
-        if (res.status() >= 400 && !res.url().includes('/api/auth/login')) {
-          // 404 深链守卫（设备详情等）业务上属正常防御，不视为页面缺陷
-          badResponses.push(`${res.status()} ${res.url().replace('http://localhost:5173', '')}`)
-        }
+        const path = new URL(res.url()).pathname
+        if (expected && path === expected[0] && res.status() === 422) businessResponses.push(res)
+        else if (res.status() >= 400) badResponses.push(`${res.status()} ${path}`)
       })
 
       await login(page)
@@ -78,9 +87,12 @@ test.describe('页面健康巡检', () => {
       )
       expect(realErrors, `${route} console 异常: ${realErrors.join(' | ')}`).toHaveLength(0)
 
-      // 接口失败：过滤 401/403（权限语义）与业务 404（深链防御），5xx 才是页面缺陷
-      const bad = badResponses.filter((r) => !r.startsWith('401') && !r.startsWith('403') && !r.startsWith('404'))
-      expect(bad, `${route} 接口异常: ${bad.join(' | ')}`).toHaveLength(0)
+      for (const res of businessResponses) {
+        const body = (await res.json()) as { code: number; message: string }
+        expect(body).toMatchObject({ code: 422, message: expected[1] })
+        await expect(page.getByRole('alert').filter({ hasText: expected[1] })).toBeVisible()
+      }
+      expect(badResponses, `${route} HTTP 异常: ${badResponses.join(' | ')}`).toHaveLength(0)
     })
   }
 })

@@ -12,6 +12,8 @@ export interface BillMonthly {
   totalFee: number | null
   /** generated / confirmed / paid */
   status: string | null
+  billingPeriodId?: number | null
+  meterScope?: string | null
 }
 
 /** 对应后端 BillDaily 实体 */
@@ -101,6 +103,10 @@ export function pageDailyBills(params: {
 /** 生成账单确认：generated → confirmed（CAS，重复确认幂等） */
 export function confirmMonthlyBill(id: number) {
   return request.post<unknown, BillMonthly>(`/billing/monthly/${id}/confirm`)
+}
+
+export function closeMonthlyBill(id: number) {
+  return request.post<unknown, BillMonthly>(`/billing/monthly/${id}/close`)
 }
 
 export function listPayments(billId: number) {

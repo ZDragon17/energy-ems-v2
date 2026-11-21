@@ -11,12 +11,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.*;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -44,7 +44,7 @@ class ComputedPointWalkthroughIT extends AbstractIT {
     @Autowired private Flyway flyway;
     @Autowired private com.energy.common.spi.TenantModuleProvider tenantModuleProvider;
     // 生产刷新任务无关闭属性；仅替换调度，取数/解析器/SQL refresh均保持真实。
-    @MockBean private TelemetryAggRefreshService refreshScheduler;
+    @MockitoBean private TelemetryAggRefreshService refreshScheduler;
     private final List<Long> tenants = new ArrayList<>();
     private Long tenant, otherTenant, site, admin, reader, unbound, foreign;
     private String suffix, sn, secondSn, adminToken, readerToken, unboundToken, foreignToken;

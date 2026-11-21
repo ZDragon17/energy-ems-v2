@@ -54,7 +54,7 @@ public class OpenApiJavadocCustomizer {
         };
     }
 
-    /** Knife4j 侧栏按根节点 tags 生成：把 springdoc 按类名生成的旧英文 tag 换成接口上实际用到的中文 tag。 */
+    /** 用接口实际使用的中文 tag 替换 springdoc 按类名生成的缺省 tag。 */
     @Bean
     public GlobalOpenApiCustomizer javadocRootTagsCustomizer() {
         return openApi -> {

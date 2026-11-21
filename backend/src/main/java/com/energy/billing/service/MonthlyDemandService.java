@@ -18,9 +18,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * 月需量正式结算（F1，2026-11-06 业务确认口径）。
@@ -43,6 +41,7 @@ public class MonthlyDemandService {
     private final TariffSnapshotService tariffSnapshotService;
     private final TariffQueryService tariffQueryService;
     private final BillingDemandProperties demandProperties;
+    private final BillingMeterScope billingMeterScope;
 
     /**
      * 正式月需量结果。
@@ -62,41 +61,15 @@ public class MonthlyDemandService {
      * @throws BusinessException 422：进线配置无效 / 任一窗口缺数 / 无明确需量价 / 月内价不一致
      */
     public FormalDemand formalMonthlyDemand(Long siteId, YearMonth ym) {
-        List<String> configured = demandProperties.metersFor(siteId);
-        if (configured.isEmpty()) {
+        if (demandProperties.metersFor(siteId).isEmpty()) {
             log.warn("站点未配置正式月需量进线表, 月单不出正式需量账(需求量费按 0): siteId={} month={}",
                     siteId, ym);
             return null;
         }
-        Set<String> unique = new HashSet<>(configured);
-        if (unique.size() != configured.size()) {
-            throw new BusinessException(422, "进线表配置重复: 站点 " + siteId
-                    + " 的 energy.billing.demand.meters-by-site 含重复 SN，可能重复计需量");
-        }
-        assertMetersValid(siteId, configured);
-
+        List<String> meters = billingMeterScope.resolve(siteId).meters();
         BigDecimal price = resolveMonthPrice(siteId, ym);
-        BigDecimal maxKw = monthMaxDemand(siteId, ym, configured);
+        BigDecimal maxKw = monthMaxDemand(siteId, ym, meters);
         return new FormalDemand(maxKw, price);
-    }
-
-    /** 进线 SN 必须属于本站、未删除且为 meter 类产品 */
-    private void assertMetersValid(Long siteId, List<String> sns) {
-        String placeholders = String.join(",", sns.stream().map(s -> "?").toList());
-        Object[] params = new Object[sns.size() + 1];
-        params[0] = siteId;
-        System.arraycopy(sns.toArray(), 0, params, 1, sns.size());
-        List<String> valid = jdbcTemplate.queryForList(
-                "SELECT di.sn FROM device_instance di JOIN product_template pt ON pt.id = di.product_id "
-                        + "WHERE di.site_id = ? AND di.deleted = 0 AND pt.category = 'meter' "
-                        + "AND di.sn IN (" + placeholders + ")",
-                String.class, params);
-        Set<String> validSet = new HashSet<>(valid);
-        List<String> invalid = sns.stream().filter(sn -> !validSet.contains(sn)).toList();
-        if (!invalid.isEmpty()) {
-            throw new BusinessException(422, "正式月需量进线表校验失败: 站点 " + siteId
-                    + " 以下 SN 不属于本站/已删除/非 meter 产品: " + invalid);
-        }
     }
 
     /** 月内逐日需量价必须存在且一致（不含 38 元缺省兜底） */
