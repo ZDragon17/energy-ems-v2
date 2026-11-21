@@ -5,7 +5,7 @@ import { AxiosError } from 'axios'
 const { errorToast } = vi.hoisted(() => ({ errorToast: vi.fn() }))
 vi.mock('element-plus', () => ({ ElMessage: { error: errorToast } }))
 
-import service, { SESSION_EXPIRED_FLAG } from './request'
+import service, { ApiResponseError, SESSION_EXPIRED_FLAG } from './request'
 
 /** 用自定义 adapter 代替网络：直接返回给定响应，走真实拦截器链 */
 function respond(data: unknown, status = 200, headers: AxiosResponse['headers'] = {}): AxiosAdapter {
@@ -105,11 +105,14 @@ describe('request 拦截器', () => {
     expect(errorToast).toHaveBeenCalledWith(`系统异常 trace=${traceId}`)
   })
 
-  it('HTTP 409 + 信封：提示后端原文而不是状态码', async () => {
+  it('HTTP 409 的业务拒绝保留业务码与后端原文', async () => {
     const msg = '站点绑定正在被其他人修改，请刷新后重试'
-    await expect(
-      service.post('/x', {}, { adapter: respond({ code: 409, message: msg }, 409, { 'x-trace-id': 'expected-business-id' }) })
-    ).rejects.toThrow(msg)
+    const rejection = service.post('/x', {}, {
+      adapter: respond({ code: 409, message: msg }, 409, { 'x-trace-id': 'expected-business-id' })
+    }).catch((error: unknown) => error)
+    const error = await rejection
+    expect(error).toBeInstanceOf(ApiResponseError)
+    expect(error).toMatchObject({ code: 409, message: msg })
     expect(errorToast).toHaveBeenCalledWith(msg)
   })
 

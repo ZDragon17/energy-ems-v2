@@ -21,7 +21,9 @@ import com.energy.common.exception.BusinessException;
 import com.energy.common.result.Result;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -52,6 +54,7 @@ public class BillingController {
     private final ManualMeterService manualMeterService;
     private final BillingJobService billingJobService;
     private final com.energy.revenue.service.RevenueService revenueService;
+    private final com.energy.billing.service.BillPaymentService billPaymentService;
 
     /**
      * 生成日账单（管理员：走幂等引擎，同 siteId+date+version 重复触发零重复执行）。
@@ -149,6 +152,46 @@ public class BillingController {
     }
 
     /**
+     * 确认月账单（generated → confirmed，客户核对无误；CAS 防重复确认）。
+     */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @com.energy.system.aop.OpLog(module = "计费", action = "确认月账单")
+    @PostMapping("/monthly/{id}/confirm")
+    public Result<BillMonthly> confirmMonthly(@PathVariable Long id) {
+        return Result.success(billPaymentService.confirm(id));
+    }
+
+    /**
+     * 登记一笔收款（仅 confirmed 账单；合计 ≥ totalFee 自动置 paid）。
+     */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @com.energy.system.aop.OpLog(module = "计费", action = "登记收款")
+    @PostMapping("/monthly/{id}/payments")
+    public Result<com.energy.billing.entity.BillPayment> registerPayment(
+            @PathVariable Long id, @RequestBody com.energy.billing.entity.BillPayment req) {
+        return Result.success(billPaymentService.register(id, req));
+    }
+
+    /**
+     * 查询月账单收款流水。
+     */
+    @GetMapping("/monthly/{id}/payments")
+    public Result<List<com.energy.billing.entity.BillPayment>> listPayments(@PathVariable Long id) {
+        return Result.success(billPaymentService.list(id));
+    }
+
+    /**
+     * 删除错录的收款（仅登记人本人、当日、未开发票）。
+     */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @com.energy.system.aop.OpLog(module = "计费", action = "删除收款")
+    @DeleteMapping("/monthly/{id}/payments/{paymentId}")
+    public Result<Void> deletePayment(@PathVariable Long id, @PathVariable Long paymentId) {
+        billPaymentService.delete(id, paymentId);
+        return Result.success(null);
+    }
+
+    /**
      * 收益构成（前端收益报表页「本月明细」卡片）：三项数值均来自同月/同可见站点
      * {@code revenue_daily} 的套利收益 / 需量管理节省 / 服务费收入，不再用月购电
      * 成本冒充收益（F2）。
@@ -223,21 +266,24 @@ public class BillingController {
      * 导出月账单 Excel。
      *
      * @param siteId   站点ID
-     * @param year     年份
+     * @param year     年份（可空）
+     * @param month    精确账期 yyyy-MM（可空；与 year 同给须一致，否则 400）
      * @param response HttpServletResponse
      */
     @GetMapping("/export/monthly")
     public void exportMonthly(@RequestParam(required = false) Long siteId,
                               @RequestParam(required = false) Integer year,
+                              @RequestParam(name = "month", required = false) String month,
                               HttpServletResponse response) {
         // 先取数再写响应头：站点越权（403）等业务异常必须在输出流打开前抛给全局异常处理器。
         // 旧写法把取数放进 try 且 catch(Exception) 统一转 RuntimeException——越权时只能得到
         // HTTP 500 空响应体（走查实测 /export/monthly?siteId=205），既丢了 403 语义，
         // 也把「无权限」误报成服务故障。
-        List<BillMonthlyExcelRow> rows = billMonthlyService.excelRows(siteId, year);
+        List<BillMonthlyExcelRow> rows = billMonthlyService.excelRows(siteId, year, month);
         try {
-            String fileName = URLEncoder.encode("月账单-" + (year == null ? "全部" : year) + ".xlsx",
-                    StandardCharsets.UTF_8);
+            String label = month != null && !month.isBlank() ? month.trim()
+                    : (year == null ? "全部" : year.toString());
+            String fileName = URLEncoder.encode("月账单-" + label + ".xlsx", StandardCharsets.UTF_8);
             response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
             response.setCharacterEncoding("utf-8");
             response.setHeader("Content-disposition", "attachment;filename*=utf-8''" + fileName);
@@ -246,7 +292,7 @@ public class BillingController {
                     .doWrite(rows);
         } catch (IOException e) {
             // 只兜「写出失败」这一种；异常详情进日志，不回显给客户端（避免内部信息外泄）
-            log.warn("月账单导出写出失败: siteId={} year={}", siteId, year, e);
+            log.warn("月账单导出写出失败: siteId={} year={} month={}", siteId, year, month, e);
             throw new BusinessException(500, "导出月账单失败，请稍后重试");
         }
     }

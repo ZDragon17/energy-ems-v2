@@ -131,6 +131,13 @@ interface Envelope {
   message?: string
 }
 
+/** 业务拒绝与未收到可判定答复的网络故障使用不同的错误类型。 */
+export class ApiResponseError extends Error {
+  constructor(readonly code: number, message: string) {
+    super(message)
+  }
+}
+
 /** 从响应体取 { code, message } 信封；Blob 体（导出接口）先按 JSON 解析。非信封返回 null（如网关的 HTML 错误页） */
 async function readEnvelope(data: unknown): Promise<Envelope | null> {
   let raw = data
@@ -161,15 +168,15 @@ function rejectEnvelope(code: number, message?: string, traceId?: string): Promi
   }
   if (code === 401) {
     expireSession()
-    return Promise.reject(new Error(message || 'Error'))
+    return Promise.reject(new ApiResponseError(code, message || 'Error'))
   }
   if (code === 403) {
     ElMessage.error(message || '无权限')
-    return Promise.reject(new Error(message || '无权限'))
+    return Promise.reject(new ApiResponseError(code, message || '无权限'))
   }
   toastError(message || '请求失败')
   console.error('API Error:', message)
-  return Promise.reject(new Error(message || 'Error'))
+  return Promise.reject(new ApiResponseError(code, message || 'Error'))
 }
 
 service.interceptors.response.use(

@@ -141,23 +141,130 @@
           <template #default="{ row }">{{ fmtMoney(row.totalFee) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="100">
-          <template #default="{ row }">{{ row.status || '--' }}</template>
+          <template #default="{ row }">
+            <el-tag :type="STATUS_TAG[row.status] || 'info'" size="small" disable-transitions>
+              {{ STATUS_TEXT[row.status] || row.status || '--' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="190" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="row.status === 'generated'" size="small" link type="primary" :loading="confirmingId === row.id" @click="onConfirm(row)">确认账单</el-button>
+            <el-button size="small" link type="primary" @click="openPayments(row)">收款 / 查看</el-button>
+          </template>
         </el-table-column>
         <template #empty><el-empty :image-size="60" description="该筛选条件下暂无已生成月账单" /></template>
       </el-table>
     </div>
+
+    <!-- 收款管理抽屉：金额、方式、流水号、发票、幂等键与撤销语义全部与后端对齐 -->
+    <el-drawer v-model="payDrawer" :title="`收款管理 · ${payBill?.billMonth ?? ''} · ${payBill ? siteName(payBill.siteId) : ''}（合计 ¥${payBill ? fmtMoney(payBill.totalFee) : '--'}）`" size="620px" append-to-body>
+      <div v-if="payBill" class="pay-summary">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="账单状态">{{ STATUS_TEXT[payBill.status || ''] || payBill.status }}</el-descriptions-item>
+          <el-descriptions-item label="应收合计">¥ {{ fmtMoney(payBill.totalFee) }}</el-descriptions-item>
+          <el-descriptions-item label="已登记有效收款">{{ payLoading || payLoadFailed ? '—' : `¥ ${fmtMoney(paidTotal)}` }}</el-descriptions-item>
+          <el-descriptions-item label="超出应收">{{ payLoading || payLoadFailed ? '—' : `¥ ${fmtMoney(overpay)}` }}</el-descriptions-item>
+        </el-descriptions>
+        <p class="pay-tip">合计（含多笔）≥ 应收时账单自动置 paid；超出部分单独显示，不退回、不拆分。误录登记可由本人在当日、未开发票时撤销。</p>
+      </div>
+
+      <el-divider content-position="left">收款记录</el-divider>
+      <el-table :data="payments" v-loading="payLoading" size="small" border>
+        <el-table-column prop="id" label="ID" width="64" />
+        <el-table-column label="金额(元)" width="100" align="right">
+          <template #default="{ row }">{{ fmtMoney(row.amount) }}</template>
+        </el-table-column>
+        <el-table-column label="收款时间" min-width="170">
+          <template #default="{ row }">{{ row.paidAt }}</template>
+        </el-table-column>
+        <el-table-column label="方式" width="80">
+          <template #default="{ row }">{{ PAY_METHOD_TEXT[row.method] || row.method }}</template>
+        </el-table-column>
+        <el-table-column prop="reference" label="流水号" min-width="110" show-overflow-tooltip />
+        <el-table-column label="发票" width="110">
+          <template #default="{ row }">{{ row.invoiceNo || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="备注" min-width="100" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.note || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="70" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="canDeletePayment(row)" size="small" link type="danger" :loading="deletingId === row.id"
+              :disabled="deletingId !== null || payLoading || paySaving || isPendingReceipt(row)"
+              @click="onDeletePayment(row)">撤销（仅限当日）</el-button>
+            <span v-else>--</span>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <el-button v-if="payLoadFailed && payBill" link type="primary" @click="loadPayments(payBill.id)">收款记录读取失败，重试</el-button>
+          <el-empty v-else-if="!payLoading" :image-size="50" description="暂无有效收款登记" />
+        </template>
+      </el-table>
+
+      <el-divider content-position="left">登记一笔收款</el-divider>
+      <el-alert v-if="pendingPayment && !paySaving" type="warning" :closable="false" show-icon
+        title="上次登记结果待确认，可重试原请求。刷新或离开报表前，请先核对该笔收款。" />
+      <el-form :model="payForm" label-width="100px" size="small" :disabled="paySaving || !!pendingPayment">
+        <el-form-item label="金额(元)" required>
+          <el-input-number v-model="payForm.amount" :min="0.01" :max="9999999999.99" :precision="2" controls-position="right" style="width: 190px" />
+        </el-form-item>
+        <el-form-item label="收款时间" required>
+          <el-date-picker v-model="payForm.paidAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss"
+            placeholder="默认当前时间" style="width: 260px" />
+          <span class="tz-tip">按本机时区解释，提交带时区时间戳</span>
+        </el-form-item>
+        <el-form-item label="收款方式" required>
+          <el-select v-model="payForm.method" style="width: 190px">
+            <el-option v-for="m in PAY_METHODS" :key="m.value" :label="m.label" :value="m.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="外部流水号">
+          <el-input v-model="payForm.reference" maxlength="64" placeholder="同一账单内唯一，可空" />
+        </el-form-item>
+        <el-form-item label="发票号">
+          <el-input v-model="payForm.invoiceNo" maxlength="64" placeholder="可空；填写后不可自助撤销" />
+        </el-form-item>
+        <el-form-item label="发票时间">
+          <el-date-picker v-model="payForm.invoiceAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" placeholder="可空" style="width: 260px" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="payForm.note" maxlength="255" placeholder="可空" />
+        </el-form-item>
+      </el-form>
+      <el-button type="primary" :loading="paySaving" :disabled="!canRegisterPayment" @click="onRegisterPayment">
+        {{ pendingPayment && !paySaving ? '重试登记' : '登记收款' }}
+      </el-button>
+      <span v-if="!pendingPayment" class="tz-tip">已确认且未结清的账单可登记收款。</span>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import ProTable from '@/components/ProTable.vue'
 import { fmtMoney, fmtNum } from '@/utils/format'
-import { listMonthlyBills, pageDailyBills, generateDailyBill, generateMonthlyBill, type BillingJob, type BillDaily, type BillMonthly } from '@/api/billingAdmin'
+import { ApiResponseError } from '@/api/request'
+import {
+  listMonthlyBills, pageDailyBills, generateDailyBill, generateMonthlyBill,
+  confirmMonthlyBill, listPayments, registerPayment, deletePayment,
+  type BillingJob, type BillDaily, type BillMonthly, type BillPayment, type BillPaymentSave
+} from '@/api/billingAdmin'
 import { useSiteOptions } from './useSiteOptions'
+import { useUserStore } from '@/stores/user'
+
+/** 状态标签：generated=待确认 / confirmed=待收款 / paid=已结清 */
+const STATUS_TEXT: Record<string, string> = { generated: '待确认', confirmed: '待收款', paid: '已结清' }
+const STATUS_TAG: Record<string, string> = { generated: 'warning', confirmed: 'primary', paid: 'success' }
+const PAY_METHODS = [
+  { value: 'bank', label: '银行转账' }, { value: 'alipay', label: '支付宝' },
+  { value: 'wechat', label: '微信' }, { value: 'offline', label: '线下收款' }, { value: 'other', label: '其他' }
+]
+const PAY_METHOD_TEXT: Record<string, string> = Object.fromEntries(PAY_METHODS.map((m) => [m.value, m.label]))
 
 const { sites, siteName } = useSiteOptions()
+const userStore = useUserStore()
 
 const dailyTableRef = ref<InstanceType<typeof ProTable>>()
 const dailyQuery = reactive<{ siteId?: number }>({})
@@ -194,6 +301,9 @@ async function onGenerate(kind: 'daily' | 'monthly') {
     try {
       lastJob.value = await generateDailyBill({ siteId: dailyForm.siteId, date: dailyForm.date, billVersion: dailyForm.billVersion })
       dailyForm.billVersion = 1
+    } catch (e) {
+      ElMessage.error(e instanceof Error && e.message ? e.message : '任务受理失败，请重试')
+      return
     } finally {
       generating.value = ''
     }
@@ -206,6 +316,9 @@ async function onGenerate(kind: 'daily' | 'monthly') {
     try {
       lastJob.value = await generateMonthlyBill({ siteId: monthlyForm.siteId, yyyyMM: monthlyForm.yyyyMM, billVersion: monthlyForm.billVersion })
       monthlyForm.billVersion = 1
+    } catch (e) {
+      ElMessage.error(e instanceof Error && e.message ? e.message : '任务受理失败，请重试')
+      return
     } finally {
       generating.value = ''
     }
@@ -220,18 +333,239 @@ const yearOptions = Array.from({ length: 6 }, (_, i) => new Date().getFullYear()
 const monthlyQuery = reactive<{ siteId?: number; year: number }>({ year: new Date().getFullYear() })
 const monthlyRows = ref<BillMonthly[]>([])
 const monthlyLoading = ref(false)
+let latestMonthlyLoad = 0
 
 async function loadMonthly() {
+  const load = ++latestMonthlyLoad
   monthlyLoading.value = true
   try {
-    monthlyRows.value = (await listMonthlyBills({ siteId: monthlyQuery.siteId, year: monthlyQuery.year })) ?? []
+    const rows = await listMonthlyBills({ siteId: monthlyQuery.siteId, year: monthlyQuery.year })
+    if (load === latestMonthlyLoad) monthlyRows.value = rows ?? []
   } catch {
-    monthlyRows.value = []
+    if (load === latestMonthlyLoad) monthlyRows.value = []
   } finally {
-    monthlyLoading.value = false
+    if (load === latestMonthlyLoad) monthlyLoading.value = false
   }
 }
 void loadMonthly()
+
+// ---- 账单确认（generated → confirmed，CAS 幂等）----
+const confirmingId = ref<number | null>(null)
+async function onConfirm(row: BillMonthly) {
+  confirmingId.value = row.id
+  try {
+    const updated = await confirmMonthlyBill(row.id)
+    row.status = updated?.status ?? 'confirmed'
+    ElMessage.success('账单已确认，可登记收款')
+  } catch (e) {
+    // 409（已确认/已结清）等业务拒绝与网络失败都收敛为提示，不产生未处理的 Promise 拒绝
+    ElMessage.error(e instanceof Error && e.message ? e.message : '确认失败，请刷新后重试')
+  } finally {
+    confirmingId.value = null
+  }
+}
+
+// ---- 收款抽屉 ----
+const payDrawer = ref(false)
+const payBill = ref<BillMonthly | null>(null)
+const payments = ref<BillPayment[]>([])
+const payLoading = ref(false)
+const payLoadFailed = ref(false)
+const paySaving = ref(false)
+const deletingId = ref<number | null>(null)
+let latestPaymentLoad = 0
+
+type PaymentForm = {
+  amount: number | null
+  paidAt: string
+  method: BillPaymentSave['method']
+  reference: string
+  invoiceNo: string
+  invoiceAt: string
+  note: string
+}
+const payForm = reactive<PaymentForm>({ amount: null, paidAt: '', method: 'bank', reference: '', invoiceNo: '', invoiceAt: '', note: '' })
+// 收款内容保留在当前报表内存中。重开抽屉时恢复本账单结果待确认的请求。
+const pendingByBill = reactive(new Map<number, { form: PaymentForm; payload: BillPaymentSave }>())
+const pendingPayment = computed(() => payBill.value && pendingByBill.get(payBill.value.id))
+const canRegisterPayment = computed(() => !paySaving.value && deletingId.value === null && (
+  !!pendingPayment.value || (payBill.value?.status === 'confirmed' && !payLoading.value && !payLoadFailed.value)
+))
+
+function isViewingBill(billId: number) {
+  return payDrawer.value && payBill.value?.id === billId
+}
+
+/** 本机时区 ISO 偏移（如 +08:00），提交给后端 OffsetDateTime */
+function localOffset(date = new Date()): string {
+  const m = -date.getTimezoneOffset()
+  const sign = m >= 0 ? '+' : '-'
+  return `${sign}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}:${String(Math.abs(m) % 60).padStart(2, '0')}`
+}
+
+/** 当前本地时间，格式与日期选择器 value-format 一致（YYYY-MM-DDTHH:mm:ss） */
+function localNow(): string {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+/** 按 "YYYY-MM-DDTHH:mm:ss" 本地时间解析（避免浏览器把空格串当 UTC） */
+function parseLocalDateTime(s: string): Date {
+  const [datePart, timePart = ''] = s.split('T')
+  const [y, mo, d] = datePart.split('-').map(Number)
+  const [h, mi, sec] = timePart.split(':').map(Number)
+  return new Date(y, (mo || 1) - 1, d || 1, h || 0, mi || 0, sec || 0)
+}
+
+function padLocalDateTime(s: string): string {
+  // value-format 给出 YYYY-MM-DDTHH:mm:ss，按本地时间解析后补时区即合法 OffsetDateTime
+  return s ? `${s}${localOffset(parseLocalDateTime(s))}` : ''
+}
+
+/** UUID v4：randomUUID 仅在安全上下文（HTTPS/localhost）可用，普通 HTTP 内网不可用；
+ *  回退到 crypto.getRandomValues() 手工拼 v4 格式（requestKey 后端仅按字符串比较） */
+function genRequestKey(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40 // version 4
+  bytes[8] = (bytes[8] & 0x3f) | 0x80 // RFC 4122 variant
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+function resetPayForm() {
+  Object.assign(payForm, {
+    amount: null, paidAt: localNow(), method: 'bank',
+    reference: '', invoiceNo: '', invoiceAt: '', note: ''
+  })
+}
+
+function openPayments(row: BillMonthly) {
+  payBill.value = row
+  payments.value = []
+  const pending = pendingByBill.get(row.id)
+  if (pending) Object.assign(payForm, pending.form)
+  else resetPayForm()
+  payDrawer.value = true
+  void loadPayments(row.id)
+}
+
+async function loadPayments(billId: number) {
+  if (!isViewingBill(billId)) return
+  const load = ++latestPaymentLoad
+  const isCurrent = () => load === latestPaymentLoad && isViewingBill(billId)
+  payLoading.value = true
+  payLoadFailed.value = false
+  try {
+    const rows = await listPayments(billId)
+    if (isCurrent()) payments.value = rows ?? []
+  } catch {
+    if (isCurrent()) {
+      payments.value = []
+      payLoadFailed.value = true
+    }
+  } finally {
+    if (isCurrent()) payLoading.value = false
+  }
+}
+
+async function refreshPaymentView(billId: number) {
+  await Promise.all([loadPayments(billId), loadMonthly()])
+  if (!isViewingBill(billId)) return
+  const fresh = monthlyRows.value.find((bill) => bill.id === billId)
+  if (fresh) payBill.value = fresh
+}
+
+const paidTotal = computed(() => payments.value.reduce((sum, p) => sum + Number(p.amount || 0), 0))
+const overpay = computed(() => Math.max(0, paidTotal.value - Number(payBill.value?.totalFee || 0)))
+
+/** 服务端是最终权威：这里只隐藏明确不可删的行（本人/无发票）。「当日」用浏览器本地日历日判断会误伤跨时区
+ * 场景（服务器 UTC + 用户 +08:00 时本地凌晨登记的收款被误判为昨天），故不做本地日历日预判，
+ * 越窗操作交给后端行锁内的当日校验（409 带明确文案）。 */
+function canDeletePayment(p: BillPayment): boolean {
+  const me = userStore.userInfo?.id
+  return !!me && p.createBy === me && !p.invoiceNo
+}
+
+function buildPaymentPayload(): BillPaymentSave | undefined {
+  if (!payForm.amount || payForm.amount <= 0) {
+    ElMessage.warning('请输入收款金额')
+    return
+  }
+  if (!payForm.paidAt) {
+    ElMessage.warning('请选择收款时间')
+    return
+  }
+  const payload: BillPaymentSave = {
+    amount: payForm.amount,
+    paidAt: padLocalDateTime(payForm.paidAt),
+    method: payForm.method,
+    requestKey: genRequestKey()
+  }
+  if (payForm.reference.trim()) payload.reference = payForm.reference.trim()
+  if (payForm.invoiceNo.trim()) {
+    payload.invoiceNo = payForm.invoiceNo.trim()
+    if (payForm.invoiceAt) payload.invoiceAt = padLocalDateTime(payForm.invoiceAt)
+  }
+  if (payForm.note.trim()) payload.note = payForm.note.trim()
+  return payload
+}
+
+async function onRegisterPayment() {
+  const billId = payBill.value?.id
+  if (billId == null || !isViewingBill(billId) || !canRegisterPayment.value) return
+  const pending = pendingByBill.get(billId)
+  const payload = pending?.payload ?? buildPaymentPayload()
+  if (!payload) return
+  if (!pending) pendingByBill.set(billId, { form: { ...payForm }, payload })
+  paySaving.value = true
+  try {
+    const receipt = await registerPayment(billId, payload)
+    if (!receipt?.id || receipt.billMonthlyId !== billId || receipt.requestKey !== payload.requestKey) {
+      throw new Error('未收到可核验的收款回执')
+    }
+    pendingByBill.delete(billId)
+    if (isViewingBill(billId)) resetPayForm()
+    ElMessage.success('收款已登记')
+    await refreshPaymentView(billId)
+  } catch (e) {
+    // 明确的校验或状态拒绝可修正后重填。网络和服务器故障保留原请求及时间戳供重试。
+    if (e instanceof ApiResponseError && (e.code === 400 || e.code === 409)) {
+      pendingByBill.delete(billId)
+      await refreshPaymentView(billId)
+    } else {
+      ElMessage.warning('收款结果待确认。请在对应账单中重试原登记。')
+    }
+  } finally {
+    paySaving.value = false
+  }
+}
+
+function isPendingReceipt(p: BillPayment) {
+  return !!p.requestKey && p.requestKey === pendingPayment.value?.payload.requestKey
+}
+
+async function onDeletePayment(p: BillPayment) {
+  const billId = p.billMonthlyId
+  if (!isViewingBill(billId) || payLoading.value || paySaving.value || deletingId.value !== null || isPendingReceipt(p)) return
+  deletingId.value = p.id
+  try {
+    try {
+      await ElMessageBox.confirm(`撤销收款 #${p.id}（¥${fmtMoney(p.amount)}）？保留登记痕迹并从合计中剔除。`, '撤销确认', { type: 'warning' })
+    } catch {
+      return
+    }
+    if (!isViewingBill(billId)) return
+    await deletePayment(billId, p.id)
+    ElMessage.success('已撤销')
+    await refreshPaymentView(billId)
+  } catch (e) {
+    ElMessage.error(e instanceof Error && e.message ? e.message : '撤销失败，请刷新后重试')
+  } finally {
+    deletingId.value = null
+  }
+}
 </script>
 
 <style scoped>
@@ -260,5 +594,16 @@ void loadMonthly()
   margin-left: 8px;
   font-size: 12px;
   color: var(--text-secondary);
+}
+.tz-tip {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.pay-tip {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.6;
 }
 </style>

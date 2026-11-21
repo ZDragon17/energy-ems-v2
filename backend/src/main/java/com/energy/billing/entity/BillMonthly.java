@@ -39,6 +39,6 @@ public class BillMonthly {
     /** 总电费 */
     private BigDecimal totalFee;
 
-    /** 状态：generated / confirmed */
+    /** 状态：generated（生成）→ confirmed（客户确认，V79）→ paid（结清，V79） */
     private String status;
 }

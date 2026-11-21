@@ -291,11 +291,53 @@ public class BillMonthlyService {
      * 构造 EasyExcel 行模型。
      *
      * @param siteId 站点ID
-     * @param year   年份
+     * @param year   年份（可空）
      * @return 行列表
      */
     public List<BillMonthlyExcelRow> excelRows(Long siteId, Integer year) {
-        List<BillMonthly> list = list(siteId, year);
+        return excelRows(siteId, year, null);
+    }
+
+    /**
+     * 构造 EasyExcel 行模型（支持精确账期导出）。
+     *
+     * <p>{@code yyyyMM} 给定时按 {@code billMonth} 精确匹配导出单月；与 {@code year}
+     * 同给时两者必须一致（如 year=2026 + yyyyMM=2026-05），冲突 400 拒绝——
+     * 避免「导 2026 年却只有 5 月」的口径歧义。格式须为 yyyy-MM。</p>
+     *
+     * @param siteId 站点ID（可空=全部可见站点）
+     * @param year   年份（可空）
+     * @param yyyyMM 精确账期（可空；yyyy-MM）
+     * @return 行列表
+     */
+    public List<BillMonthlyExcelRow> excelRows(Long siteId, Integer year, String yyyyMM) {
+        LambdaQueryWrapper<BillMonthly> q = new LambdaQueryWrapper<>();
+        TenantContext.assertSiteVisible(siteId);
+        if (siteId != null) {
+            q.eq(BillMonthly::getSiteId, siteId);
+        } else {
+            java.util.Set<Long> visible = TenantContext.getVisibleSiteIds();
+            if (visible != null) {
+                q.in(BillMonthly::getSiteId, visible.isEmpty() ? java.util.Set.of(-1L) : visible);
+            }
+        }
+        if (yyyyMM != null && !yyyyMM.isBlank()) {
+            YearMonth ym;
+            try {
+                ym = YearMonth.parse(yyyyMM.trim());
+            } catch (DateTimeParseException e) {
+                throw new BusinessException(400, "账期格式应为 yyyy-MM: " + yyyyMM);
+            }
+            if (year != null && year != ym.getYear()) {
+                throw new BusinessException(400, "year=" + year + " 与账期 " + ym.getYear()
+                        + " 不一致，请只传其一或保持一致");
+            }
+            q.eq(BillMonthly::getBillMonth, yyyyMM.trim());
+        } else if (year != null) {
+            q.likeRight(BillMonthly::getBillMonth, String.format("%04d-", year));
+        }
+        q.orderByDesc(BillMonthly::getBillMonth);
+        List<BillMonthly> list = billMonthlyMapper.selectList(q);
         List<BillMonthlyExcelRow> rows = new ArrayList<>(list.size());
         for (BillMonthly m : list) {
             BillMonthlyExcelRow row = new BillMonthlyExcelRow();

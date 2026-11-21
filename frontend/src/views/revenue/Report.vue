@@ -27,14 +27,14 @@
             <div class="detail-card">
               <!-- 取最新一期月账单（/billing/composition 按最近账期返回构成） -->
               <div class="detail-head">{{ detailTitle }}</div>
-              <!-- 需量电费为 0 的口径说明：正式月单需配置需量进线表（energy.billing.demand.meters-by-site），
-                   未配置按 0 计（宁可少计）；储能削峰收益在日收益的「需量节省」分项（R65 起接入） -->
-              <el-tooltip placement="top" content="需量电费来自月账单：站点需在系统配置正式需量进线表后出具，未配置时按 0 计（宁可少计）。储能削峰的需量节省计入日收益。">
+              <!-- 这三项是储能运营「收益」口径：套利价差 / 需量管理节省 / 服务费收入，
+                   不是账单里的电度电费/需量电费成本项，切勿混同为电费支出 -->
+              <el-tooltip placement="top" content="套利收益 = 低价充电、高价放电的价差收益；需量管理收益 = 削峰带来的需量费用节省；服务费收入 = 运营服务收入。此三项为收益，不等于账单电费成本。">
                 <el-descriptions :column="4" border>
-                  <el-descriptions-item label="电度电费">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
-                  <el-descriptions-item label="需量电费">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
+                  <el-descriptions-item label="套利收益">¥ {{ fmtMoney(arbitrage) }}</el-descriptions-item>
+                  <el-descriptions-item label="需量管理收益">¥ {{ fmtMoney(demand) }}</el-descriptions-item>
                   <el-descriptions-item label="服务费收入">¥ {{ fmtMoney(service) }}</el-descriptions-item>
-                  <el-descriptions-item label="合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
+                  <el-descriptions-item label="收益合计">¥ {{ fmtMoney(total) }}</el-descriptions-item>
                 </el-descriptions>
               </el-tooltip>
             </div>
@@ -60,6 +60,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { Download } from '@element-plus/icons-vue'
 import PageContainer from '@/components/PageContainer.vue'
 import ChartCard from '@/components/ChartCard.vue'
@@ -119,9 +120,14 @@ const exporting = ref(false)
 /** 最近账期（composition 返回；导出按此月取数并命名，与页面明细一致） */
 const latestPeriod = computed(() => compositionData.value.find((i) => i.month)?.month as string | undefined)
 async function onExport() {
+  // 必须有有效账期才导出：防止空选择触发全量账单下载（口径与文件名不符且浪费 IO）
+  if (!latestPeriod.value || !/^\d{4}-(0[1-9]|1[0-2])$/.test(latestPeriod.value)) {
+    ElMessage.warning('暂无可导出的明确账期，请稍后重试')
+    return
+  }
   exporting.value = true
   try {
-    const blob = (await exportMonthly(latestPeriod.value ? Number(latestPeriod.value.slice(0, 4)) : undefined)) as unknown as Blob
+    const blob = (await exportMonthly({ month: latestPeriod.value })) as unknown as Blob
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
