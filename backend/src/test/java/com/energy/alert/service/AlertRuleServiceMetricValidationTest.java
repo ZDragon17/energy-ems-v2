@@ -62,25 +62,22 @@ class AlertRuleServiceMetricValidationTest {
         when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(count);
     }
 
-    private void stubTelemetry(List<Integer> rows) {
-        when(jdbcTemplate.queryForList(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(rows);
-    }
-
     private void stubProductIds(List<Long> ids) {
         when(jdbcTemplate.queryForList(anyString(), eq(Long.class), any(Object[].class))).thenReturn(ids);
     }
 
-    private void stubStringQueries(List<String> first, List<String> second) {
-        // 物模型 JSON（product_template.thing_model_json）与寄存器映射共用 String 返回签名，
-        // 按调用顺序分别返回
+    private void stubStringQueries(List<String> first, List<String> second, List<String> third) {
+        // String 返回签名按调用序：①遥测 distinct metric ②寄存器映射 ③物模型 JSON
         when(jdbcTemplate.queryForList(anyString(), eq(String.class), any(Object[].class)))
-                .thenReturn(first, second);
+                .thenReturn(first, second, third);
     }
 
     @Test
     @DisplayName("目标范围无设备：按有来源放行（规则可先于设备接入配置）")
     void should_treatAsSourced_when_scopeHasNoDevice() {
         stubDeviceCount(0L);
+        stubProductIds(List.of());
+        stubStringQueries(List.of(), List.of(), List.of());
 
         assertTrue(invoke(1L, null, "powerKw"));
     }
@@ -89,7 +86,8 @@ class AlertRuleServiceMetricValidationTest {
     @DisplayName("近 30 天遥测历史命中：有来源")
     void should_sourced_when_telemetryHistoryHasMetric() {
         stubDeviceCount(2L);
-        stubTelemetry(List.of(1));
+        stubProductIds(List.of(5L));
+        stubStringQueries(List.of("soc"), List.of(), List.of());
 
         assertTrue(invoke(1L, null, "soc"));
     }
@@ -98,11 +96,11 @@ class AlertRuleServiceMetricValidationTest {
     @DisplayName("物模型属性声明该指标：有来源")
     void should_sourced_when_thingModelDeclaresMetric() {
         stubDeviceCount(2L);
-        stubTelemetry(List.of());
         stubProductIds(List.of(5L));
         stubStringQueries(
-                List.of("{\"properties\":[{\"metric\":\"cellTemp\",\"name\":\"电芯温度\"}]}"),
-                List.of());
+                List.of(),
+                List.of(),
+                List.of("{\"properties\":[{\"metric\":\"cellTemp\",\"name\":\"电芯温度\"}]}"));
 
         assertTrue(invoke(1L, null, "cellTemp"));
     }
@@ -111,9 +109,8 @@ class AlertRuleServiceMetricValidationTest {
     @DisplayName("寄存器映射声明该指标：有来源")
     void should_sourced_when_registerMapDeclaresMetric() {
         stubDeviceCount(2L);
-        stubTelemetry(List.of());
         stubProductIds(List.of(5L));
-        stubStringQueries(List.of(), List.of("soc"));
+        stubStringQueries(List.of(), List.of("soc"), List.of());
 
         assertTrue(invoke(1L, null, "soc"));
     }
@@ -122,9 +119,8 @@ class AlertRuleServiceMetricValidationTest {
     @DisplayName("遥测/物模型/寄存器三处全无：无来源（false → 列表标注 + warn，不拒绝）")
     void should_notSourced_when_metricHasNoDataSource() {
         stubDeviceCount(2L);
-        stubTelemetry(List.of());
         stubProductIds(List.of(5L));
-        stubStringQueries(List.of(), List.of());
+        stubStringQueries(List.of(), List.of(), List.of());
 
         assertFalse(invoke(1L, null, "powerKw"));
     }
@@ -133,7 +129,8 @@ class AlertRuleServiceMetricValidationTest {
     @DisplayName("空 metric：直接视为有来源（非空校验由 validate 把守）")
     void should_treatAsSourced_when_metricBlank() {
         stubDeviceCount(2L);
-        stubTelemetry(List.of());
+        stubProductIds(List.of(5L));
+        stubStringQueries(List.of(), List.of(), List.of());
 
         assertTrue(invoke(1L, null, null));
         assertTrue(invoke(1L, null, " "));
@@ -142,9 +139,9 @@ class AlertRuleServiceMetricValidationTest {
     @Test
     @DisplayName("annotateMetricSourced：遥测命中的指标翻正、未命中标注 false")
     void annotate_should_flagPerMetric() {
+        stubDeviceCount(2L);
         // String 签名按调用序：①遥测 distinct metric ②寄存器映射 ③物模型 JSON
-        when(jdbcTemplate.queryForList(anyString(), eq(String.class), any(Object[].class)))
-                .thenReturn(List.of("soc"), List.of(), List.of());
+        stubStringQueries(List.of("soc"), List.of(), List.of());
         when(jdbcTemplate.queryForList(anyString(), eq(Long.class), any(Object[].class)))
                 .thenReturn(List.of(5L));
 
@@ -159,6 +156,7 @@ class AlertRuleServiceMetricValidationTest {
     @Test
     @DisplayName("annotateMetricSourced 查询异常：置 null（前端不显示提示，不阻断列表）")
     void annotate_should_nullOut_when_queryFails() {
+        stubDeviceCount(2L);
         when(jdbcTemplate.queryForList(anyString(), eq(String.class), any(Object[].class)))
                 .thenThrow(new RuntimeException("db down"));
 

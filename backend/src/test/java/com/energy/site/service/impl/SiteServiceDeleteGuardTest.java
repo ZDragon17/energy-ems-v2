@@ -123,6 +123,34 @@ class SiteServiceDeleteGuardTest {
     }
 
     @Test
+    @DisplayName("复审回归：阻断统计按活跃行口径——软删/历史行不计入")
+    void should_countActiveRowsOnly_when_countingBlockers() {
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), any(Object[].class)))
+                .thenAnswer(inv -> {
+                    sqls.add(inv.getArgument(0));
+                    return 0L;
+                });
+
+        service.deleteSite(SITE_ID);
+
+        verify(siteMapper).deleteById(SITE_ID);
+        // 软删表必须带 deleted=0（否则软删过的配置永久阻断站点删除）
+        assertTrue(sqls.stream().filter(x -> x.contains("tariff_scheme"))
+                .allMatch(x -> x.contains("deleted = 0")), sqls.toString());
+        assertTrue(sqls.stream().filter(x -> x.contains("one_line_diagram"))
+                .allMatch(x -> x.contains("deleted = 0")), sqls.toString());
+        // 充电定价只看启用行（改价保留的历史行不阻断）
+        assertTrue(sqls.stream().filter(x -> x.contains("evcs_pricing"))
+                .allMatch(x -> x.contains("enabled = 1") && x.contains("deleted = 0")), sqls.toString());
+        // 调度策略只看 active（retired 版本不阻断）、签约只看 signed（terminated 不阻断）
+        assertTrue(sqls.stream().filter(x -> x.contains("dispatch_strategy"))
+                .allMatch(x -> x.contains("status = 'active'")), sqls.toString());
+        assertTrue(sqls.stream().filter(x -> x.contains("vpp_signing"))
+                .allMatch(x -> x.contains("status = 'signed'")), sqls.toString());
+    }
+
+    @Test
     @DisplayName("阻断消息逐项列出全部关联类型")
     void should_listAllBlockers_when_multipleReferences() {
         when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), any(Object[].class)))

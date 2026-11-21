@@ -44,10 +44,13 @@ class RevenueReconciliationIT extends AbstractIT {
     private static final long SITE_ID = 9501L;
     private static final long EMPTY_SITE_ID = 9502L;
     private static final long NOPRICE_SITE_ID = 9503L;
-    private static final long NOPRICE_CHARGER_ID = 9503L;
+    // 复审 T-01：V35 生产演示种子占用 device_instance 9500-9502（V4 的 9xxx 测试独占段被
+    // 单方面破坏），测试设备 id 移到 99xxxx 段（与 BillPaymentIT USER=990001 同族约定），
+    // 避免每次 IT 运行把 V35 演示设备 DELETE 掉
+    private static final long NOPRICE_CHARGER_ID = 990003L;
     private static final String NOPRICE_CHARGER_SN = "REVCON-CHG-003";
-    private static final long PCS_DEVICE_ID = 9501L;
-    private static final long CHARGER_DEVICE_ID = 9502L;
+    private static final long PCS_DEVICE_ID = 990001L;
+    private static final long CHARGER_DEVICE_ID = 990002L;
     private static final long SCHEME_ID = 9501L;
     private static final long PRODUCT_PCS_ID = 1L;    // V2 种子：储能 PCS
     private static final long PRODUCT_CHARGER_ID = 4L; // V2 种子：直流充电桩

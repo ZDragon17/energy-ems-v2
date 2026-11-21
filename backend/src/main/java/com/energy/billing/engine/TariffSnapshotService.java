@@ -189,13 +189,18 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
     }
 
     /** 站点专属方案优先，无则回退 siteId=0 默认方案（与 TariffQueryService 同口径） */
+    /**
+     * 复审 G-3：effective_date 为 NULL 视为「长期有效」（恒生效），排序 NULLS LAST——
+     * 与 {@link com.energy.tariff.service.TariffQueryService#findEffectiveScheme} 同口径，
+     * 快照链与实时链对 NULL 生效日的取舍一致。
+     */
     private TariffScheme findEffectiveIncludingDefault(Long siteId, LocalDate onDate) {
         TariffScheme own = schemeMapper.selectList(
                         new LambdaQueryWrapper<TariffScheme>()
                                 .eq(TariffScheme::getSiteId, siteId)
-                                .le(TariffScheme::getEffectiveDate, onDate)
-                                .orderByDesc(TariffScheme::getEffectiveDate)
-                                .last("LIMIT 1"))
+                                .and(w -> w.isNull(TariffScheme::getEffectiveDate)
+                                        .or().le(TariffScheme::getEffectiveDate, onDate))
+                                .last("ORDER BY effective_date DESC NULLS LAST LIMIT 1"))
                 .stream().findFirst().orElse(null);
         if (own != null) {
             return own;
@@ -203,9 +208,9 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
         return schemeMapper.selectList(
                         new LambdaQueryWrapper<TariffScheme>()
                                 .eq(TariffScheme::getSiteId, 0L)
-                                .le(TariffScheme::getEffectiveDate, onDate)
-                                .orderByDesc(TariffScheme::getEffectiveDate)
-                                .last("LIMIT 1"))
+                                .and(w -> w.isNull(TariffScheme::getEffectiveDate)
+                                        .or().le(TariffScheme::getEffectiveDate, onDate))
+                                .last("ORDER BY effective_date DESC NULLS LAST LIMIT 1"))
                 .stream().findFirst().orElse(null);
     }
 

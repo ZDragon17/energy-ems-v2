@@ -58,6 +58,10 @@ class BillMonthlyServiceTest {
     @Mock
     private DemandCalculator demandCalculator;
 
+    /** 复审 G-2：账单行租户按站点归属盖章（billTenantOf）——单测按空站点列表回退会话租户口径 */
+    @Mock
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @InjectMocks
     private BillMonthlyService billMonthlyService;
 
@@ -78,6 +82,15 @@ class BillMonthlyServiceTest {
             list.add(daily(LocalDate.of(2026, 10, day), kwh, fee, demandFee));
         }
         return list;
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubSiteTenantLookup() {
+        org.mockito.Mockito.lenient()
+                .when(jdbcTemplate.queryForList(org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.eq(Long.class),
+                        org.mockito.ArgumentMatchers.any(Object[].class)))
+                .thenReturn(java.util.List.of());
     }
 
     @Test

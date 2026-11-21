@@ -126,6 +126,8 @@ public class TariffQueryService implements ITariffComputeService {
 
     /**
      * 查站点账期日生效方案：effective_date &le; onDate，取最近一条。
+     * <p>复审 G-3：effective_date 为 NULL 视为「长期有效」（恒生效，与前端展示语义一致），
+     * 排序 NULLS LAST——同站点既有带日期方案时带日期者按正常生效日竞争。</p>
      *
      * @param siteId 站点ID
      * @param onDate 账期日
@@ -135,9 +137,9 @@ public class TariffQueryService implements ITariffComputeService {
         TariffScheme own = schemeMapper.selectList(
                 new LambdaQueryWrapper<TariffScheme>()
                         .eq(TariffScheme::getSiteId, siteId)
-                        .le(TariffScheme::getEffectiveDate, onDate)
-                        .orderByDesc(TariffScheme::getEffectiveDate)
-                        .last("LIMIT 1"))
+                        .and(w -> w.isNull(TariffScheme::getEffectiveDate)
+                                .or().le(TariffScheme::getEffectiveDate, onDate))
+                        .last("ORDER BY effective_date DESC NULLS LAST LIMIT 1"))
                 .stream().findFirst().orElse(null);
         if (own != null) {
             return own;
@@ -146,9 +148,9 @@ public class TariffQueryService implements ITariffComputeService {
         return schemeMapper.selectList(
                 new LambdaQueryWrapper<TariffScheme>()
                         .eq(TariffScheme::getSiteId, 0L)
-                        .le(TariffScheme::getEffectiveDate, onDate)
-                        .orderByDesc(TariffScheme::getEffectiveDate)
-                        .last("LIMIT 1"))
+                        .and(w -> w.isNull(TariffScheme::getEffectiveDate)
+                                .or().le(TariffScheme::getEffectiveDate, onDate))
+                        .last("ORDER BY effective_date DESC NULLS LAST LIMIT 1"))
                 .stream().findFirst().orElse(null);
     }
 

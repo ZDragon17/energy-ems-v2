@@ -48,6 +48,8 @@ public class BillMonthlyService {
     private final BillingPeriodService periodService;
     private final MonthlyDemandService monthlyDemandService;
     private final DemandCalculator demandCalculator;
+    /** 账单行租户按站点归属盖章用（复审 G-2）：手工生成与调度同口径 */
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     /**
      * 汇总某站点某月的日账单生成月账单。
@@ -129,7 +131,7 @@ public class BillMonthlyService {
         BigDecimal total = energy.add(demandFee).setScale(2, RoundingMode.HALF_UP);
 
         BillMonthly m = new BillMonthly();
-        m.setTenantId(currentTenantId());
+        m.setTenantId(billTenantOf(siteId));
         m.setSiteId(siteId);
         m.setBillMonth(yyyyMM);
         m.setKwh(kwh.setScale(2, RoundingMode.HALF_UP));
@@ -355,6 +357,17 @@ public class BillMonthlyService {
 
     private static BigDecimal nz(BigDecimal v) {
         return v == null ? BigDecimal.ZERO : v;
+    }
+
+    /**
+     * 账单行租户 = 站点归属租户（复审 G-2，同 BillDailyService）：手工生成与调度路径同口径，
+     * 防止超管代客户站点生成把账单盖成平台租户章。站点缺失回退会话租户。
+     */
+    private Long billTenantOf(Long siteId) {
+        List<Long> rows = jdbcTemplate.queryForList(
+                "SELECT tenant_id FROM site WHERE id = ? AND deleted = 0", Long.class, siteId);
+        Long siteTenant = rows.isEmpty() ? null : rows.get(0);
+        return siteTenant == null ? currentTenantId() : siteTenant;
     }
 
     private static Long currentTenantId() {

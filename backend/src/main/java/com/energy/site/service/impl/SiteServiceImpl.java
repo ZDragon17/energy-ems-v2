@@ -253,16 +253,18 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         }
         // 复审 P1-10：删除侧与创建侧对称收口——建站后的活跃业务配置（电价方案/一次图/报表
         // 模板/充电定价/调度策略/VPP 签约/虚拟点位/用户绑定）不允许静默挂死站点。
-        // 已关闭工单与账单/收益等历史留档不阻断（删除站点即下线，历史按 site_id 留档查询）。
+        // 口径（复审回归修正）：只统计「活跃」行——软删表带 deleted=0，定价只看启用行，
+        // 策略只看 active、签约只看 signed；已关闭工单与账单/收益等历史留档不阻断
+        // （删除站点即下线，历史按 site_id 留档查询）。
         List<String> blockers = new ArrayList<>();
-        countSiteRows(blockers, "电价方案", "tariff_scheme", id);
-        countSiteRows(blockers, "一次接线图", "one_line_diagram", id);
-        countSiteRows(blockers, "报表模板", "report_template", id);
-        countSiteRows(blockers, "充电定价", "evcs_pricing", id);
-        countSiteRows(blockers, "调度策略", "dispatch_strategy", id);
-        countSiteRows(blockers, "VPP 签约", "vpp_signing", id);
-        countSiteRows(blockers, "虚拟点位", "computed_point", id);
-        countSiteRows(blockers, "用户绑定", "user_site", id);
+        countSiteRows(blockers, "电价方案", "tariff_scheme", "deleted = 0", id);
+        countSiteRows(blockers, "一次接线图", "one_line_diagram", "deleted = 0", id);
+        countSiteRows(blockers, "报表模板", "report_template", "deleted = 0", id);
+        countSiteRows(blockers, "虚拟点位", "computed_point", "deleted = 0", id);
+        countSiteRows(blockers, "充电定价", "evcs_pricing", "enabled = 1 AND deleted = 0", id);
+        countSiteRows(blockers, "调度策略", "dispatch_strategy", "status = 'active'", id);
+        countSiteRows(blockers, "VPP 签约", "vpp_signing", "status = 'signed'", id);
+        countSiteRows(blockers, "用户绑定", "user_site", null, id);
         Long openOrders = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM work_order WHERE site_id = ? AND status <> 'closed'", Long.class, id);
         if (openOrders != null && openOrders > 0) {
@@ -275,10 +277,11 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         baseMapper.deleteById(id);
     }
 
-    /** 统计某表挂在目标站点下的行数，非零记为删除阻断项。 */
-    private void countSiteRows(List<String> blockers, String label, String table, Long siteId) {
+    /** 统计某表挂在目标站点下的活跃行数（extra 为附加过滤谓词，可空），非零记为删除阻断项。 */
+    private void countSiteRows(List<String> blockers, String label, String table, String extra, Long siteId) {
         Long c = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM " + table + " WHERE site_id = ?", Long.class, siteId);
+                "SELECT COUNT(*) FROM " + table + " WHERE site_id = ?" + (extra == null ? "" : " AND " + extra),
+                Long.class, siteId);
         if (c != null && c > 0) {
             blockers.add(label + " " + c + " 条");
         }

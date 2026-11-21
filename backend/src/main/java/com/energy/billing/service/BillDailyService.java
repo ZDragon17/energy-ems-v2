@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -37,6 +38,8 @@ public class BillDailyService {
     private final BillItemMapper billItemMapper;
     private final ITariffComputeService tariffComputeService;
     private final TariffSnapshotService tariffSnapshotService;
+    /** 账单行租户按站点归属盖章用（复审 G-2）：手工补算与调度同口径 */
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     /**
      * 生成某站点某日的日账单。
@@ -94,7 +97,7 @@ public class BillDailyService {
         }
 
         BillDaily d = new BillDaily();
-        d.setTenantId(currentTenantId());
+        d.setTenantId(billTenantOf(siteId));
         d.setSiteId(siteId);
         d.setBillDate(date);
         d.setKwh(kwh);
@@ -209,5 +212,17 @@ public class BillDailyService {
     private static Long currentTenantId() {
         Long t = TenantContext.getTenantId();
         return t == null ? 1L : t;
+    }
+
+    /**
+     * 账单行租户 = 站点归属租户（复审 G-2）：手工补算/重算与调度路径同口径——
+     * 原按操作者会话租户盖章，超管代客户站点生成账单会把客户账单盖成平台租户章，
+     * 客户租户管理员确认/收款时按租户门 404。站点缺失回退会话租户（compute 阶段已校验站点）。
+     */
+    private Long billTenantOf(Long siteId) {
+        List<Long> rows = jdbcTemplate.queryForList(
+                "SELECT tenant_id FROM site WHERE id = ? AND deleted = 0", Long.class, siteId);
+        Long siteTenant = rows.isEmpty() ? null : rows.get(0);
+        return siteTenant == null ? currentTenantId() : siteTenant;
     }
 }

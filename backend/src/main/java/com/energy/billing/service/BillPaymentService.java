@@ -252,20 +252,27 @@ public class BillPaymentService {
         return t.isEmpty() ? null : t;
     }
 
+    /**
+     * 账单归属判定（复审 G-2）：默认「会话租户==账单租户」，否则 404 不泄露存在性；
+     * 平台超管（crossTenant）豁免租户比对——账单列表对超管本就不过滤（applySiteScope），
+     * 平台侧代客户确认/收款与列表所见一致；仍加站点可见守卫兜底。
+     */
     private BillMonthly ownedBill(Long billId) {
         BillMonthly bill = billMonthlyMapper.selectById(billId);
-        if (bill == null || !TenantContext.getTenantId().equals(bill.getTenantId())) {
+        if (bill == null || (!TenantContext.isCrossTenant() && !TenantContext.getTenantId().equals(bill.getTenantId()))) {
             throw new BusinessException(404, "账单不存在");
         }
+        com.energy.common.context.TenantContext.assertSiteVisible(bill.getSiteId());
         return bill;
     }
 
-    /** SELECT FOR UPDATE 锁账单行：并发最后一笔置 paid 的竞态在行锁内收敛 */
+    /** SELECT FOR UPDATE 锁账单行：并发最后一笔置 paid 的竞态在行锁内收敛（租户口径同 {@link #ownedBill}） */
     private BillMonthly lockOwnedBill(Long billId) {
         BillMonthly bill = billMonthlyMapper.lockById(billId);
-        if (bill == null || !TenantContext.getTenantId().equals(bill.getTenantId())) {
+        if (bill == null || (!TenantContext.isCrossTenant() && !TenantContext.getTenantId().equals(bill.getTenantId()))) {
             throw new BusinessException(404, "账单不存在");
         }
+        com.energy.common.context.TenantContext.assertSiteVisible(bill.getSiteId());
         return bill;
     }
 

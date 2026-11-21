@@ -46,10 +46,10 @@ public class OpLogAspect {
     /** 入参快照最大长度 */
     private static final int MAX_PARAMS_LENGTH = 2000;
 
-    /** 需要脱敏的字段名（code：激活码等一次性凭证；secret：webhook 密钥——均不应明文入审计日志） */
+    /** 需要脱敏的字段名（code：激活码等一次性凭证；secret：webhook 密钥；key：设备 API-Key——均不应明文入审计日志，复审 R-01） */
     private static final Set<String> SENSITIVE_KEYS = Set.of("password", "oldpassword", "newpassword",
             "code", "secret", "token", "accesstoken", "refreshtoken", "authorization", "apikey",
-            "clientsecret", "credential");
+            "clientsecret", "credential", "key");
 
     private final ISysOperationLogService operationLogService;
     private final SysUserMapper userMapper;

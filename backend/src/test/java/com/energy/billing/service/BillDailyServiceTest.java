@@ -53,6 +53,10 @@ class BillDailyServiceTest {
     @Mock
     private TariffSnapshotService tariffSnapshotService;
 
+    /** 复审 G-2：账单行租户按站点归属盖章（billTenantOf）——单测按空站点列表回退会话租户口径 */
+    @Mock
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @InjectMocks
     private BillDailyService billDailyService;
 
@@ -66,6 +70,16 @@ class BillDailyServiceTest {
                 new org.apache.ibatis.builder.MapperBuilderAssistant(
                         new org.apache.ibatis.session.Configuration(), "");
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, BillDaily.class);
+    }
+
+    // lenient 桩：站点查无行 → 回退会话租户（与单租户演示口径一致）
+    @org.junit.jupiter.api.BeforeEach
+    void stubSiteTenantLookup() {
+        org.mockito.Mockito.lenient()
+                .when(jdbcTemplate.queryForList(org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.eq(Long.class),
+                        org.mockito.ArgumentMatchers.any(Object[].class)))
+                .thenReturn(java.util.List.of());
     }
 
     private void stubSnapshot() {

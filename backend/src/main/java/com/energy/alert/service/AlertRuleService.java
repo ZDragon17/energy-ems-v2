@@ -380,58 +380,7 @@ public class AlertRuleService {
             // metric 非空由 validate() 把守；此处只做数据源判定，避免把「未携带 metric」当无来源误判
             return true;
         }
-        Long tenantId = currentTenantId();
-        StringBuilder devQ = new StringBuilder(
-                "SELECT COUNT(*) FROM device_instance WHERE deleted = 0 AND tenant_id = ?");
-        List<Object> devParams = new ArrayList<>();
-        devParams.add(tenantId);
-        if (deviceId != null) {
-            devQ.append(" AND id = ?");
-            devParams.add(deviceId);
-        }
-        if (siteId != null) {
-            devQ.append(" AND site_id = ?");
-            devParams.add(siteId);
-        }
-        Long deviceCount = jdbcTemplate.queryForObject(devQ.toString(), Long.class, devParams.toArray());
-        if (deviceCount == null || deviceCount == 0) {
-            // 目标范围无设备：无法判定，按有来源放行（规则可先于设备接入配置）
-            return true;
-        }
-        // 1) 近 30 天遥测历史
-        StringBuilder telQ = new StringBuilder("SELECT 1 FROM device_telemetry WHERE metric = ? "
-                + "AND time >= now() - interval '30 days' AND device_sn IN ("
-                + "SELECT sn FROM device_instance WHERE deleted = 0 AND tenant_id = ?");
-        List<Object> telParams = new ArrayList<>();
-        telParams.add(metric);
-        telParams.add(tenantId);
-        if (deviceId != null) {
-            telQ.append(" AND id = ?");
-            telParams.add(deviceId);
-        }
-        if (siteId != null) {
-            telQ.append(" AND site_id = ?");
-            telParams.add(siteId);
-        }
-        telQ.append(") LIMIT 1");
-        if (!jdbcTemplate.queryForList(telQ.toString(), Integer.class, telParams.toArray()).isEmpty()) {
-            return true;
-        }
-        // 2) 物模型属性 / 3) 寄存器映射
-        StringBuilder prodQ = new StringBuilder(
-                "SELECT DISTINCT product_id FROM device_instance WHERE deleted = 0 AND tenant_id = ?");
-        List<Object> prodParams = new ArrayList<>();
-        prodParams.add(tenantId);
-        if (deviceId != null) {
-            prodQ.append(" AND id = ?");
-            prodParams.add(deviceId);
-        }
-        if (siteId != null) {
-            prodQ.append(" AND site_id = ?");
-            prodParams.add(siteId);
-        }
-        List<Long> productIds = jdbcTemplate.queryForList(prodQ.toString(), Long.class, prodParams.toArray());
-        return !productIds.isEmpty() && thingModelDeclaresMetric(productIds, metric);
+        return sourcedMetrics(currentTenantId(), siteId, deviceId, List.of(metric)).contains(metric);
     }
 
     /** 物模型属性（产品草稿 JSON properties[].metric）或寄存器映射是否声明了该指标。 */
@@ -464,63 +413,31 @@ public class AlertRuleService {
     }
 
     /**
-     * 为列表批量标注 metricSourced（租户级指标空间，3 条查询与规则数无关）：
-     * 租户内任一设备近 30 天上报过该指标、或任一在册产品物模型/寄存器映射声明了该指标
-     * 即视为有来源（阈值引擎按租户隔离匹配，租户级判定与实际命中范围一致）。
+     * 为列表批量标注 metricSourced（复审回归修正：与阈值引擎 scopeMatches 同口径——
+     * 按规则自身的 设备/站点/租户 scope 分桶判定，不再用租户级聚合误标设备级规则）。
+     * 相同 scope 的规则共享一次判定（每个 scope 至多 4 条查询，与规则数无关）。
      */
     private void annotateMetricSourced(List<AlertRule> rules) {
         if (rules.isEmpty()) {
             return;
         }
         Long tenantId = currentTenantId();
-        List<String> metrics = rules.stream()
+        List<String> allMetrics = rules.stream()
                 .map(AlertRule::getMetric)
                 .filter(m -> m != null && !m.isBlank())
                 .distinct()
                 .toList();
-        if (metrics.isEmpty()) {
+        if (allMetrics.isEmpty()) {
             return;
         }
         try {
-            String in = String.join(",", java.util.Collections.nCopies(metrics.size(), "?"));
-            List<Object> params = new ArrayList<>(metrics);
-            // 1) 近 30 天租户遥测出现过的指标
-            java.util.Set<String> sourced = new java.util.HashSet<>(jdbcTemplate.queryForList(
-                    "SELECT DISTINCT metric FROM device_telemetry WHERE metric IN (" + in + ") "
-                            + "AND time >= now() - interval '30 days' AND device_sn IN ("
-                            + "SELECT sn FROM device_instance WHERE deleted = 0 AND tenant_id = ?)",
-                    String.class, appendTenant(params, tenantId).toArray()));
-            // 2/3) 租户在册产品的物模型属性 + 寄存器映射
-            List<Long> productIds = jdbcTemplate.queryForList(
-                    "SELECT DISTINCT product_id FROM device_instance WHERE deleted = 0 AND tenant_id = ?",
-                    Long.class, tenantId);
-            if (!productIds.isEmpty()) {
-                String pin = String.join(",", java.util.Collections.nCopies(productIds.size(), "?"));
-                sourced.addAll(jdbcTemplate.queryForList(
-                        "SELECT metric FROM thing_register_map WHERE product_id IN (" + pin + ")",
-                        String.class, productIds.toArray()));
-                List<String> modelJsons = jdbcTemplate.queryForList(
-                        "SELECT thing_model_json FROM product_template WHERE id IN (" + pin + ")",
-                        String.class, productIds.toArray());
-                for (String json : modelJsons) {
-                    if (json == null || json.isBlank()) {
-                        continue;
-                    }
-                    try {
-                        JsonNode props = new ObjectMapper().readTree(json).get("properties");
-                        if (props != null && props.isArray()) {
-                            for (JsonNode p : props) {
-                                if (p.hasNonNull("metric")) {
-                                    sourced.add(p.get("metric").asText());
-                                }
-                            }
-                        }
-                    } catch (Exception e) {
-                        // 草稿 JSON 损坏按无声明处理
-                    }
-                }
+            record Scope(Long siteId, Long deviceId) {
             }
+            java.util.Map<Scope, java.util.Set<String>> sourcedByScope = new java.util.HashMap<>();
             for (AlertRule r : rules) {
+                Scope scope = new Scope(r.getSiteId(), r.getDeviceId());
+                java.util.Set<String> sourced = sourcedByScope.computeIfAbsent(scope,
+                        key -> sourcedMetrics(tenantId, key.siteId(), key.deviceId(), allMetrics));
                 String m = r.getMetric();
                 r.setMetricSourced(m != null && !m.isBlank() && sourced.contains(m));
             }
@@ -533,9 +450,89 @@ public class AlertRuleService {
         }
     }
 
-    private List<Object> appendTenant(List<Object> params, Long tenantId) {
-        List<Object> out = new ArrayList<>(params);
+    /**
+     * 某 scope（设备/站点/租户）内的指标数据源集合：近 30 天遥测 ∪ 物模型属性 ∪ 寄存器映射。
+     * 范围内无设备时返回全量（无法判定按有来源——规则可先于设备接入配置）。
+     */
+    private java.util.Set<String> sourcedMetrics(Long tenantId, Long siteId, Long deviceId, List<String> metrics) {
+        StringBuilder devQ = new StringBuilder(
+                "SELECT COUNT(*) FROM device_instance WHERE deleted = 0 AND tenant_id = ?");
+        List<Object> devParams = new ArrayList<>();
+        devParams.add(tenantId);
+        if (deviceId != null) {
+            devQ.append(" AND id = ?");
+            devParams.add(deviceId);
+        }
+        if (siteId != null) {
+            devQ.append(" AND site_id = ?");
+            devParams.add(siteId);
+        }
+        Long deviceCount = jdbcTemplate.queryForObject(devQ.toString(), Long.class, devParams.toArray());
+        if (deviceCount == null || deviceCount == 0) {
+            return new java.util.HashSet<>(metrics);
+        }
+        String in = String.join(",", java.util.Collections.nCopies(metrics.size(), "?"));
+        java.util.Set<String> sourced = new java.util.HashSet<>();
+        // 1) 近 30 天遥测历史
+        sourced.addAll(jdbcTemplate.queryForList(
+                "SELECT DISTINCT metric FROM device_telemetry WHERE metric IN (" + in + ") "
+                        + "AND time >= now() - interval '30 days' AND device_sn IN ("
+                        + "SELECT sn FROM device_instance WHERE deleted = 0 AND tenant_id = ?"
+                        + (deviceId != null ? " AND id = ?" : "")
+                        + (siteId != null ? " AND site_id = ?" : "") + ")",
+                String.class, appendAll(metrics, tenantId, deviceId, siteId).toArray()));
+        // 2/3) scope 内在册产品的物模型属性 + 寄存器映射
+        StringBuilder prodQ = new StringBuilder(
+                "SELECT DISTINCT product_id FROM device_instance WHERE deleted = 0 AND tenant_id = ?");
+        List<Object> prodParams = new ArrayList<>();
+        prodParams.add(tenantId);
+        if (deviceId != null) {
+            prodQ.append(" AND id = ?");
+            prodParams.add(deviceId);
+        }
+        if (siteId != null) {
+            prodQ.append(" AND site_id = ?");
+            prodParams.add(siteId);
+        }
+        List<Long> productIds = jdbcTemplate.queryForList(prodQ.toString(), Long.class, prodParams.toArray());
+        if (!productIds.isEmpty()) {
+            String pin = String.join(",", java.util.Collections.nCopies(productIds.size(), "?"));
+            sourced.addAll(jdbcTemplate.queryForList(
+                    "SELECT metric FROM thing_register_map WHERE product_id IN (" + pin + ")",
+                    String.class, productIds.toArray()));
+            List<String> modelJsons = jdbcTemplate.queryForList(
+                    "SELECT thing_model_json FROM product_template WHERE id IN (" + pin + ")",
+                    String.class, productIds.toArray());
+            for (String json : modelJsons) {
+                if (json == null || json.isBlank()) {
+                    continue;
+                }
+                try {
+                    JsonNode props = new ObjectMapper().readTree(json).get("properties");
+                    if (props != null && props.isArray()) {
+                        for (JsonNode p : props) {
+                            if (p.hasNonNull("metric")) {
+                                sourced.add(p.get("metric").asText());
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    // 草稿 JSON 损坏按无声明处理
+                }
+            }
+        }
+        return sourced;
+    }
+
+    private List<Object> appendAll(List<String> metrics, Long tenantId, Long deviceId, Long siteId) {
+        List<Object> out = new ArrayList<>(metrics);
         out.add(tenantId);
+        if (deviceId != null) {
+            out.add(deviceId);
+        }
+        if (siteId != null) {
+            out.add(siteId);
+        }
         return out;
     }
 
