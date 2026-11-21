@@ -55,6 +55,24 @@ class LogDiagAccessIT extends AbstractIT {
         assertEquals(403, denied.getBody().get("code"), "普通用户访问日志诊断工具应被拒 403");
     }
 
+    @Test
+    void diagnoseAndEgressRejectPlainUser() {
+        String plainToken = login(plainUsername, "pass123");
+        HttpHeaders ph = new HttpHeaders();
+        ph.set("Authorization", "Bearer " + plainToken);
+        ph.setContentType(MediaType.APPLICATION_JSON);
+        // POST /diagnose：普通用户无 SUPER_ADMIN 权限，403 且不触发扫描
+        ResponseEntity<Map> diag = restTemplate.exchange(
+                "/api/system/logdiag/diagnose", HttpMethod.POST,
+                new HttpEntity<>("{}", ph), Map.class);
+        assertEquals(403, diag.getBody().get("code"), "普通用户调用日志诊断应被拒 403");
+        // POST /egress/send：同一权限门，外发更不允许普通用户触达
+        ResponseEntity<Map> egress = restTemplate.exchange(
+                "/api/system/logdiag/egress/send", HttpMethod.POST,
+                new HttpEntity<>("{}", ph), Map.class);
+        assertEquals(403, egress.getBody().get("code"), "普通用户触发日志外发应被拒 403");
+    }
+
     private String login(String username, String password) {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);

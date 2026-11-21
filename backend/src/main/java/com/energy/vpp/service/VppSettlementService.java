@@ -314,6 +314,11 @@ public class VppSettlementService {
         }
 
         CorrectionPlan plan = planCorrection(current, req.getAdditions(), req.getVoidDispatchIds());
+        // 服务层兜底校验：HTTP 层 @Size(max=255) 只在经 Controller 时生效，
+        // 内部调用/未来新入口绕过 Bean Validation 时由这里拦截（与 terminate 同口径）
+        if (req.getReason() == null || req.getReason().isBlank() || req.getReason().length() > 255) {
+            throw new BusinessException(400, "reason 必须 1..255 字符");
+        }
         plan.reason = req.getReason();
         if (req.getInputFingerprint() == null
                 || !req.getInputFingerprint().equalsIgnoreCase(plan.fingerprint)) {

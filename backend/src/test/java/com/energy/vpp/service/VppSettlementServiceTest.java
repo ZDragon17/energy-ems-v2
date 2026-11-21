@@ -1,5 +1,6 @@
 package com.energy.vpp.service;
 
+import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.vpp.entity.VppDispatch;
 import com.energy.vpp.entity.VppSettlement;
@@ -28,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -213,5 +216,93 @@ class VppSettlementServiceTest {
                 () -> vppSettlementService.settle(8L, YearMonth.now().toString())).getCode());
         assertEquals(409, assertThrows(BusinessException.class,
                 () -> vppSettlementService.settle(8L, YearMonth.now().plusMonths(1).toString())).getCode());
+    }
+
+    /**
+     * {@code correct} 的服务层 reason 兜底校验（绕过 Bean Validation 的新入口同受保护）。
+     * 构造最小 current + signed 签约与合法指纹前置，逐一断言非法 reason 在任何写入前被 400 拒绝。
+     */
+    @Test
+    @DisplayName("correct 服务层 reason 校验：null/空白/超长 400，边界 1 与 255 字符放行")
+    void should_validateReasonAtServiceLayer_when_correctCalled() {
+        VppSigning signing = new VppSigning();
+        signing.setId(9L);
+        signing.setSiteId(1L);
+        signing.setStatus("signed");
+        signing.setAdjustableKw(new BigDecimal("500"));
+        when(vppSigningMapper.selectForUpdate(9L)).thenReturn(signing);
+        // preview 的 requireSigning 走 selectById（非行锁）；correct 走 selectForUpdate
+        when(vppSigningMapper.selectById(9L)).thenReturn(signing);
+        // correct/preview 走 requireSigning → assertSiteVisible；null=超管全可见
+        TenantContext.setVisibleSiteIds(null);
+        try {
+
+        VppSettlement current = new VppSettlement();
+        current.setId(90L);
+        current.setSigningId(9L);
+        current.setPeriod("2026-09");
+        current.setBillVersion(1);
+        current.setLifecycle(VppSettlementService.LIFECYCLE_CURRENT);
+        // planCorrection 经 parseSnapshot 要求快照可解析且含电量单价证据（与 settle 同源结构）；
+        // 容量补偿沿原单金额重算合计，须非空
+        current.setCapacityCompensation(new BigDecimal("7500.00"));
+        current.setTotal(new BigDecimal("7500.00"));
+        current.setEnergyPriceUsed(new BigDecimal("0.5"));
+        current.setInputSnapshot("{\"capacityKw\":\"500\",\"energyPriceUsed\":\"0.5\","
+                + "\"priceSource\":\"fallback\",\"validFrom\":\"2026-01-01\","
+                + "\"validThrough\":\"2026-12-31\",\"dispatchInputs\":[]}");
+        when(vppSettlementMapper.selectById(90L)).thenReturn(current);
+        when(vppDispatchMapper.selectList(any())).thenReturn(List.of());
+
+        for (String bad : new String[]{null, "", "   ", "a".repeat(256)}) {
+            BusinessException ex = assertThrows(BusinessException.class,
+                    () -> vppSettlementService.correct(90L, correctionReq(bad)),
+                    "reason=[" + (bad == null ? "null" : bad.length() + "chars") + "] 应被服务层拒绝");
+            assertEquals(400, ex.getCode());
+            assertTrue(ex.getMessage().contains("reason 必须 1..255"), ex.getMessage());
+        }
+        // 任何拒绝路径都不得推进生命周期（修订 = 原 current 行 updateById + 新版本行 insert）
+        verify(vppSettlementMapper, never()).updateById(any(VppSettlement.class));
+        verify(vppSettlementMapper, never()).insert(any(VppSettlement.class));
+
+        // 边界长度合法：1 与 255 字符可进入指纹校验（用正确指纹走到提交）；
+        // 提交后原行转为 superseded（selectById 随后返回 superseded），故重新走 preview 前还原 current 状态
+        vppSettlementService.correct(90L, correctionReq("x"));
+        current.setLifecycle(VppSettlementService.LIFECYCLE_CURRENT);
+        vppSettlementService.correct(90L, correctionReq("r".repeat(255)));
+        verify(vppSettlementMapper, times(2)).updateById(any(VppSettlement.class));
+        verify(vppSettlementMapper, times(2)).insert(any(VppSettlement.class));
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    /** 构造 correct 请求：先跑一次 preview 拿合法指纹，再按 reason 重建（补录 1 条合法调度使输入非空）。 */
+    private com.energy.vpp.dto.CorrectionSubmitRequest correctionReq(String reason) {
+        com.energy.vpp.dto.CorrectionDispatchInput input = new com.energy.vpp.dto.CorrectionDispatchInput();
+        input.setDispatchDate(LocalDate.of(2026, 9, 15));
+        input.setReductionKw(new BigDecimal("50"));
+        input.setHours(new BigDecimal("2"));
+        // 先以合法 reason 预览取得指纹（requestId/expectedVersion/fingerprint 均取自同一输入）
+        com.energy.vpp.dto.CorrectionPreviewResult pre =
+                vppSettlementService.preview(90L, previewReq("合法理由", input));
+        com.energy.vpp.dto.CorrectionSubmitRequest req = new com.energy.vpp.dto.CorrectionSubmitRequest();
+        req.setRequestId(java.util.UUID.randomUUID().toString());
+        req.setExpectedVersion(1);
+        req.setAdditions(List.of(input));
+        req.setVoidDispatchIds(List.of());
+        req.setInputFingerprint(pre.getInputFingerprint());
+        req.setReason(reason);
+        return req;
+    }
+
+    /** 预览请求 DTO 构造（reason 仅用于快照展示，此处给合法值）。 */
+    private com.energy.vpp.dto.CorrectionPreviewRequest previewReq(String reason,
+            com.energy.vpp.dto.CorrectionDispatchInput input) {
+        com.energy.vpp.dto.CorrectionPreviewRequest pre = new com.energy.vpp.dto.CorrectionPreviewRequest();
+        pre.setAdditions(List.of(input));
+        pre.setVoidDispatchIds(List.of());
+        pre.setReason(reason);
+        return pre;
     }
 }

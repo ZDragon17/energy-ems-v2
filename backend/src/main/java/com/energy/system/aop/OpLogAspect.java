@@ -2,6 +2,7 @@ package com.energy.system.aop;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.energy.common.context.TenantContext;
+import com.energy.common.support.ClientIp;
 import com.energy.system.entity.SysOperationLog;
 import com.energy.system.entity.SysUser;
 import com.energy.system.mapper.SysUserMapper;
@@ -14,7 +15,6 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -286,7 +286,11 @@ public class OpLogAspect {
     }
 
     /**
-     * 解析客户端真实 IP（优先 X-Forwarded-For）。
+     * 解析客户端真实 IP（复用 ClientIp 安全口径）。
+     *
+     * <p>旧实现取 X-Forwarded-For 首段——该段由客户端自带、可逐请求伪造，审计展示层
+     * 长期记录可被污染的 IP；与登录限流共用 {@link ClientIp#resolve}：只在直连对端
+     * 为内网/回环（= 经 nginx 反代转入）时采信不可伪造的 X-Real-IP，否则用 remoteAddr。</p>
      *
      * @return IP 字符串
      */
@@ -295,12 +299,6 @@ public class OpLogAspect {
         if (attrs == null) {
             return null;
         }
-        HttpServletRequest request = attrs.getRequest();
-        String xff = request.getHeader("X-Forwarded-For");
-        if (StringUtils.hasText(xff)) {
-            int comma = xff.indexOf(',');
-            return comma > 0 ? xff.substring(0, comma).trim() : xff.trim();
-        }
-        return request.getRemoteAddr();
+        return ClientIp.resolve(attrs.getRequest());
     }
 }
