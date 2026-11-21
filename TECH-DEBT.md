@@ -7,6 +7,7 @@
 
 | 债 | 来源 | 还法 |
 |---|---|---|
+| 架构自主改进批（2026-11-21，m11063 自主落地）：emqx 回调端口 8080≠compose 8082（authn/authz 全拒）；compose 未透传 logdiag 变量；redis 无 healthcheck；VPP correct 无服务层 reason 校验；OpLog IP 取可伪造 XFF 首段；CVE 扫描纯人工；备份脚本无任务计划安装器；README 漏后端打包；logdiag 门⑥-1/⑦-4/⑦-5 | TECH-DEBT 全量盘点（:86/:89/:172/:235/:247/:293/:298-317） | ①emqx-auth.hocon 端口修 8082（k8s configmap/README 同步注明 Service 8080 差异）；②compose 透传 ENERGY_LOGDIAG_* 四变量+redis healthcheck（requirepass 带密探活，depends_on 升 service_healthy）+.env.example 注释段；③VppSettlementService.correct 补 1..255 服务层校验（terminate 同口径）；④OpLogAspect.resolveIp 改 ClientIp.resolve（经可信 nginx 覆盖 X-Real-IP 路径下不可逐请求伪造）；⑤.github/dependabot.yml 四生态周频（patch 组聚合；version updates 非 CVE 告警，alerts 需仓库设置开启——见下表 CVE 行）；⑥deploy/install-backup-task.ps1 安装器（UTF-8 BOM 兼容 PS 5.1；ValidateSet 限 SYSTEM/LocalService/NetworkService；先构造后注册、already-exists 走 Set-ScheduledTask 原地替换，任何失败不删旧任务；Time 正则绑定期校验）；⑦README quickstart 补 mvn -DskipTests package；⑧PRODUCTION-LOGGING.md 事件表补 3 行；⑨LogDiagServiceTest 默认值断言+LogDiagAccessIT 补 POST 403 两例+VppSettlementServiceTest 补 correct 负向/边界 8 例 |
 | 告警责任链命中即停，但 rulesFor 无 ORDER BY（顺序取决于 PG 物理行序，全局规则可能遮蔽精细规则） | 技术债账本（53212c0 登记） | 确定性排序 `AlertRule.MATCH_ORDER`：站点规则 > 「全部站点」兜底 > 画板拖拽 sort > id 倒序，阈值节点 / 列表接口 / 告警规则画板三处同源；ThresholdNodeTest 5 例 + TelemetryAlertFlowIT 站点优先用例（2026-11-03，未提交） |
 | 多租户归属校验专项：TariffSchemeService 与 DeviceLifecycleService.scrap/DeviceCommandService 按裸 id 操作无租户校验；ThingModel tenantId 硬编码 1L；publish 不校验产品存在 | 11-02 安全复审 P2-2 登记 | 服务层守卫收口（2026-11-03）：TariffSchemeService listBySite/getById/create/update（改挂站点校验新站点）/currentScheme 加 assertSiteVisible；AlertRuleService update/delete 加 assertOwnedByCurrentTenant（跨租户 404 不泄露存在性）+ list 按 tenant_id 过滤与可见站点裁剪（保留 siteId=null 租户兜底规则；无站点绑定账号 fail-closed 只见兜底规则——11-03 复审 P1-1 修正，AlertRecordService 无站点分支同步改 `IN (-1)`，`EmptySiteScopeIT` 防回归；AlertRecordService 列表按 tenant_id 过滤、ack/recover 他租户记录按 404——无站点记录 `assertSiteVisible(null)` 不设防，租户校验是其唯一护栏（11-03 异构复审 Kimi K3 补，`AlertRecordTenantIT`））；DeviceInstanceService getById 加守卫、delete 走 getById；ThingModelService tenantId 1L 改 currentTenantId()（上下文缺失回退 1L）。DeviceLifecycleService/DeviceCommandService 经自查已自带守卫（账本过时） |
 | 租户模块裁剪服务端校验：`ModuleAccessRules` 未命中规则的新接口默认公共放行；「所有 /api 映射均已归类」启动校验未实现 | 11-02 登记（本表下行 67 行） | 模块规则收口（2026-11-03）：`ModuleAccessRules` 整体重写（pub() 显式公共登记、设备写→admin/读→pub、遥测公共规则置于写规则之前防吞、device-auth keys→admin、白标 public、isCovered()）；`ModuleCoverageValidator` 启动期 fail-fast 遍历 RequestMappingHandlerMapping 全部 /api 端点逐一断言，未登记即 IllegalStateException（@Qualifier("requestMappingHandlerMapping") 消除 controllerEndpointHandlerMapping 二义性）。真实角色缺口 POST /api/ai/insight 补 @SaCheckRole（OR）、ack/recover 补 @OpLog 审计；11-03 复审补登记：策略评估历史 `/api/devices/*/strategy/**` 归 storage/evcs（原落入设备读公共兜底）、`/api/system/users/me/menus` 公共（原随 /api/system/** 归 admin，关 admin 模块即菜单裁剪失效）；62 写端点 9 无注解中其余 4 处为刻意例外（login/logout、EMQX authn/authz、设备遥测 API-Key、device-auth/verify 匿名设备认证） |
@@ -83,10 +84,10 @@
 | ArchUnit 切片只到一级包（模块内子包互环不监控）；账本锚定行号，环内文件重构需先预期 refreeze | 一级包已覆盖本期全部已知环；refreeze 有显式流程（-Darchunit.freeze.refreeze=true） | 模块内子包开始出现互环苗头时升级切片粒度 |
 | 租户模块裁剪：模块停用经 60s 进程内缓存生效（`energy.tenant-module.cache-ttl-seconds`）。原登记的「未命中规则默认公共放行」已由 `ModuleCoverageValidator` 启动期 fail-fast 还清（11-03，见「本期已还」）；剩余的「登记错误/宽兜底」见下方平台级迁移批次新增表 | 停用模块最长 60s 后才拦截，属可接受的最终一致 | 有「停用即时生效」合规要求时改为事件驱动失效缓存 |
 | /api/device-auth/verify 匿名无限流 | 密钥空间 62^32 暴力破解不可行，属防御纵深；登录口已有 LoginRateLimiter | verify 暴露公网且有监控告警需求时复用 LoginRateLimiter |
-| Spring Boot 3.3.5→3.5.14+ 整体升级 | 3.3 线 2025-06 EOL；Framework 6.1 半数 CVE 命中在 6.1 线无 OSS 补丁（a847eca 已用 property 覆盖压住 Tomcat/Jackson/PG 驱动，剩余命中在本项目场景不可触发） | 下次计划内大版本升级（升完核对 Jackson 托管 ≥2.21.8） |
+| Spring Boot 3.3.5 整体升级 | **升级目标线已核（2026-11-21）**：3.3 OSS 2025-06-30 EOL（商业支持 2026-06-30 亦止）；3.5 线最终 OSS 版 3.5.16、OSS 支持止于 2026-06-30——升 3.5 也拿不到持续补丁；当前 OSS 支持线为 4.0.x（至 2026-12-31）/4.1.x/4.2.x。即 3.3→3.5 已无意义，下次升级直接评 4.x（含 Framework 7 / Jakarta 更新，破坏面大须专项）。期间 Framework 6.1 半数 CVE 命中在 6.1 线无 OSS 补丁（a847eca 已用 property 覆盖压住 Tomcat/Jackson/PG 驱动，剩余命中在本项目场景不可触发） | 升级专项直评 4.x（升完核对 Jackson 托管版本 + 全量回归）；Dependabot 已接入（2026-11-21，.github/dependabot.yml）承接依赖层 CVE 告警 |
 | POI 4.1.2（EasyExcel 传递）命中 CVE-2025-31672 | 仅服务端导出 xlsx（不解析不可信文件），解析型漏洞不可触发 | **加 Excel 导入功能前必须先升 POI ≥5.4 或换 EasyExcel 4.x/FastExcel** |
 | Knife4j 4.5.0 UI webjar（axios/DOMPurify）有洞 | prod 已禁 springdoc/knife4j，文档页不对外 | 中期迁 springdoc 原生 UI（knife4j-openapi3 4.5.0 后无后续版本） |
-| 依赖 CVE 扫描为一次性人工审计（OSV 批查） | 无 CI 内自动化扫描（NVD 全量镜像在网络受限环境不稳定） | CI 接入 OWASP dependency-check 或定期（季度）重跑人工审计 |
+| ~~依赖 CVE 扫描为一次性人工审计（OSV 批查）~~ **部分已还（2026-11-21，门⑦修正口径）**：接入 GitHub Dependabot **版本更新**（`.github/dependabot.yml`，maven/npm/github-actions/docker 四生态周频，只开 PR 不自动合并，升级仍走人工评审）——这是依赖更新通道，不等同 CVE 告警覆盖。**剩余**：Dependabot alerts/security updates 需在 GitHub 仓库 Settings → Code security 手动开启（须仓库管理员操作，首次开启后核实生效）；docker 生态仅覆盖 /backend/Dockerfile，根 compose 使用的 timescaledb/emqx/kafka/redis/nginx 镜像不在扫描范围，需要时补根目录 docker 生态条目或迁移镜像 tag 到可扫描清单。OWASP dependency-check 依赖 NVD 全量镜像（网络受限环境不稳定，原登记即此因）暂不引入，需要 CI 内阻断式扫描时再评估 | 架构批门⑦-1 | 仓库管理员开启 alerts 后复核；compose 镜像扫描另行登记 |
 | Wave C 复审 P2 汇总：chargingPower AVG×1h 隐含"读数覆盖整小时"假设，桩中途停报时段会高估（与宁可少计方向相反）；月均折算用当前月 lengthOfMonth，记录跨月时系数混月；（缺日补跑 0 电量账单一项已不成立：严格计量下无遥测日在日账单计算处 422、月账单整体回滚；仅计量完整的真实零用电日会带 warn 汇总，见第 5 站走查）；费率重算日账单后 revenue_daily 不联动重算（composition 服务费与电费口径可能脱节，运营需手动 runDailyRevenue version+1）；月账单补跑整月 31 天单事务长事务窗口偏大；DispatchOptimizer javadoc 与退化计划行为不符 | Wave C 异构复审（group/review）逐项评定 dev 量级可接受，金额差异已在 docs/reconciliation-wave-c.sql 可视化，随卡点 1 签字一并确认 | 对应场景真实出现 / 上生产前专项 |
 | 数据级多租户隔离未统一：无全局租户拦截器，tenant_id 过滤靠逐处手写；不挂站点的记录（如「全部站点」告警规则 siteId=null）不受 TenantContext 站点可见性约束，需逐表确认是否已按租户过滤 | 告警模块已收口（11-03：规则匹配侧按设备租户隔离、规则管理接口与告警记录列表/确认/恢复均按租户过滤与跨租户 404，见「本期已还」）；单租户部署无现实伤害 | 开第二个租户前必须定方案：全局租户拦截器（TenantLineInnerInterceptor + 忽略表清单）或逐表审计过滤 |
 | 物模型编辑器复审 P2-3/P3 汇总：JSON 视图编辑不更新"草稿有未发布修改"标记（输入只改编辑器内部 jsonText，dirty 判定经防抖 emit 或 ref 读内部状态可修）；解析失败行号依赖 V8 position 消息（新 V8 显示"第 ? 行"）；载入历史版本 raw JSON 时 dirty 字符串比较可能误标；force 复选框不随弹窗重开重置；只读快照切模式仍会 flush emit（不落库无害） | 物模型前端异构复审（group/review）评定不阻断发布；P1-1/P2-2/P2-4/P2-5 已在 063c43d 修复 | 编辑器下次迭代 / 用户反馈误导时优先修 P2-3 |
@@ -169,7 +170,7 @@
 | 旗标“关闭”含义不一 | simulator/bus/mqtt 关闭是 bean 缺席（但 `telemetryInboundHandler` 仍在）；billing/strategy 是 bean 在、方法内跳过 | 排障先分清三类；新增旗标统一约定 |
 | Redis 降级不一致（仅源码证据） | Sa-Token 会话写 Redis 是硬依赖（Redis 全断时登录失败）；登录限流 fail-open 仅覆盖限流计数；遥测实时状态缓存写降级（丢实时状态，不丢命令日志）；`DeviceInstanceService` 状态读无局部 fallback；未做断连实验 | 做 Redis 故障联调后再定降级策略 |
 | 总线消费失败不保证送达（仅源码证据） | `TelemetryBusConsumer` 吞错转内存死信，成功发布后消费失败无直报 fallback | 如要可靠送达，加 outbox/重投并联调真实 Kafka |
-| 部署链静态核对发现的缺口（未实跑容器） | `deploy/emqx/emqx-auth.hocon` 回调端口 8080 而 compose 映射 8082；`backend/Dockerfile` 只拷贝预制 jar 而 README quickstart 漏后端打包与 MQTT 凭据；CI 部署 job 只打印指令；`StartupSummary` 只读配置不探活；备份脚本存在但未证明安装后自动执行与恢复演练 | 部署前按目标形态逐项核对并做一次真实容器联调 |
+| 部署链静态核对发现的缺口（未实跑容器） | **部分已还（2026-11-21）**：`emqx-auth.hocon` 回调端口已修 8080→8082（authn/authz 两处）；README quickstart 已补后端 `mvn -DskipTests package` 步骤；compose 已透传 `ENERGY_LOGDIAG_*` 四变量并给 redis 加 healthcheck（depends_on 升 service_healthy）；备份补 `deploy/install-backup-task.ps1` 计划任务安装器（幂等注册每日 02:00）。**剩余未还**：CI 部署 job 仍只打印指令（无真实部署目标，属部署决策非代码缺口）；`StartupSummary` 仍只读配置不探活（类注释已如实声明该边界）；真实容器联调未做 | 部署前按目标形态逐项核对并做一次真实容器联调 |
 
 ### 工单内部机制学习走查（2026-11-17，第 10 站）
 
@@ -232,7 +233,7 @@
 | 旧单体评估器已无生产调用 | `AlertEvaluator`（@Deprecated）与 `AlertDedupService.shouldSuppress/mergeOccurrence/recoverActive` 仅被自身和 `AlertDedupServiceTest` 引用；生产链路是 `ChainAlertEvaluator → ThresholdNode/DedupNode/NotifyNode`，去重走 `DedupNode`、恢复走 `recoverForRules` | 清理时连同对应单测一并删除，注释里「AlertEvaluator」的说法同步改 |
 | 去重非原子 | `DedupNode` 先 `selectCount` 再由 `NotifyNode` insert，`alert_record` 无「同规则同设备仅一条未恢复」的唯一约束；单实例单线程冲刷下不会重复，多实例同时冲刷同一设备可能各插一条 | 上多实例前加部分唯一索引（`rule_id, device_id WHERE status IN ('active','ack')`）并让 insert 捕获冲突 |
 | `occur_time` 是评估时刻 | `NotifyNode` 用 `LocalDateTime.now()`，不取帧时间；断网补传的老帧会得到「刚发生」的告警 | 补传场景有告警时间准确性要求时，事件携带帧时间 |
-| 超时恢复整实体回写 | `AlertTimeoutRecoveryJob` 先查出实体再 `updateById`，与并发确认/恢复之间没有条件更新保护 | 改为条件更新（只写 status/recover_time，限 active/ack） |
+| ~~超时恢复整实体回写~~ **已还（横扩批次 v4.1 §4，登记销账 2026-11-21）**：`AlertTimeoutRecoveryJob` 现走 `LeaseLock` + `recoverTimeoutAtomic` 条件更新（仅 active/ack 置 recovered，带 recover_reason=timeout），不再整实体回写，与并发确认/恢复无交错窗口 | — | — |
 | 静默粒度是规则 | `alert:silence:{ruleId}`：全局规则（不限设备）被静默即全部设备静默，没有按设备静默 | 值班提出按设备静默时再加 deviceId 维度 |
 
 ### VPP 虚拟电厂走查（2026-11-17，第 8 站）
@@ -244,7 +245,7 @@
 | 调度与结算依赖填报量 | 调度入口仅登记日期、削减功率和时长；结算按 Σ(reductionKw × hours) 算电量，未调用设备策略执行器或读取遥测核验履约 | 对接外部邀约、设备执行回执、基线负荷与实测电量后再宣称真实响应闭环 |
 | 单价/金额口径按整月，不按天折算 | 结算容量补偿 = adjustableKw × 月单价，月中起约/解约、月中解约生效日均不折算；解约走「生效日前一天为最后有效日」，结算期间校验按整月边界（`settleMonth` 在 [startMonth, endMonth]） | 业务确认按月申报口径后再改；改前文档不宣称按天折算 |
 | `monthDispatches` 全量拉取 Java 过滤 | 按 signingId 拉该签约全部调度后在内存按月过滤；单次调度时长 ≤24h 不限制记录条数，历史记录增长会增加查询与内存开销 | 改 SQL 按月过滤并保留 voided 过滤语义 |
-| correct 服务层不校验 reason 长度 | HTTP 层 `CorrectionPreviewRequest` 有 `@Size(max=255)`；编程式调用超长 reason 撞 `correction_reason VARCHAR(255)` 变 DB 错误 500（terminate 同参已有 1..255 校验） | 服务层补同款 1..255 校验（顺手项） |
+| ~~correct 服务层不校验 reason 长度~~ **已还（2026-11-21）**：`VppSettlementService.correct` 在 planCorrection 后补 1..255 校验（与 terminate 同口径 400「reason 必须 1..255 字符」），内部调用/绕过 Bean Validation 的新入口不再撞 `correction_reason VARCHAR(255)` 变 500 | — | — |
 | 普通签约编辑无锁，日期校验有并发窗口 | update 使用 selectById 快照做新旧日期合并校验；两个服务调用同时改不同日期端时，可各自校验通过后交错写出倒挂。HTTP PUT 必传双端日期，单边合并分支仅面向服务调用；普通编辑也未与结算/解约共享行锁 | 后续将普通编辑纳入签约行锁或乐观锁协议，并补并发交错用例 |
 | 创建可直接指定 terminated，且无生效日 | create 仍兼容 `status=terminated`，DTO 不含 terminationEffectiveDate，会形成无生效日记录，调度与结算均返回 409；update 已拒绝显式设 terminated（须走 POST /terminate），也拒绝 terminated→signed | 业务确认是否保留历史导入兼容；普通创建可考虑只允许 signed |
 | 已结算月份内解约无业务出口 | terminate 遇到生效月及以后存在 current 结算即 409；corrections 始终产生新的 current，不能解除该冲突。现有接口无法撤销整月账单或调整容量补偿，错误文案建议先更正后解约并不能使同月解约成功 | 产品明确撤单/解约重算流程后补业务入口；当前只支持没有冲突账单的生效日 |
@@ -290,7 +291,7 @@
 |---|---|---|
 | 登录限流第 3 层（账号全局 30 次/10 分钟）触发后，真用户换到陌生 IP 登录要等窗口过去（只放行 30 天内成功登录过的常用 IP） | 刻意不硬锁账号（硬锁会让攻击者随意锁人）；分布式爆破期间牺牲换 IP 的真用户可接受 | 出现真实投诉，或接入验证码 / 二次验证时 |
 | 客户端 IP 只信 `X-Real-IP`（`common/support/ClientIp`，仅当直连对端为回环 / 内网地址）；若 nginx 前还有 Ingress / 负载均衡而未启用 `real_ip` 还原，全体用户共用一个 IP，会集体触发第 2 层（单 IP 20 次/60 秒） | 当前 compose / k8s 清单里 nginx 直接面向流量；是否多一层代理取决于部署 | 上 k8s Ingress 时必须配 `real_ip`，并验证 `LoginRateLimitIT` 思路的端到端表现 |
-| `OpLogAspect.resolveIp` 仍取 `X-Forwarded-For` 第一段（nginx 用 `$proxy_add_x_forwarded_for` 会把客户端自带值拼在最前，可伪造） | 仅用于操作日志展示，不参与鉴权 / 限流；限流已改用 `ClientIp` | 操作日志要作为取证依据时，改用 `ClientIp.current()` |
+| ~~`OpLogAspect.resolveIp` 仍取 `X-Forwarded-For` 第一段~~ **已还（2026-11-21）**：改用 `ClientIp.resolve(request)`（只在直连对端为内网/回环时采信 `X-Real-IP`，否则用 remoteAddr），与登录限流同口径。**结论边界（门⑦修正）**：经可信 nginx 代理（覆盖 X-Real-IP）的路径下审计 IP 不再可逐请求伪造；但 ClientIp 信任所有内网/回环对端，内网客户端直连已发布后端端口仍可自带 X-Real-IP——彻底收口需后端端口访问限制或可信代理白名单 | 门⑦-3 | 部署面收口：后端 8082 仅容器网内可达（nginx 唯一入口）或引入可信代理白名单 |
 | 无测试专门钉住「`TenantContextInterceptor` 不再排除匿名路径」这一注册变更（`TenantContextInterceptorTest` 在注册被改回去时仍会通过） | 行为有 `LoginThreadLocalHygieneTest` 兜底（`login` 全程不写 TenantContext）；注册变更是第二道保险 | 补一条走真实 MVC 的 IT（匿名请求后线程上下文为空）时 |
 | 租户管理员的可见站点集合是登录时会话快照：建站已同步其他管理员会话（25f8348），但删站点不同步（多余 ID 无害，访问时站点不存在）；其他会引起集合变化的路径（改角色、解绑等）走踢下线，未逐一核对 | 当前仅建站会让集合「变大且用户无感知」，其余路径靠重登收敛 | 新增会改变租户全站点集合的操作（如迁站）时一并同步 |
 | 未加 5xx 率告警（`deploy/monitoring/alerts.yml`）；`IdempotencyFilter` 不覆盖 multipart / 表单 / >1MB，且在 Sa-Token 之前（已登出 token 10 分钟内可能拿到自己先前的缓存响应），无「同键换用户」用例 | `ResultStatusAdvice`（1e95bbf）与 `IdempotencyFilter`（a9ae49d）刚落地，监控与边角用例待接 | 接入监控栈 / 有写接口需要 multipart 幂等时 |
@@ -304,17 +305,30 @@
 | 项 | 来源 | 后续处理 |
 |---|---|---|
 | 旧格式日志（yyyy-MM-dd HH:mm:ss.SSS，升级前生成）不被扫描器识别，静默忽略且不计入 malformedHeaders | 门④-1 | 升级部署后首次诊断前轮换/清理旧日志，或补旧格式头识别并提示扫描不完整 |
-| `disabledByDefault` 未直接验证 `LogDiagProperties.enabled` 字段默认值为 false | 门⑥-1 | 补一条 `new LogDiagProperties()` 断言默认值即可 |
+| ~~`disabledByDefault` 未直接验证 `LogDiagProperties.enabled` 字段默认值为 false~~ **已还（2026-11-21）**：测试补 `assertThat(new LogDiagProperties().isEnabled()).isFalse()` | 门⑥-1 | — |
 | `OpLogAspectLoggingTest` 三个用例 try 内 close 后 finally 重复 close，隐式依赖 close() 幂等 | 门⑥-2 | 重构成单点 close 或断言幂等 |
-| 权限负向仅覆盖 GET /tools；/diagnose、/egress/send 的非超管 403 无 HTTP 层用例；USER_ID=9350 测试用户无 @AfterEach 清理 | 门⑥-3 | 扩 LogDiagAccessIT：POST 端点 403 + 测试用户清理 |
-| `StrategyEvaluationJobTest` 经 TableInfoHelper 写 MyBatis-Plus 全局静态表缓存（跨测试共享） | 门⑥-4 | 仅记录；低风险幂等 |
-| `LogbackConfigurationTest` 子进程 -cp 复用 java.class.path，Windows >32K 命令行可能启动失败（IDE 直跑场景） | 门⑥-5 | 改 @argfile 或 manifest jar 传 classpath |
-| 文档断言 4 端点过 ModuleCoverageValidator 模块门，diff 无注册改动；LogDiagAccessIT 仅实证角色层 403 | 门⑦-1 | 上线前以启动校验日志确认模块门覆盖 |
-| egress 总闸关闭（egress-enabled=false）时 503 分支无直测；/diagnose、/egress/send 无 HTTP 层用例 | 门⑦-2 | 扩 LogDiagAccessIT 覆盖 503 分支（与门⑥-3 同一扩展点） |
+| ~~权限负向仅覆盖 GET /tools；/diagnose、/egress/send 的非超管 403 无 HTTP 层用例~~ **部分已还（2026-11-21）**：`LogDiagAccessIT` 补 `diagnoseAndEgressRejectPlainUser`（POST /diagnose 与 /egress/send 普通 403）。剩余：USER_ID=9350 测试用户无 @AfterEach 清理（setUp 先删后建幂等，无跨用例污染，升级为独立随机 ID 时一并做） | 门⑥-3 | 测试用户清理残余 |
+| egress 总闸关闭（egress-enabled=false）时 503 分支无直测 | 门⑦-2 | POST 403 已补（2026-11-21，见门⑥-3）；503 分支仍无直测 |
 | `boundContent` 把测试占位符 `{{SECRET_` 语义固化进生产代码（截断回退保护） | 门⑦-3 | 可选清理：把截断回退改为纯码点扫描，去掉测试字面量特判 |
-| docker-compose 未透传 `ENERGY_LOGDIAG_*` 环境变量进容器（仅新增 LOG_PATH） | 门⑦-4 | compose 部署启用 logdiag 时补 environment/env_file 条目 |
-| 文档"统一事件入口"表漏列 `http.request.chain.failed`、`req.business.failed/rejected`、`req.client.aborted` | 门⑦-5 | 文档表格补行 |
+| ~~docker-compose 未透传 `ENERGY_LOGDIAG_*` 环境变量进容器（仅新增 LOG_PATH）~~ **已还（2026-11-21）**：compose energy-admin environment 补 4 变量透传，`.env.example` 补注释段 | 门⑦-4 | — |
+| ~~文档"统一事件入口"表漏列 `http.request.chain.failed`、`req.business.failed/rejected`、`req.client.aborted`~~ **已还（2026-11-21）**：PRODUCTION-LOGGING.md 表已补三行 | 门⑦-5 | — |
 | webhook 强制 https / DNS pinning（共享 OutboundUrlGuard，与告警渠道 webhook 共守卫，不宜单侧收紧） | 门⑦不受理项 | 告警渠道与诊断出口统一评估时一并处理 |
+
+### 架构自主改进批复审 follow-up（2026-11-21，门④⑥放行后的 minor 转清）
+
+> 门④修复轮（codex/gpt-6.1-sol）0/0/0；门⑥（codex/gpt-6.1-sol，与实现方 Claude 异源）pass 0B/1M/3m——
+> major（correct 负向测试）当日已补 `VppSettlementServiceTest.should_validateReasonAtServiceLayer_when_correctCalled`（8/8 绿），
+> 以下 minor 按「放行=无 blocker 且 major≤2」转 follow-up。
+> 凭证：/d/Temp/claude/arch-gate4b.log、arch-gate6.log。
+
+| 项 | 来源 | 后续处理 |
+|---|---|---|
+| LogDiag yml 配置绑定默认值未锁定（Java 字段默认 false 已断言，但未测"未设环境变量时绑定为 false / 显式设 true 时为 true"） | 架构批门⑥-1 | Spring Boot 配置绑定测试（@SpringBootTest 切最小上下文或 context-runner）补两例 |
+| OpLogAspect 改 ClientIp 委托后缺审计链路接线验证（ClientIp 单测已覆盖解析规则，但无"伪造 XFF 被忽略 / 内网对端 X-Real-IP 被采信"的切面级用例） | 架构批门⑥-2 | 切面测试：构造请求上下文捕获 sys_operation_log，断言 IP 口径 |
+| install-backup-task.ps1 可执行分支无自动化（注册/更新/失败分支与含空格路径参数） | 架构批门⑥-3 | mock 层验证三分支 + Windows 留存一次真实安装、重复安装与备份冒烟（部署决策时做） |
+| 部署验证项（UT/IT 不可替代）：compose 变量展开与 redis 带认证 healthcheck、EMQX 回调 8082 可达性、logdiag 四变量透传后应用配置解析 | 架构批门⑥-4 | 首次真实容器联调时逐项核（与 :172 剩余"容器联调"合并执行） |
+| 备份计划任务默认 SYSTEM 超出所需权限（备份只需读 PG + 写备份目录）；PGPASSWORD 系统级环境变量扩大凭据暴露面 | 架构批门⑦-2 | 部署时优先 -TaskUser LocalService + 备份目录写 ACL + PG 只读备份角色；SYSTEM 保留为明确说明的部署选择 |
+| emqx 端口修正缺现存环境迁移说明（自定义 8080 监听的已部署环境直接更新挂载配置会使两条回调失效；Dashboard 手工创建的认证器不随仓库文件更新） | 架构批门⑦-3 | 运维手册（platform-ops.md）补"同步检查后端实际监听端口、两条回调 URL、配置加载方式、设备认证冒烟"步骤 |
 
 ### 横向扩展批次方案评审（2026-11-20，门②四轮后的兜底处置）
 

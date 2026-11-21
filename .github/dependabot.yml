@@ -1,0 +1,40 @@
+# 依赖更新机器人（2026-11-21 接入）
+# 目标：CVE 告警常态化——Spring Boot 3.3 线已 OSS EOL（2025-06-30），property 覆盖只能压
+# 已知 CVE，新披露的只能在依赖清单更新时被 Dependabot 捕获（TECH-DEBT :89 原为季度人工）。
+# 只开 PR 不自动合并：所有升级仍走人工评审（AGENTS.md 研发流程协议）。
+version: 2
+updates:
+  # 后端 Maven：Spring Boot / MyBatis-Plus / sa-token 等安全补丁
+  - package-ecosystem: "maven"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    groups:
+      # 补丁版本聚一个 PR 减噪音；minor/major 单独评审
+      patch:
+        update-types: ["patch"]
+
+  # 前端 npm
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    groups:
+      patch:
+        update-types: ["patch"]
+
+  # GitHub Actions 自身（actions/upload-artifact 等）
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # Docker 镜像基础层（backend/Dockerfile 的 temurin JRE）
+  - package-ecosystem: "docker"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"

@@ -48,7 +48,10 @@ flowchart LR
 | --- | --- |
 | `http.request.completed` | 普通 API 请求的状态、耗时；按 traceId 接上服务日志 |
 | `http.request.async.started` / `http.request.async.dispatched` | 异步开始 / 再分发；不据此判断整个连接成功 |
+| `http.request.chain.failed` | 过滤器链自身故障（非业务处理器异常）；请求未到处理器即失败时按 traceId 查此事件 |
 | `req.unhandled.error` / `req.error.after.commit` | 未处理系统异常 / 响应提交后的真实异常；保留 throwable |
+| `req.business.failed` / `req.business.rejected` | 业务异常按严重度分流：failed 保留完整 throwable 与 cause，rejected 是预期拒绝（无堆栈） |
+| `req.client.aborted` | 响应写出阶段客户端断开；确定断连用 WARN，不代表服务端故障 |
 | `dependency.redis.unavailable` | 异常类型链确认的 Redis/Lettuce 故障；SQL 超时不会归到这里 |
 | `auth.login.succeeded` | 成功登录锚点，只带租户、用户 ID |
 | `audit.write.failed` / `audit.build.failed` | 审计构造或写入失败；在主日志按请求 traceId 找，不依赖审计库仍可用 |

@@ -123,7 +123,9 @@ cp .env.example .env
 ### 一、Docker Compose 一键起（推荐）
 
 ```bash
-# 先构建前端产物（nginx 只读挂载 ./frontend/dist，缺失即空站）
+# 先构建后端 jar（Dockerfile 只 COPY 预制 target/energy-admin.jar，不打包 Maven，
+# 跳过这步 compose build 会因文件缺失失败）与前端产物（nginx 只读挂载 ./frontend/dist）
+cd backend && mvn -DskipTests package && cd ..
 cd frontend && npm ci && npm run build && cd ..
 
 docker compose up -d

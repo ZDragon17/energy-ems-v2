@@ -93,7 +93,8 @@
 - [ ] nginx 安全头（X-Frame-Options/X-Content-Type-Options/Referrer-Policy）与 2m 上传上限已随 deploy/nginx.conf 生效，`curl -I` 抽验
 - [x] 生产基线隔离（复核 R01）：`application-prod.yml` 置 `flyway.placeholders.prodBaseline=true` → V73 迁移停用默认凭据超管（admin/admin123）并精确清除 V4 演示业务数据；**首管管理员由受控流程产生**（模板 `deploy/sql/bootstrap-admin.sql.example`，授权流程内执行后清除口令痕迹）；存量库升级经 Flyway 校验，真实数据保留
 - [ ] Prometheus 抓取 + Alertmanager 告警路由配置（配置件已就绪：`deploy/monitoring/`——prometheus.yml + alerts.yml + rules-test.yml + grafana 面板；生产默认只暴露 health，启用监控时由部署环境变量放开暴露面，Prometheus 内网直连后端端口，公网侧 nginx 显式 404 掉 /actuator）
-- [ ] 备份任务计划 + 首次恢复演练
+- [ ] 备份任务计划 + 首次恢复演练（安装器已就绪：`deploy/install-backup-task.ps1` 幂等注册每日 02:00 计划任务；权限建议 -TaskUser LocalService + 备份目录写 ACL + PG 只读备份角色，SYSTEM 为备选）
+- [ ] EMQX 回调端口核对：仓库默认回调 `http://energy-admin:8082/...`（与 compose `SERVER_PORT=8082` 对齐）。**存量环境迁移注意**：若后端自定义监听非 8082（或 Dashboard 手工创建过认证器/授权源——Dashboard 配置不随仓库文件更新），更新挂载配置前先核对后端实际监听端口与两条回调 URL，更新后做一次设备认证冒烟（错误 SN/API-Key 应被拒、正确凭据可连）；k8s 形态经 Service 端口 8080（见 k8s/configmap-emqx.yaml 头部说明）
 - [ ] M3.3 发票/税务实施前业务签字（卡点 1）
 - [x] CI：`.github/workflows/ci.yml`（后端 `mvn clean verify` UT+IT 全量 + 真实 Redis service；前端 vitest + 类型检查 + build；mobile 类型检查 + H5 构建；监控规则 promtool check/test；UT+IT 双报告上传；无全局 paths 过滤——纯前端/mobile PR 同样触发对应检查；Zonky 进程内 PG，runner 免 Docker）——远端仓库接入后即生效
 
