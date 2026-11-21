@@ -18,8 +18,11 @@ spec:
     spec:
       containers:
         - name: energy-admin
-          # 镜像由 CI 构建推送（docker build -t energy-admin:latest ./backend），
-          # 或本地：cd backend && mvn verify && docker build -t energy-admin:latest .
+          # 镜像两种形态（不要改本行镜像名本身，本地 kind/minikube 加载本地 tag 依赖它）：
+          #   本地构建：cd backend && mvn verify && docker build -t energy-admin:latest .
+          #   CI 产出：.github/workflows/ci.yml 推送 ghcr.io/<owner>/<repo>/energy-admin:latest
+          #            （另附 :<commit-sha> tag）；生产集群应改用该全限定镜像名并配置
+          #            imagePullSecrets（ghcr 私有包），拉取后即与 CI 产物一致
           image: energy-admin:latest
           imagePullPolicy: IfNotPresent
           envFrom:
@@ -46,6 +49,13 @@ spec:
                 secretKeyRef:
                   name: energy-ems-secrets
                   key: MQTT_PASSWORD
+          # 应用日志持久化（backend/Dockerfile 设 LOG_PATH=/app/logs，hs_err 也写这里）：
+          # compose 形态挂 named volume app_logs（跨容器重建保留）；
+          # k8s 形态用 emptyDir，仅 pod 生命周期（pod 删除即清空）——
+          # 生产要长期留存日志时改挂 PVC
+          volumeMounts:
+            - name: app-logs
+              mountPath: /app/logs
           livenessProbe:
             httpGet:
               path: /actuator/health
@@ -67,6 +77,9 @@ spec:
             limits:
               cpu: "2"
               memory: 1536Mi
+      volumes:
+        - name: app-logs
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

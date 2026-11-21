@@ -40,6 +40,13 @@ spec:
       port: 9092
       targetPort: 9092
       protocol: TCP
+    # KRaft controller listener（kafka.yaml KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:9093）：
+    # broker 经 Service DNS 名 kafka:9093 连仲裁端口，缺 9093 声明时 quorum 无法建立、
+    # broker 起不来——必须与 kafka.yaml 的 KAFKA_LISTENERS 成对出现
+    - name: controller-9093
+      port: 9093
+      targetPort: 9093
+      protocol: TCP
 ---
 apiVersion: v1
 kind: Service

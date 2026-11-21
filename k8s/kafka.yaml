@@ -1,5 +1,6 @@
 # Kafka（KRaft 单节点）：StatefulSet + PVC
-# 与后端 energy.bus 配置配对（ENERGY_BUS_BOOTSTRAP_SERVERS: kafka:9092）
+# 与后端 energy.bus 配置配对（application.yml 占位符 KAFKA_BOOTSTRAP: kafka:9092，
+# 见 configmap-admin-env.yaml）
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

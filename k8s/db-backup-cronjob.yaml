@@ -1,0 +1,59 @@
+# 数据库备份 CronJob：每日 02:30 pg_dump（自定义格式，内置压缩）输出到 /backups。
+# 当前挂 emptyDir 仅作演示（输出随 Pod 结束丢弃）——生产应把 /backups 改挂 PVC
+# （volumes: persistentVolumeClaim），并另接异地/对象存储副本后清理旧备份。
+# 凭据从既有 Secret energy-ems-secrets 的 DB_PASSWORD 注入，不落仓库。
+# 恢复：gunzip 后经 psql 导入，或 kubectl exec 进 postgres 容器 pg_restore。
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup
+  namespace: energy-ems
+spec:
+  schedule: "30 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: db-backup
+              image: postgres:16-alpine
+              env:
+                - name: PGHOST
+                  value: postgres
+                - name: PGPORT
+                  value: "5432"
+                - name: PGDATABASE
+                  value: energy_ems
+                - name: PGUSER
+                  value: energy
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: energy-ems-secrets
+                      key: DB_PASSWORD
+              command:
+                - sh
+                - -c
+                - >
+                  mkdir -p /backups &&
+                  pg_dump | gzip > "/backups/$PGDATABASE_$(date +%Y%m%d_%H%M%S).sql.gz" &&
+                  echo "[db-backup] done" && ls -lh /backups
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: "500m"
+                  memory: 512Mi
+          volumes:
+            # 生产改为：persistentVolumeClaim: { claimName: db-backup-pvc }
+            - name: backups
+              emptyDir: {}

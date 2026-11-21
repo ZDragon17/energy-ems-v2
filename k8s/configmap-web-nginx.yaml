@@ -60,6 +60,12 @@ data:
             client_max_body_size 2m;
         }
 
+        # 管理端点（actuator）不对外：监控走集群内网直连后端端口，公网侧一律 404
+        # （与 deploy/nginx.conf 的 location /actuator 同源）
+        location /actuator {
+            return 404;
+        }
+
         # Swagger/OpenAPI 文档默认不对外（生产需查文档时进入容器网络访问后端）
         location ~ ^/(doc\.html|webjars/|v3/api-docs.*|swagger-resources.*)$ {
             return 404;

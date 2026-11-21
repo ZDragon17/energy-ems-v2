@@ -12,9 +12,37 @@ data:
   SPRING_PROFILES_ACTIVE: "prod"
   MQTT_ENABLED: "true"
   MQTT_BROKER: "tcp://emqx:1883"
+  # 设备命令回执链路（P0 审计修复）：application.yml mqtt.command-ack-enabled 读此开关，
+  # 默认 false 时平台收不到设备 command/ack，命令永远停在「下发中」
+  MQTT_COMMAND_ACK_ENABLED: "true"
   ENERGY_BUS_ENABLED: "true"
+  # 注意：application.yml 消费端（spring.kafka.bootstrap-servers）与生产端
+  # （energy.bus.bootstrap-servers）读的都是 KAFKA_BOOTSTRAP，不存在
+  # ENERGY_BUS_BOOTSTRAP_SERVERS 占位符（此前为死配置，已修正）；topic 同理为
+  # KAFKA_TOPIC_TELEMETRY（而非 ENERGY_BUS_TOPIC_TELEMETRY）
   KAFKA_BOOTSTRAP: "kafka:9092"
-  ENERGY_BUS_TOPIC_TELEMETRY: "energy.telemetry.raw"
-  ENERGY_BUS_BOOTSTRAP_SERVERS: "kafka:9092"
+  KAFKA_TOPIC_TELEMETRY: "energy.telemetry.raw"
   ENERGY_SIMULATOR_ENABLED: "false"
   SERVER_PORT: "8082"
+  # ---- 可选功能开关（默认值与 application.yml 占位符默认一致）----
+  # 多实例共享 Redis 时启用缓存失效/SSE 广播（energy.cluster.*）；单实例保持 false
+  ENERGY_CLUSTER_ENABLED: "false"
+  ENERGY_CLUSTER_CHANNEL: "ems:cluster:v1"
+  # AI 运营诊断（energy.ai.llm.*）：OpenAI 兼容网关地址（含 /v1）；为空=未启用。
+  # AI_LLM_API_KEY 属敏感值：真实 key 应放 Secret 单独注入，勿写进 ConfigMap
+  AI_LLM_BASE_URL: ""
+  AI_LLM_MODEL: "group/deck-auto"
+  AI_LLM_API_KEY: ""
+  # 告警站外通知（energy.notify.*）：webhook 为空=停用；secret 对应 X-Webhook-Secret 头
+  ALERT_WEBHOOK_URL: ""
+  ALERT_WEBHOOK_SECRET: ""
+  # 模拟器（energy.simulator.*）：仅本地/联调 broker 使用，生产保持关闭
+  SIMULATOR_MQTT_PUBLISH: "false"
+  SIMULATOR_RESPOND_COMMANDS: "false"
+  SIMULATOR_COMMAND_PROXY_SNS: ""
+  # MQTT 多实例部署：client id 后缀区分实例；share-group 走 $share/<group>/ 共享订阅
+  MQTT_CLIENT_ID_SUFFIX: ""
+  MQTT_SHARE_GROUP: ""
+  # Kafka 业务事件 topic（energy.bus.topic-alert / topic-workorder）
+  KAFKA_TOPIC_ALERT: "energy.alert"
+  KAFKA_TOPIC_WORKORDER: "energy.workorder"

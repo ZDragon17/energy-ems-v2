@@ -46,7 +46,9 @@ spec:
           configMap:
             name: energy-web-config
         - name: web-dist
-          # 本地调试可用 hostPath；CI/生产建议构建镜像内嵌 dist（见 README）
+          # Windows hostPath（/D/...）仅本机 Docker Desktop（K8s-in-Docker）调试可用：
+          # 路径绑定这台机器的工作区，换机器/云节点上不存在，Pod 会挂载失败。
+          # 生产应改为内嵌 dist 的前端镜像（CI 里 docker build 前端）或 PVC 挂载构建产物
           hostPath:
             path: /D/orcaworkspaces/energy-ems-v2/frontend/dist
             type: DirectoryOrCreate
