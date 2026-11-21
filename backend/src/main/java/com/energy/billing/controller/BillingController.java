@@ -182,6 +182,14 @@ public class BillingController {
         return Result.success(billPaymentService.confirm(id));
     }
 
+    /**
+     * 封账月账单（复审 CT-04 补 javadoc）：confirmed/paid → locked 终态。
+     * 前置：仅已结束自然月、月单与日单逐项对账一致、无既有账期。
+     * 封账后该月日/月账单全部禁改（收益账同口径 409，见 RevenueService.periodLocked）。
+     *
+     * @param id 月账单ID
+     * @return 封账后的月账单（含 billingPeriodId）
+     */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @com.energy.system.aop.OpLog(module = "计费", action = "月账单封账")
     @PostMapping("/monthly/{id}/close")

@@ -523,7 +523,7 @@ P0/P1 已修见「本期已还」第四行；以下为第三轮新发现的**有
 | 移动端 P2 批 | 触底失败静默、StrategySwitch 竞态、设备页无刷新、详情失败伪装离线、profile 假开关、AppSwitch 契约、tabBar 无图标、mp-weixin appid 空、H5 部署落点、fmt 缺省 0.00、对齐登记 4 条（恢复告警/灰度状态/工单闭环/筛选参数） | 随移动端迭代批 |
 | 降级 P2 批 | Kafka 断链 relay 占共享调度线程（17 任务 4 线程饥饿）、MQTT 吞吐塌方、命令回执处理异常静默丢、命令 UI「已受理」假象、撤权失败仅 warn、租户门无 stale 兜底、命中帧逐帧查库、导出 15s 全局超时假失败、策略面板空态假象、cleanSession 断连窗口零缓存、起半套无汇总暴露（Kafka 无健康贡献器） | 随降级策略清单批（DG-01 探针拆分已修） |
 | 并发 P2 批 | 告警规则查重无索引、VPP 补录无幂等键、revenue_daily 并发 500≠409、三处有索引无 catch（字典/物模型版本/改 SN）、租户名无查重、tariff 快照竞窗、scrap 无 CAS、模块门 TTL 60s、mobile 无在途去重、manual_meter/产品模板零查重 | 随并发收口批（站点名已修） |
-| 手册/死代码 P2 批 | README FAQ「端口全可环境变量调整」与硬编码冲突、升级手册止步 V80；死代码候选 12 项（AlertEvaluator 弃用类/evaluate 6 参重载/protocolOf/STATUS_FINISHED 双写/CRON_DEFAULT/deleteDashboard 指向不存在端点/resetDedupState/useNoSiteAccess/BRAND_DEEP 等，逐项引用计数见第三轮报告） | 死代码清单待人工确认后一批删除 |
+| 手册/死代码 P2 批 | README FAQ「端口全可环境变量调整」与硬编码冲突、升级手册止步 V80；死代码候选 12 项（AlertEvaluator 弃用类/evaluate 6 参重载/protocolOf/STATUS_FINISHED 双写/CRON_DEFAULT/deleteDashboard 封装零调用（DELETE 端点已于 fb979f9 补齐，与全链路批 dashboards 三端点零消费合并管理）/resetDedupState/useNoSiteAccess/BRAND_DEEP 等，逐项引用计数见第三轮报告） | 死代码清单待人工确认后一批删除 |
 
 ### 第四轮走查遗留批（2026-11-21，并行工作流回归/性能/四账勾稽 3 方向）
 
@@ -550,3 +550,14 @@ P0/P1 已修见「本期已还」第五行；以下为第四轮新发现的**有
 | PF-02 残余：月需量整月采样入内存 | monthMaxDemand 每块进线表整月 activePower 全量拉行（8.9 万行/表计/月，数十 MB 堆峰值/站点）；价格解析已 memo 化 | 窗口积分改流式/分段随时序域批 |
 | PF-06 报表生成逐行查库 | 50 行×366 天 = 50-200 次 agg 查询 + 每行重复 snsOfSite；可一次批量 | 随报表性能批 |
 | PF-08~PF-19 性能 P2 批 | deleteSite 10 次 COUNT、管理端小 N+1、OpLog 每写请求用户点查+请求线程脱敏、分页 size 无上限（11+ 处）、SSE 每帧 Redis 校验 2000 GET/s、evcsRevenue 月模式原表扫描、energy-ranking 90 天原表差分、报表预览 366 列无虚拟化、首屏 430KB gzip 无压缩插件、设备导出全量进内存、移动端设备/月账单接口不分页、AI 预测原表逐时聚合 | 性能批次按热点排期（PF-01/03/04/05/07 已修） |
+
+### 第五轮走查遗留批（2026-11-21，R4 回归+账本抽查+契约复查 3 方向；P0=0/P1=0→1 运维项，呈收敛）
+
+| 债 | 现状与证据 | 延期理由 |
+|---|---|---|
+| CT-01 sa-token 1.45 DAO 实现静默切换待部署冒烟 | redis-jackson 1.45 为空壳 relocation，实际生效 SaTokenDaoForRedisTemplate+SaJsonTemplateForJackson；会话 JSON 约定与 1.39 逐项兼容（@class/日期/未知字段），影子类保旧数据反序列化；单实例 IT 绿，**双实例轮询 token 互认与滚动升级期旧会话读取需部署冒烟** | 需真实多实例环境，属部署验证项非代码缺陷 |
+| R5-P2e 封账 SOP 注明 | 月末当天人工提前封账后，次日 00:40 日收益调度对该站点 409（无自动补跑）；封账前须确认当日收益已出 | 运维 SOP 文档项 |
+| R5-P2f periodLocked 直查绕租户行过滤拦截器 | JdbcTemplate 不走 TenantRowFilterInterceptor；兜底成立（site_id 全局唯一+assertSiteVisible 前置），与 alert 域直查同模式 | 已知模式（同 JdbcTemplate 绕插件债） |
+| R5-P2g BigScreen loadData 无防重入残余 | 4 接口 Promise.allSettled 无 in-flight 守卫；5s 节流后若总耗时>5s 仍可并发两组（概率大降）；RuntimeView 已有守卫 | 随前端质量批 |
+| R5-P2a/b 声明精度修正（已修） | memo 声明改「31×3→31×2+3」；X-02 声明补「已配置进线表的多表站点收益链节省也恒 0（宁少计）」 | 本批已改 |
+| CT-05 deleteDashboard 死函数 | 账本漂移已订正（端点 fb979f9 已存在）；死函数待死代码批一并处理 | 随死代码批 |

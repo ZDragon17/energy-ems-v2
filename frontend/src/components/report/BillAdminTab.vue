@@ -159,9 +159,11 @@
         <el-table-column label="操作" width="205" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'generated'" size="small" link type="primary" :loading="confirmingId === row.id" @click="onConfirm(row)">确认账单</el-button>
+            <!-- 复审 CT-03：后端要求「只封已结束自然月」，前端预判禁用避免跨月首日必撞 409 -->
             <el-button
               v-if="userStore.isAdmin && !row.billingPeriodId && (row.status === 'confirmed' || row.status === 'paid')"
-              size="small" link type="primary" :loading="closingId === row.id" @click="onClose(row)"
+              size="small" link type="primary" :disabled="!monthEnded(row.billMonth)" :loading="closingId === row.id"
+              :title="monthEnded(row.billMonth) ? '' : '只能封账已结束的自然月'" @click="onClose(row)"
             >封账</el-button>
             <el-button size="small" link type="primary" @click="openPayments(row)">收款 / 查看</el-button>
           </template>
@@ -378,6 +380,14 @@ async function onConfirm(row: BillMonthly) {
   }
 }
 
+/** 复审 CT-03：billMonth(yyyy-MM) 是否已结束（早于当前自然月），与后端封账门一致 */
+function monthEnded(billMonth: string): boolean {
+  const [y, m] = billMonth.split('-').map(Number)
+  if (!y || !m) return false
+  const now = new Date()
+  return y * 12 + m < now.getFullYear() * 12 + (now.getMonth() + 1)
+}
+
 function meterScopeText(scope?: string | null) {
   if (!scope) return '历史范围未记录'
   try {
@@ -399,7 +409,13 @@ async function onClose(row: BillMonthly) {
       { type: 'warning' }
     ).catch(() => false)
     if (!confirmed) return
-    const updated = await closeMonthlyBill(row.id).catch(() => null)
+    const updated = await closeMonthlyBill(row.id).catch((e: unknown) => {
+      // 复审 CT-02：封账 409（未结束月/金额漂移/口径不一致）与 422（meter_scope）在
+      // 全局 toast 2s 节流窗口内可能被吞，本地兜底显式提示（与 onConfirm 同模式）
+      const msg = e instanceof Error ? e.message : '封账失败，请稍后重试'
+      ElMessage.error(msg)
+      return null
+    })
     if (!updated) return
     row.billingPeriodId = updated.billingPeriodId
     ElMessage.success('账期已封账')

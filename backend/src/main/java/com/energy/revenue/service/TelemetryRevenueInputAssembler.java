@@ -185,8 +185,9 @@ public class TelemetryRevenueInputAssembler {
             return new DemandWindow(actual, actual);
         }
         if (meterSns.size() > 1) {
-            // 复审 X-02：多表未配置进线表时无法把储能出力归属到具体电表，
-            // 基线=实际（节省按 0，宁少计）；配置进线表后由月需量口径接管
+            // 复审 X-02：多表站点无法把储能出力归属到具体电表（收益链未接进线表配置），
+            // 基线=实际（节省按 0，宁少计）——含已配置进线表的多表站点，收益链接配置
+            // 后由月需量口径接管（见 TECH-DEBT 第四轮遗留批 X-03）
             log.warn("需量节省测算：站点 {} 有 {} 块电表且未配置进线表，储能出力归属不可知，"
                     + "节省按 0 计（宁少计）", siteId, meterSns.size());
             return new DemandWindow(actual, actual);

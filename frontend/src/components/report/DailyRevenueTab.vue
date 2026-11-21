@@ -139,6 +139,10 @@ async function onRecalc() {
     ElMessage.success('重算完成')
     recalcVisible.value = false
     refresh()
+  } catch (e) {
+    // 复审 CT-02：封账月 409（收益不可重写）/超保留期 422 在全局 toast 节流窗口内
+    // 可能被吞，本地兜底显式提示
+    ElMessage.error(e instanceof Error ? e.message : '重算失败，请稍后重试')
   } finally {
     recalcing.value = false
   }

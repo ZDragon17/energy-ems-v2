@@ -74,8 +74,8 @@ public class MonthlyDemandService {
 
     /**
      * 月内逐日需量价必须存在且一致（不含 38 元缺省兜底）。
-     * <p>复审 PF-02：按「生效方案+快照」memo 化——价通常整月不变，同一取价源连续日期
-     * 复用上次结果，把 31×3 次查询压到常数级；跨月/换价时自动失效重取。</p>
+     * <p>复审 PF-02：按「取价源」memo 化——同源连续日期复用上次结果，
+     * 查询量 31×3 → 31×2+3（省 resolveDemandPrice 的重复查询约 1/3）。</p>
      */
     private BigDecimal resolveMonthPrice(Long siteId, YearMonth ym) {
         BigDecimal monthPrice = null;
