@@ -53,7 +53,20 @@ public class LogDiagService {
             Map.entry("billing.schedule.completed", new String[]{"计费任务汇总", "检查 success/skipped/failed；failed>0 时按同 runId 查看逐站异常"}),
             Map.entry("strategy.evaluation.query.failed", new String[]{"策略评估查询失败", "核查 SQL 与连接池；修复后重跑评估"}),
             Map.entry("strategy.evaluation.completed", new String[]{"策略评估汇总", "检查成功、跳过、失败计数；按同 runId 查看逐站异常"}),
-            Map.entry("alert.webhook.failed", new String[]{"告警 webhook 投递失败", "核查 bus 可用性与 webhook 目标；按 alert id 幂等补发"})
+            Map.entry("alert.webhook.failed", new String[]{"告警 webhook 投递失败", "核查 bus 可用性与 webhook 目标；按 alert id 幂等补发"}),
+            Map.entry("alert.event.publish.failed", new String[]{"告警事件总线投递失败", "核查 Kafka 和本实例直连推送结果，检查其他实例是否漏收该告警"}),
+            Map.entry("workorder.outbox.send.failed", new String[]{"工单 outbox 投递失败", "核查 Kafka 和数据库，检查该行的发布状态、退避时间与尝试次数"}),
+            Map.entry("workorder.outbox.ack.stale", new String[]{"工单 outbox 写回被拒", "核查该行是否已被其他实例接管或发布，检查中继处理时长与租约期限"}),
+            Map.entry("workorder.outbox.serialize.failed", new String[]{"工单事件序列化失败", "工单事务已回滚。核查序列化异常，修复后重试原操作"}),
+            Map.entry("lease.acquire.degraded", new String[]{"租约获取降级（fail-open）", "核查 Redis 连通性；降级期后台任务可能双跑，按 at-least-once 口径复核幂等"}),
+            Map.entry("lease.release.degraded", new String[]{"租约释放降级", "释放失败由 TTL 到期兜底；核查 Redis 连通性与释放脚本"}),
+            Map.entry("cluster.signal.send.failed", new String[]{"集群信号发送失败", "尽力信号不阻塞业务，他实例缓存按 TTL 收敛；核查 Redis pub/sub"}),
+            Map.entry("cluster.signal.send.dropped", new String[]{"集群信号发送队列溢出", "检查批量变更频率与 Redis 发布延迟，核对远端缓存过期时间"}),
+            Map.entry("cluster.signal.receive.invalid", new String[]{"集群信号报文非法", "校验通道内报文来源与格式；DB 权威数据不受影响"}),
+            Map.entry("cluster.signal.listener.failed", new String[]{"集群信号本地监听器异常", "按缓存类型排查监听器，核对本实例缓存是否已刷新"}),
+            Map.entry("simulator.yield.read.failed", new String[]{"模拟器让位标记读取失败", "核查 Redis 连通性及本地让位标记，检查是否仍有模拟数据上报"}),
+            Map.entry("simulator.yield.write.failed", new String[]{"模拟器让位标记写入失败", "核查 Redis 写入与过期策略，检查其他实例是否继续上报模拟数据"}),
+            Map.entry("mqtt.iec104.share.unsupported", new String[]{"共享订阅收到 IEC104 报文", "IEC104 须独立 MQTT 入口；该类帧已跳过，改专用入口或关闭 share-group"})
     );
     private final LogDiagProperties props;
     private final Semaphore scanPermit = new Semaphore(1);

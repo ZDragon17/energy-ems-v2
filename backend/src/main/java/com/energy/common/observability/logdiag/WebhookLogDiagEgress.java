@@ -2,6 +2,7 @@ package com.energy.common.observability.logdiag;
 
 import com.energy.common.exception.BusinessException;
 import com.energy.common.security.OutboundUrlGuard;
+import com.energy.common.support.BoundedHttpResponse;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -10,23 +11,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.Flow;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 企业微信机器人 webhook 出口；通用接收方需接受相同的 markdown/text JSON 格式。
@@ -94,17 +87,15 @@ public class WebhookLogDiagEgress implements LogDiagEgress {
                 + (summary == null ? "" : summary);
         content = boundContent(content, "text".equals(format) ? 2048 : 4096);
         Map<String, Object> payload = Map.of("msgtype", format, format, Map.of("content", content));
-        CompletableFuture<HttpResponse<byte[]>> pending = null;
+        Duration timeout = Duration.ofSeconds(5);
         try {
             String body = objectMapper.writeValueAsString(payload);
             HttpRequest.Builder builder = HttpRequest.newBuilder(target)
-                    .timeout(Duration.ofSeconds(5))
+                    .timeout(timeout)
                     .header("Content-Type", "application/json; charset=UTF-8")
                     .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
             if (secret != null && !secret.isBlank()) builder.header("X-Webhook-Secret", secret);
-            pending = client.sendAsync(builder.build(), info -> new BoundedBodySubscriber());
-            // BodyHandlers.ofInputStream 的返回早于读完响应体；在这里约束整个发送过程。
-            HttpResponse<byte[]> resp = pending.get(5, TimeUnit.SECONDS);
+            HttpResponse<byte[]> resp = BoundedHttpResponse.read(client, builder.build(), MAX_RESPONSE_BYTES, timeout);
             boolean httpOk = resp.statusCode() >= 200 && resp.statusCode() < 300;
             String failure = httpOk ? responseFailure(resp.body()) : "webhook 返回非 2xx";
             Map<String, Object> out = new LinkedHashMap<>();
@@ -120,8 +111,6 @@ public class WebhookLogDiagEgress implements LogDiagEgress {
             // 不记录异常消息、cause 或 throwable：HTTP 客户端异常可能包含完整 URL/密钥。
             log.warn("event=logdiag.webhook.send.failed reason={}", e.getClass().getSimpleName());
             throw new BusinessException(502, "日志诊断 webhook 发送失败");
-        } finally {
-            if (pending != null) pending.cancel(true);
         }
     }
 
@@ -162,43 +151,5 @@ public class WebhookLogDiagEgress implements LogDiagEgress {
             if (close < 0 || close + 2 > end) end = placeholder;
         }
         return content.substring(0, end) + TRUNCATED;
-    }
-
-    /** 在 HTTP 流到达时计数并取消超限响应，不先把整个响应载入内存。 */
-    private static final class BoundedBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
-        private final CompletableFuture<byte[]> body = new CompletableFuture<>();
-        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        private Flow.Subscription subscription;
-
-        @Override
-        public CompletionStage<byte[]> getBody() { return body; }
-
-        @Override
-        public void onSubscribe(Flow.Subscription subscription) {
-            this.subscription = subscription;
-            subscription.request(1);
-        }
-
-        @Override
-        public void onNext(List<ByteBuffer> buffers) {
-            if (body.isDone()) return;
-            for (ByteBuffer buffer : buffers) {
-                if (buffer.remaining() > MAX_RESPONSE_BYTES - bytes.size()) {
-                    subscription.cancel();
-                    body.completeExceptionally(new IOException("webhook response exceeds byte limit"));
-                    return;
-                }
-                byte[] chunk = new byte[buffer.remaining()];
-                buffer.get(chunk);
-                bytes.writeBytes(chunk);
-            }
-            subscription.request(1);
-        }
-
-        @Override
-        public void onError(Throwable throwable) { body.completeExceptionally(throwable); }
-
-        @Override
-        public void onComplete() { body.complete(bytes.toByteArray()); }
     }
 }

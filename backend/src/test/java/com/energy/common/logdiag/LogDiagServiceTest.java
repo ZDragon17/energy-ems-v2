@@ -212,6 +212,19 @@ class LogDiagServiceTest {
     }
 
     @Test
+    void diagnosesClusterListenerAndOutboxFailuresWithStaticGuidance() throws Exception {
+        Files.writeString(dir.resolve("energy-ems.log"),
+                LINE1.replace("auth.login.succeeded", "cluster.signal.listener.failed") + " runtime-detail-canary\n"
+                        + LINE1.replace("auth.login.succeeded", "workorder.outbox.send.failed") + "\n");
+        LogDiagService svc = new LogDiagService(properties());
+        LogDiagDto.Result result = svc.diagnose(ALL);
+        assertThat(result.findings()).extracting(LogDiagDto.Finding::title)
+                .contains("集群信号本地监听器异常", "工单 outbox 投递失败");
+        assertThat(svc.renderSummary(result)).contains("集群信号本地监听器异常", "工单 outbox 投递失败")
+                .doesNotContain("runtime-detail-canary");
+    }
+
+    @Test
     void renderSummaryDoesNotLeakDynamicFieldsOrRawEvidence() throws Exception {
         service(true);
         Files.writeString(dir.resolve("energy-ems.log"), LINE1.replace("aaa", "secret_canary")
