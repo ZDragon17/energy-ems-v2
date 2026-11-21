@@ -29,6 +29,14 @@ spec:
             - configMapRef:
                 name: energy-admin-env
           env:
+            # SSE 跨实例扇出前提（复审 E-1/R-03）：按 Pod 注入唯一 client-id，
+            # 告警/工单 SSE 消费组随实例独立，多副本每实例都能收到全量事件
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: KAFKA_CLIENT_ID
+              value: "energy-admin-bus-$(POD_NAME)"
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:

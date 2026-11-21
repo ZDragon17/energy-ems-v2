@@ -127,7 +127,12 @@ services:
       # topic 对应 KAFKA_TOPIC_TELEMETRY）。只设错名时容器内回落 127.0.0.1:9092 连不上：
       # 遥测进总线后无人消费（health 仍绿，静默断链）
       KAFKA_BOOTSTRAP: kafka:9092
-      KAFKA_TOPIC_TELEMETRY: energy.telemetry.raw
+      KAFKA_TOPIC_TELEMETRY: ${KAFKA_TOPIC_TELEMETRY:-energy.telemetry.raw}
+      # SSE 跨实例扇出前提（复审 E-1/R-03）：告警/工单 SSE 消费组 = energy-alert-<client-id>/
+      # energy-workorder-<client-id>，多实例必须每实例唯一（否则同组竞争消费，另一实例的
+      # 浏览器收不到实时推送且无报错）。compose 同节点扩容靠 .env 逐实例覆盖（compose 无法
+      # 按容器注入变量），k8s 形态由 energy-admin.yaml 用 POD_NAME 自动保证
+      KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-energy-admin-bus}
       # 设备命令回执链路（P0 审计修复）：application.yml mqtt.command-ack-enabled 读此开关，
       # yml 默认 false，false 时平台收不到设备 command/ack → 命令永远停在「下发中」
       MQTT_COMMAND_ACK_ENABLED: ${MQTT_COMMAND_ACK_ENABLED:-true}
