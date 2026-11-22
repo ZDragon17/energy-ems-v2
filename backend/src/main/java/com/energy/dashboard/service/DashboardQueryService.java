@@ -730,6 +730,11 @@ public class DashboardQueryService {
      * 近 N 天各站点用电量排名（关口电表累计读数差分）。
      *
      * <p>多电表站点按站点合计（各表差分求和），避免同站点出现多行。</p>
+     *
+     * <p>复审 X-07 口径声明：本口径=站点<b>全部</b> meter 类设备差分求和（含分表、
+     * MAX−MIN、GREATEST 钳 0），与电费账单口径（meter_scope 进线表 + 严格区间分配 +
+     * 同刻异值 422 拒绝）<b>不可比</b>——分表存在/换表/断数场景两处数字必然不同，
+     * 看板仅供能流分析，不得用于财务对账。</p>
      */
     public List<Map<String, Object>> energyRanking(int days) {
         if (days < 1) {

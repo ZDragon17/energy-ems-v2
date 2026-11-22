@@ -247,17 +247,39 @@ public class RealtimePushService {
      * 会话存储故障时 fail-open（不因 Redis 抖动误杀全量在线流；
      * 撤权事实仍会在下一个巡检周期收敛）。
      */
+    /** 复审 PF-12：token 身份校验 1s 本地 memo——每业务帧一次 Redis 点查在
+     *  2000 连接×1Hz 下是 ~2000 GET/s；撤权收敛已有双兜底（本实例注销监听器即时 +
+     *  5s 巡检扫描），memo 窗口内多发的帧为低敏感业务推送，无实质影响 */
+    private static final long IDENTITY_MEMO_TTL_MS = 1_000;
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> identityMemo =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     boolean identityValid(Client client) {
         if (client.token == null || client.userId == null) {
             return true;
         }
+        long now = System.currentTimeMillis();
+        Long checkedAt = identityMemo.get(client.token);
+        if (checkedAt != null && now - checkedAt < IDENTITY_MEMO_TTL_MS) {
+            return true;
+        }
+        boolean ok;
         try {
             Object loginId = cn.dev33.satoken.stp.StpUtil.getLoginIdByToken(client.token);
-            return loginId != null && String.valueOf(loginId).equals(String.valueOf(client.userId));
+            ok = loginId != null && String.valueOf(loginId).equals(String.valueOf(client.userId));
         } catch (Exception e) {
             log.warn("SSE 身份校验异常（fail-open，待巡检收敛）");
             return true;
         }
+        if (ok) {
+            identityMemo.put(client.token, now);
+            if (identityMemo.size() > 5000) {
+                identityMemo.values().removeIf(t -> now - t > IDENTITY_MEMO_TTL_MS * 5);
+            }
+        } else {
+            identityMemo.remove(client.token);
+        }
+        return ok;
     }
 
     /**

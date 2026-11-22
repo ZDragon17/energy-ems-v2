@@ -29,6 +29,12 @@
             class="mark-read"
             @tap.stop="onAck(a)"
           >确认告警</text>
+          <!-- M2-17：恢复告警（后端 active/ack → recovered 幂等，admin 角色门，与 Web 端 Center.vue 对齐） -->
+          <text
+            v-if="userStore.isAdmin && (a.status === 'active' || a.status === 'ack')"
+            class="mark-recover"
+            @tap.stop="onRecover(a)"
+          >恢复</text>
           <text v-if="userStore.isAdmin" class="mark-transfer" @tap.stop="onTransfer(a)">转工单</text>
         </view>
       </view>
@@ -43,7 +49,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { onPullDownRefresh, onReachBottom } from '@dcloudio/uni-app'
-import { getAlertList, ackAlert, transferToWorkOrder, type AlertItem } from '@/api/alert'
+import { getAlertList, ackAlert, recoverAlert, transferToWorkOrder, type AlertItem } from '@/api/alert'
 import { useUserStore } from '@/stores/user'
 import { fmtTime } from '@/utils/format'
 
@@ -146,6 +152,25 @@ async function onAck(a: AlertVM) {
   }
 }
 
+/** 恢复告警（M2-17）：与 onAck 同构——确认弹窗门 + 成功后本地置态 + 防重由弹窗与状态可见性兜住 */
+async function onRecover(a: AlertVM) {
+  const ok = await new Promise<boolean>((resolve) => {
+    uni.showModal({
+      title: '恢复告警',
+      content: '确认将该告警标记为已恢复？恢复原因将记录为人工处理。',
+      success: (r) => resolve(r.confirm)
+    })
+  })
+  if (!ok) return
+  try {
+    await recoverAlert(a.id)
+    a.status = 'recovered'
+    uni.showToast({ title: '已恢复', icon: 'success' })
+  } catch (e) {
+    uni.showToast({ title: e instanceof Error ? e.message : '操作失败', icon: 'none' })
+  }
+}
+
 /** 告警一键转运维工单（处理闭环从手机发起，处理在 Web 工单页跟进） */
 async function onTransfer(a: AlertVM) {
   const ok = await new Promise<boolean>((resolve) => {
@@ -157,8 +182,13 @@ async function onTransfer(a: AlertVM) {
   })
   if (!ok) return
   try {
-    await transferToWorkOrder(a.id)
-    uni.showToast({ title: '已生成工单', icon: 'success' })
+    // M2-19：回带工单标识，闭环起点在手机上可追溯；长文案用 icon none 防截断
+    const wo = await transferToWorkOrder(a.id)
+    if (wo?.id) {
+      uni.showToast({ title: `已生成工单 #${wo.id}`, icon: 'none' })
+    } else {
+      uni.showToast({ title: '已生成工单', icon: 'success' })
+    }
   } catch (e) {
     uni.showToast({ title: e instanceof Error ? e.message : '操作失败', icon: 'none' })
   }
@@ -202,6 +232,15 @@ onReachBottom(async () => {
 .mark-transfer {
   color: var(--warning, #ff9500);
   font-size: 24rpx;
+  padding: 8rpx 0;
+}
+
+/* 恢复动作：success 语义色（与"已恢复"状态胶囊同映射） */
+.mark-recover {
+  color: var(--success-text, #1f8a45);
+  font-size: 26rpx;
+  font-weight: 500;
+  margin-left: 16rpx;
   padding: 8rpx 0;
 }
 

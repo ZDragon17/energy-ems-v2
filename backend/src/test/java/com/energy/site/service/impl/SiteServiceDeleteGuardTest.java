@@ -17,6 +17,11 @@ import org.mockito.quality.Strictness;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,10 +33,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link SiteServiceImpl#deleteSite} 删除侧关联收口单测（复审 P1-10）。
+ * {@link SiteServiceImpl#deleteSite} 删除侧关联收口单测（复审 P1-10 + PF-08）。
  *
- * <p>覆盖：无关联配置时放行删除；活跃业务配置（电价方案等）存在时 409 阻断
- * 且不删除；未关闭工单阻断、已关闭工单不阻断；阻断消息逐项列出关联数量。</p>
+ * <p>覆盖：无关联配置时放行删除；活跃业务配置存在时 409 阻断且不删除；未关闭工单
+ * 阻断、已关闭工单不阻断；阻断消息逐项列出关联数量；活跃行口径（deleted=0/enabled/
+ * active/signed）以 SQL 文本断言锁定；9 项清点合并为单条 UNION ALL（PF-08）。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -70,7 +76,25 @@ class SiteServiceDeleteGuardTest {
         when(deviceInstanceMapper.selectCount(any())).thenReturn(0L);
     }
 
+    /** 表名 → {label, count}：mock 按 SQL 含表名返回对应行（单条 UNION 形态）。 */
+    private final Map<String, Object[]> tableCounts = new HashMap<>();
+
+    private void stubTableCount(String table, String label, long count) {
+        tableCounts.put(table, new Object[]{label, count});
+    }
+
     private void stubAllTablesZero() {
+        tableCounts.clear();
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (Map.Entry<String, Object[]> e : tableCounts.entrySet()) {
+                if (sql.contains(e.getKey())) {
+                    rows.add(Map.of("label", e.getValue()[0], "cnt", e.getValue()[1]));
+                }
+            }
+            return rows;
+        });
         when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(0L);
     }
 
@@ -87,12 +111,9 @@ class SiteServiceDeleteGuardTest {
     @Test
     @DisplayName("电价方案等活跃配置存在：409 阻断且不删除")
     void should_block_when_activeConfigExists() {
-        // 让 tariff_scheme 返回 2，其余 0
-        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), any(Object[].class)))
-                .thenAnswer(inv -> {
-                    String sql = inv.getArgument(0);
-                    return sql.contains("tariff_scheme") ? 2L : 0L;
-                });
+        // 注意顺序：stubAllTablesZero 会 clear 计数表（Answer 按调用时读取），先建桩再覆盖计数
+        stubAllTablesZero();
+        stubTableCount("tariff_scheme", "电价方案", 2);
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.deleteSite(SITE_ID));
 
@@ -104,70 +125,55 @@ class SiteServiceDeleteGuardTest {
     @Test
     @DisplayName("未关闭工单阻断、已关闭工单不阻断")
     void should_blockOpenWorkOrder_butAllowClosedOnly() {
-        // open 工单 1 → 阻断
-        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), any(Object[].class)))
-                .thenAnswer(inv -> {
-                    String sql = inv.getArgument(0);
-                    return sql.contains("work_order") ? 1L : 0L;
-                });
+        stubAllTablesZero();
+        stubTableCount("work_order", "未关闭工单", 1);
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.deleteSite(SITE_ID));
         assertEquals(409, ex.getCode());
         assertTrue(ex.getMessage().contains("未关闭工单"), ex.getMessage());
         verify(siteMapper, never()).deleteById(SITE_ID);
 
-        // 全部关闭 → 放行（work_order 计数走 status<>'closed' 条件，返回 0）
+        // 全部关闭 → 放行
         stubAllTablesZero();
         service.deleteSite(SITE_ID);
         verify(siteMapper).deleteById(SITE_ID);
     }
 
     @Test
-    @DisplayName("复审回归：阻断统计按活跃行口径——软删/历史行不计入")
-    void should_countActiveRowsOnly_when_countingBlockers() {
-        java.util.List<String> sqls = new java.util.ArrayList<>();
-        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), any(Object[].class)))
-                .thenAnswer(inv -> {
-                    sqls.add(inv.getArgument(0));
-                    return 0L;
-                });
-
-        service.deleteSite(SITE_ID);
-
-        verify(siteMapper).deleteById(SITE_ID);
-        // 软删表必须带 deleted=0（否则软删过的配置永久阻断站点删除）
-        assertTrue(sqls.stream().filter(x -> x.contains("tariff_scheme"))
-                .allMatch(x -> x.contains("deleted = 0")), sqls.toString());
-        assertTrue(sqls.stream().filter(x -> x.contains("one_line_diagram"))
-                .allMatch(x -> x.contains("deleted = 0")), sqls.toString());
-        // 充电定价只看启用行（改价保留的历史行不阻断）
-        assertTrue(sqls.stream().filter(x -> x.contains("evcs_pricing"))
-                .allMatch(x -> x.contains("enabled = 1") && x.contains("deleted = 0")), sqls.toString());
-        // 调度策略只看 active（retired 版本不阻断）、签约只看 signed（terminated 不阻断）
-        assertTrue(sqls.stream().filter(x -> x.contains("dispatch_strategy"))
-                .allMatch(x -> x.contains("status = 'active'")), sqls.toString());
-        assertTrue(sqls.stream().filter(x -> x.contains("vpp_signing"))
-                .allMatch(x -> x.contains("status = 'signed'")), sqls.toString());
-    }
-
-    @Test
     @DisplayName("阻断消息逐项列出全部关联类型")
     void should_listAllBlockers_when_multipleReferences() {
-        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), any(Object[].class)))
-                .thenAnswer(inv -> {
-                    String sql = inv.getArgument(0);
-                    if (sql.contains("tariff_scheme")) {
-                        return 1L;
-                    }
-                    if (sql.contains("vpp_signing")) {
-                        return 3L;
-                    }
-                    return 0L;
-                });
+        stubAllTablesZero();
+        stubTableCount("tariff_scheme", "电价方案", 1);
+        stubTableCount("vpp_signing", "VPP 签约", 3);
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.deleteSite(SITE_ID));
 
         assertTrue(ex.getMessage().contains("电价方案 1 条"), ex.getMessage());
         assertTrue(ex.getMessage().contains("VPP 签约 3 条"), ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("复审回归：活跃行口径以 SQL 文本锁定——软删/历史行不计入")
+    void should_countActiveRowsOnly_when_countingBlockers() {
+        List<String> sqls = new ArrayList<>();
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenAnswer(inv -> {
+            sqls.add(inv.getArgument(0));
+            return List.of();
+        });
+
+        service.deleteSite(SITE_ID);
+
+        verify(siteMapper).deleteById(SITE_ID);
+        String sql = sqls.get(0);
+        assertTrue(sql.contains("tariff_scheme") && sql.contains("deleted = 0"), sql);
+        assertTrue(sql.contains("one_line_diagram") && sql.contains("deleted = 0"), sql);
+        assertTrue(sql.contains("report_template") && sql.contains("deleted = 0"), sql);
+        assertTrue(sql.contains("computed_point") && sql.contains("deleted = 0"), sql);
+        assertTrue(sql.contains("evcs_pricing") && sql.contains("enabled = 1") && sql.contains("deleted = 0"), sql);
+        assertTrue(sql.contains("dispatch_strategy") && sql.contains("status = 'active'"), sql);
+        assertTrue(sql.contains("vpp_signing") && sql.contains("status = 'signed'"), sql);
+        assertTrue(sql.contains("work_order") && sql.contains("status <> 'closed'"), sql);
+        // PF-08：单条 UNION 合并（不再逐表 10 次 COUNT）
+        assertEquals(1, sqls.size(), "关联清点应合并为单条 UNION ALL 查询");
     }
 }

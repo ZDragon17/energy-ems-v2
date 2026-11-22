@@ -258,8 +258,8 @@ async function showCurve(row: ComputedPoint) {
       ]
     })
     chart.resize()
-  } catch (e) {
-    ElMessage.error('曲线数据加载失败，请稍后重试')
+  } catch {
+    // F-8 双弹清理：getComputedPointValues 走 axios 拦截器已统一弹错，这里只收敛 loading 态
   } finally {
     curveLoading.value = false
   }

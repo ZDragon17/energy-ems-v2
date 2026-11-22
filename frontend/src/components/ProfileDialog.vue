@@ -87,8 +87,8 @@ async function saveProfile() {
     userStore.userInfo.email = form.email
     localStorage.setItem('ems_user', JSON.stringify(userStore.userInfo))
     ElMessage.success('个人信息已更新')
-  } catch (e: any) {
-    ElMessage.error(e?.message || '保存失败')
+  } catch {
+    // F-8 双弹清理：updateProfile 的失败提示由 axios 拦截器统一弹出
   } finally {
     saving.value = false
   }
@@ -116,8 +116,8 @@ async function savePassword() {
     pwd.oldPassword = ''
     pwd.newPassword = ''
     pwd.confirm = ''
-  } catch (e: any) {
-    ElMessage.error(e?.message || '修改失败')
+  } catch {
+    // F-8 双弹清理：changePassword 的失败提示由 axios 拦截器统一弹出
   } finally {
     changing.value = false
   }

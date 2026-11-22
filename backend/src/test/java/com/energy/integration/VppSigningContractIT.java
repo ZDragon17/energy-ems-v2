@@ -194,6 +194,28 @@ class VppSigningContractIT extends AbstractIT {
         assertEquals(1, countSignings());
     }
 
+    /**
+     * 复审 SEC-05：签约单价金额上界（@DecimalMax 10000 元/kW·月、100 元/kWh）——
+     * 边界值放行、超界 400 且不落库。
+     */
+    @Test
+    void httpRejectsPriceBeyondUpperBound() {
+        TenantContext.clear();
+        SigningRequest overCapacity = baseReq();
+        overCapacity.setCapacityPricePerKw(new BigDecimal("10000.01"));
+        data(request(HttpMethod.POST, "/api/vpp/signings", overCapacity, token), 400);
+        SigningRequest overEnergy = baseReq();
+        overEnergy.setEnergyPricePerKwh(new BigDecimal("100.01"));
+        data(request(HttpMethod.POST, "/api/vpp/signings", overEnergy, token), 400);
+        assertEquals(0, countSignings(), "越界单价不应落库");
+        // 边界等值放行
+        SigningRequest boundary = baseReq();
+        boundary.setCapacityPricePerKw(new BigDecimal("10000"));
+        boundary.setEnergyPricePerKwh(new BigDecimal("100"));
+        data(request(HttpMethod.POST, "/api/vpp/signings", boundary, token), 200);
+        assertEquals(1, countSignings());
+    }
+
     @Test
     void httpSigningDispatchSettlementCorrectionAndTermination() {
         TenantContext.clear();

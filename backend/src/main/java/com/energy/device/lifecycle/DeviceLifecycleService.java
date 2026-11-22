@@ -63,9 +63,18 @@ public class DeviceLifecycleService {
         if ("scrapped".equals(device.getStatus())) {
             throw new BusinessException(409, "设备已报废, 不可重复操作: " + deviceId);
         }
+        // 复审 CC-08：并发双报废 CAS——条件 UPDATE（status<>'scrapped'）行数=0 即已被
+        // 并发置 scrapped，409 拒绝；原 check-then-act 会双双通过判重产生双份资产档案
+        // 与生命周期事件（asset_record/lifecycle_event 无唯一约束）
         device.setStatus("scrapped");
         device.setUpdateTime(LocalDateTime.now());
-        deviceMapper.updateById(device);
+        int cas = deviceMapper.update(device,
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<DeviceInstance>()
+                        .eq(DeviceInstance::getId, deviceId)
+                        .ne(DeviceInstance::getStatus, "scrapped"));
+        if (cas == 0) {
+            throw new BusinessException(409, "设备已报废, 不可重复操作: " + deviceId);
+        }
         // 吊销该设备所有 active Key（防止报废后仍可通过 EMQX 验证）
         revokeDeviceKeys(deviceId);
         // 先留痕后逻辑删：留痕入口 mustGet 校验设备可见性，删除后即不可再登记

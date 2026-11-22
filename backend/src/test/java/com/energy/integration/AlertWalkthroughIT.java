@@ -280,6 +280,24 @@ class AlertWalkthroughIT extends AbstractIT {
         return body;
     }
 
+    /**
+     * 复审 SEC-03：批量恢复一次最多 1000 条——超限 400 且不落任何恢复。
+     */
+    @Test
+    void batchRecoverRejectsOverSizedIdList() {
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < 1001; i++) {
+            ids.add(900000L + i);
+        }
+        // 复审 SEC-03：批量恢复一次最多 1000 条——超限 400（拦截器统一信封），不落任何恢复
+        ResponseEntity<JsonNode> resp = request(HttpMethod.POST, "/api/alert/records/batch-recover",
+                java.util.Map.of("ids", ids), t1.adminToken);
+        assertEquals(400, resp.getBody().path("code").asInt(), "超限批量应 400");
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM alert_record WHERE tenant_id = ? AND status = 'recovered' AND metric LIKE 'wk_%'",
+                Integer.class, t1.tenantId), "超限批量不应产生任何恢复");
+    }
+
     private Long createRule(String token, Long site, Long device, String op, String threshold, String tpl) {
         return data(request(HttpMethod.POST, "/api/alert/rules", ruleBody(site, device, op, threshold, tpl), token), 200).path("id").asLong();
     }

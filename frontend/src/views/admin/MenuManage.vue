@@ -181,8 +181,8 @@ async function submit() {
     ElMessage.success('已保存')
     dialogVisible.value = false
     await load()
-  } catch (e: any) {
-    ElMessage.error(e?.message || '保存失败')
+  } catch {
+    // F-8 双弹清理：错误提示由 axios 拦截器（request.ts）统一弹出，catch 内不再重复弹
   } finally {
     submitting.value = false
   }
@@ -202,8 +202,8 @@ async function onDelete(node: MenuItem) {
     await deleteMenu(node.id)
     ElMessage.success('已删除')
     await load()
-  } catch (e: any) {
-    ElMessage.error(e?.message || '删除失败')
+  } catch {
+    // F-8 双弹清理：拦截器已统一弹错
   }
 }
 

@@ -128,8 +128,8 @@ async function load() {
   try {
     rows.value = (await listAlertChannels()) ?? []
   } catch {
-    // 列表拉取失败留在空态提示，不产生未处理的 Promise 拒绝（@open 事件处理器内）
-    ElMessage.error('通知渠道列表加载失败，请重试')
+    // 拦截器已统一弹错（F-8 双弹清理）；此处仅收敛 loading 态，
+    // 同时兜住 @open 事件处理器内的未处理 Promise 拒绝
   } finally {
     loading.value = false
   }
@@ -194,9 +194,9 @@ async function onSave() {
     ElMessage.success('已保存')
     formVisible.value = false
     await load()
-  } catch (e) {
-    // 400/409 等预期业务错误与网络失败都收敛为提示，不产生未处理的 Promise 拒绝
-    ElMessage.error(e instanceof Error && e.message ? e.message : '保存失败，请重试')
+  } catch {
+    // 400/409 等预期业务错误与网络失败的提示由拦截器统一弹出（F-8 双弹清理），
+    // 此处仅收敛 saving 态、不产生未处理的 Promise 拒绝
   } finally {
     saving.value = false
   }

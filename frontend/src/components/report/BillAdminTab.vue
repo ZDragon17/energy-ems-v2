@@ -316,8 +316,8 @@ async function onGenerate(kind: 'daily' | 'monthly') {
     try {
       lastJob.value = await generateDailyBill({ siteId: dailyForm.siteId, date: dailyForm.date, billVersion: dailyForm.billVersion })
       dailyForm.billVersion = 1
-    } catch (e) {
-      ElMessage.error(e instanceof Error && e.message ? e.message : '任务受理失败，请重试')
+    } catch {
+      // F-8 双弹清理：拦截器已统一弹错；return 保留（失败不弹成功提示、不刷新）
       return
     } finally {
       generating.value = ''
@@ -331,8 +331,8 @@ async function onGenerate(kind: 'daily' | 'monthly') {
     try {
       lastJob.value = await generateMonthlyBill({ siteId: monthlyForm.siteId, yyyyMM: monthlyForm.yyyyMM, billVersion: monthlyForm.billVersion })
       monthlyForm.billVersion = 1
-    } catch (e) {
-      ElMessage.error(e instanceof Error && e.message ? e.message : '任务受理失败，请重试')
+    } catch {
+      // F-8 双弹清理：拦截器已统一弹错；return 保留（失败不弹成功提示、不刷新）
       return
     } finally {
       generating.value = ''
@@ -372,9 +372,9 @@ async function onConfirm(row: BillMonthly) {
     const updated = await confirmMonthlyBill(row.id)
     row.status = updated?.status ?? 'confirmed'
     ElMessage.success('账单已确认，可登记收款')
-  } catch (e) {
-    // 409（已确认/已结清）等业务拒绝与网络失败都收敛为提示，不产生未处理的 Promise 拒绝
-    ElMessage.error(e instanceof Error && e.message ? e.message : '确认失败，请刷新后重试')
+  } catch {
+    // 409（已确认/已结清）等业务拒绝与网络失败的提示由拦截器统一弹出（F-8 双弹清理），
+    // 此处仅收敛 confirming 态、不产生未处理的 Promise 拒绝
   } finally {
     confirmingId.value = null
   }
@@ -619,8 +619,8 @@ async function onDeletePayment(p: BillPayment) {
     await deletePayment(billId, p.id)
     ElMessage.success('已撤销')
     await refreshPaymentView(billId)
-  } catch (e) {
-    ElMessage.error(e instanceof Error && e.message ? e.message : '撤销失败，请刷新后重试')
+  } catch {
+    // F-8 双弹清理：拦截器已统一弹错，此处仅收敛 deleting 态
   } finally {
     deletingId.value = null
   }

@@ -11,50 +11,22 @@
       </view>
     </view>
 
-    <!-- 通知开关 -->
-    <view class="card">
-      <view class="flex-between set-row">
-        <text class="set-label">推送通知</text>
-        <AppSwitch :checked="notify" :color="switchColor" @change="onNotifyChange" />
-      </view>
-      <view class="flex-between set-row">
-        <text class="set-label">告警声音</text>
-        <AppSwitch :checked="sound" :color="switchColor" @change="onSoundChange" />
-      </view>
-    </view>
-
     <!-- 退出登录 -->
     <button class="btn-logout" @tap="onLogout">退出登录</button>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useUserStore } from '@/stores/user'
-import AppSwitch from '@/components/AppSwitch.vue'
-import { BRAND } from '@/utils/theme'
+import { errMsg } from '@/api/request'
 
 const userStore = useUserStore()
 // storeToRefs 保响应性：直接解构 ref 会丢失响应性，fetchProfile() 更新后页面不重渲染
 // （实测「我的」页 nickname 恒为「未设置」）；maskPhone 是普通函数不走 ref
 const { userInfo } = storeToRefs(userStore)
 const maskPhone = userStore.maskPhone
-
-/** 开关选中色跟随品牌（theme.ts 单一定义点） */
-const switchColor = BRAND
-
-const notify = ref(true)
-const sound = ref(false)
-
-function onNotifyChange(value: boolean) {
-  notify.value = value
-  uni.setStorageSync('notify_enabled', value)
-}
-
-function onSoundChange(value: boolean) {
-  sound.value = value
-}
 
 async function onLogout() {
   const confirmed = await new Promise<boolean>((resolve) => {
@@ -70,8 +42,10 @@ async function onLogout() {
 }
 
 onMounted(() => {
-  notify.value = uni.getStorageSync('notify_enabled') !== false
-  userStore.fetchProfile().catch(() => {})
+  // M2-09：静默吞错会让昵称/手机号加载失败时页面一直显示「未设置」而无任何解释
+  userStore.fetchProfile().catch((e) => {
+    uni.showToast({ title: errMsg(e) || '个人信息加载失败', icon: 'none' })
+  })
 })
 </script>
 
@@ -112,19 +86,6 @@ onMounted(() => {
 
 .phone {
   margin-top: 10rpx;
-}
-
-.set-row {
-  padding: 10rpx 0;
-}
-
-.set-row + .set-row {
-  margin-top: 22rpx;
-}
-
-.set-label {
-  font-size: 28rpx;
-  color: var(--text-1);
 }
 
 .btn-logout {

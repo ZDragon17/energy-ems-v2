@@ -4,7 +4,7 @@
     <view class="card">
       <view class="flex-between">
         <text class="device-name">{{ device?.name || '设备详情' }}</text>
-        <view class="chip" :class="device?.status === 'online' ? 'success' : 'info'">
+        <view v-if="device" class="chip" :class="device?.status === 'online' ? 'success' : 'info'">
           <view class="chip-dot" />
           <text>{{ device?.status === 'online' ? '在线' : '离线' }}</text>
         </view>
@@ -22,8 +22,8 @@
         <text>实时状态</text>
         <text class="text-muted">刷新于 {{ updateTime || '-' }}</text>
       </view>
-      <view v-if="!entries.length" class="text-muted empty-text">
-        {{ stateLoading ? '加载中...' : '暂无实时数据（设备未上报或离线）' }}
+      <view v-if="!entries.length" class="empty-text" :class="stateError ? 'error-text' : 'text-muted'">
+        {{ stateLoading ? '加载中...' : (stateError || '暂无实时数据（设备未上报或离线）') }}
       </view>
       <view v-for="e in entries" :key="e.key" class="state-row">
         <text class="text-secondary">{{ e.key }}</text>
@@ -41,7 +41,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
 import { getDevice, getDeviceState, getProducts, type DeviceItem, type ProductItem } from '@/api/device'
 import { fmtTime } from '@/utils/format'
 import StrategySwitch from '@/components/StrategySwitch.vue'
@@ -53,6 +53,8 @@ const state = ref<Record<string, unknown>>({})
 const stateLoading = ref(false)
 const updateTime = ref('')
 const error = ref('')
+/** 实时状态拉取失败的独立语义（≠设备离线空态） */
+const stateError = ref('')
 
 const isPcs = computed(() =>
   products.value.some((p) => p.id === device.value?.productId && p.category === 'pcs')
@@ -66,8 +68,13 @@ const entries = computed(() =>
 )
 
 async function load() {
-  if (!deviceId.value) return
   error.value = ''
+  // M2-08：无效 id（路由参数缺失/NaN→0）直接报参数错误，不落入“设备未上报或离线”的误导空态
+  if (!deviceId.value) {
+    stateError.value = '参数错误：设备 ID 无效'
+    return
+  }
+  stateError.value = ''
   try {
     device.value = await getDevice(deviceId.value)
     // 产品接口需 storage/evcs 模块权限，未开通模块的租户会 403：降级为空数组按空处理
@@ -81,6 +88,8 @@ async function load() {
     state.value = await getDeviceState(deviceId.value)
     updateTime.value = new Date().toLocaleTimeString('zh-CN')
   } catch {
+    // M2-08：拉取失败 ≠ 设备未上报/离线（可能只是网络异常），区分语义避免误导排查方向
+    stateError.value = '实时状态加载失败，可能为网络异常，下拉重试'
     state.value = {}
   } finally {
     stateLoading.value = false
@@ -93,6 +102,15 @@ onLoad((options) => {
 
 onMounted(() => {
   load()
+})
+
+// M2-08：失败文案引导“下拉重试”，页面须真正支持下拉刷新（pages.json 已开启）
+onPullDownRefresh(async () => {
+  try {
+    await load()
+  } finally {
+    uni.stopPullDownRefresh()
+  }
 })
 </script>
 

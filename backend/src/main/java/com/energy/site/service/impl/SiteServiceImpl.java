@@ -26,6 +26,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 站点服务实现。
@@ -262,35 +263,30 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         // 口径（复审回归修正）：只统计「活跃」行——软删表带 deleted=0，定价只看启用行，
         // 策略只看 active、签约只看 signed；已关闭工单与账单/收益等历史留档不阻断
         // （删除站点即下线，历史按 site_id 留档查询）。
+        // 复审 PF-08：9 项清点合并为单条 UNION ALL（原逐表 10 次 COUNT）
         List<String> blockers = new ArrayList<>();
-        countSiteRows(blockers, "电价方案", "tariff_scheme", "deleted = 0", id);
-        countSiteRows(blockers, "一次接线图", "one_line_diagram", "deleted = 0", id);
-        countSiteRows(blockers, "报表模板", "report_template", "deleted = 0", id);
-        countSiteRows(blockers, "虚拟点位", "computed_point", "deleted = 0", id);
-        countSiteRows(blockers, "充电定价", "evcs_pricing", "enabled = 1 AND deleted = 0", id);
-        countSiteRows(blockers, "调度策略", "dispatch_strategy", "status = 'active'", id);
-        countSiteRows(blockers, "VPP 签约", "vpp_signing", "status = 'signed'", id);
-        countSiteRows(blockers, "用户绑定", "user_site", null, id);
-        Long openOrders = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM work_order WHERE site_id = ? AND status <> 'closed'", Long.class, id);
-        if (openOrders != null && openOrders > 0) {
-            blockers.add("未关闭工单 " + openOrders + " 单");
+        String sql = """
+                SELECT '电价方案' AS label, COUNT(*) AS cnt FROM tariff_scheme WHERE site_id = ? AND deleted = 0
+                UNION ALL SELECT '一次接线图', COUNT(*) FROM one_line_diagram WHERE site_id = ? AND deleted = 0
+                UNION ALL SELECT '报表模板', COUNT(*) FROM report_template WHERE site_id = ? AND deleted = 0
+                UNION ALL SELECT '虚拟点位', COUNT(*) FROM computed_point WHERE site_id = ? AND deleted = 0
+                UNION ALL SELECT '充电定价', COUNT(*) FROM evcs_pricing WHERE site_id = ? AND enabled = 1 AND deleted = 0
+                UNION ALL SELECT '调度策略', COUNT(*) FROM dispatch_strategy WHERE site_id = ? AND status = 'active'
+                UNION ALL SELECT 'VPP 签约', COUNT(*) FROM vpp_signing WHERE site_id = ? AND status = 'signed'
+                UNION ALL SELECT '用户绑定', COUNT(*) FROM user_site WHERE site_id = ?
+                UNION ALL SELECT '未关闭工单', COUNT(*) FROM work_order WHERE site_id = ? AND status <> 'closed'
+                """;
+        for (Map<String, Object> row : jdbcTemplate.queryForList(sql, id, id, id, id, id, id, id, id, id)) {
+            long cnt = ((Number) row.get("cnt")).longValue();
+            if (cnt > 0) {
+                blockers.add(row.get("label") + " " + cnt + " 条");
+            }
         }
         if (!blockers.isEmpty()) {
             throw new BusinessException(409, "站点删除被以下关联数据阻止，请先处理: "
                     + String.join("、", blockers));
         }
         baseMapper.deleteById(id);
-    }
-
-    /** 统计某表挂在目标站点下的活跃行数（extra 为附加过滤谓词，可空），非零记为删除阻断项。 */
-    private void countSiteRows(List<String> blockers, String label, String table, String extra, Long siteId) {
-        Long c = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM " + table + " WHERE site_id = ?" + (extra == null ? "" : " AND " + extra),
-                Long.class, siteId);
-        if (c != null && c > 0) {
-            blockers.add(label + " " + c + " 条");
-        }
     }
 
     /**
