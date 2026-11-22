@@ -46,7 +46,9 @@ import java.util.concurrent.TimeUnit;
  * 本实例注销经 {@link SaTokenRealtimeListener} 即时关流；远端实例注销后共享 Redis
  * 会话已失效——每个业务帧/心跳发送前用原 token 查 {@code StpUtil.getLoginIdByToken}
  * 校验仍映射到订阅者，失配即关流（不在虚拟线程调依赖请求上下文的 API）；空闲连接由
- * 身份巡检（{@link #IDENTITY_SCAN_MILLIS} 周期）兜底关闭。事件名与 payload 不变。</p>
+ * 身份巡检（{@link #IDENTITY_SCAN_MILLIS} 周期）兜底关闭。复审 PF-12 后业务帧校验
+ * 带 1s token memo（逐帧点查改 1s 窗口复用），远端撤权最坏收敛 ~6s（巡检 5s + memo 1s）。
+ * 事件名与 payload 不变。</p>
  */
 @Slf4j
 @Service
