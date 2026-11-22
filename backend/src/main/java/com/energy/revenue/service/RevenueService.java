@@ -88,13 +88,8 @@ public class RevenueService {
                     + "），已拒绝；如确需修正请先恢复当日原始遥测");
         }
         if (exist != null) {
-            try {
-                revenueDailyMapper.deleteById(exist.getId());
-            } catch (org.springframework.dao.DuplicateKeyException e) {
-                // 复审 CC-04：调度×手工并发重算穿过查重，败者撞 UNIQUE(site_id,revenue_date)
-                // ——数据收敛为 1 行，错误面 500→409
-                throw new BusinessException(409, "该日收益正在被重算，请稍后刷新查看结果");
-            }
+            // 硬 DELETE（无 @TableLogic）不会撞唯一索引；真正的并发败者冲突在下方 insert
+            revenueDailyMapper.deleteById(exist.getId());
         }
 
         RevenueDaily d = new RevenueDaily();
@@ -106,7 +101,13 @@ public class RevenueService {
         d.setChargeFee(breakdown.chargeFee());
         d.setServiceFee(breakdown.serviceFee());
         d.setTotal(total);
-        revenueDailyMapper.insert(d);
+        try {
+            revenueDailyMapper.insert(d);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 复审 CC-04（R8 回归修正）：调度×手工并发重算双双穿过查重，先者 delete 成功
+            // 后败者 insert 撞 UNIQUE(site_id,revenue_date)——数据收敛为 1 行，错误面 500→409
+            throw new BusinessException(409, "该日收益正在被重算，请稍后刷新查看结果");
+        }
         return d;
     }
 

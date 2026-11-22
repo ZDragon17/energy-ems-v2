@@ -67,7 +67,7 @@ public class WebhookLogDiagEgress implements LogDiagEgress {
     @Override
     public Map<String, Object> send(String title, String summary) {
         if (!props.isEgressEnabled()) {
-            throw new BusinessException(503, "日志诊断出口未启用（需配置 energy.logdiag.egress-enabled=true）");
+            throw new BusinessException(409, "日志诊断出口未启用（需配置 energy.logdiag.egress-enabled=true）");
         }
         if (url == null) {
             throw new BusinessException(400, "未配置日志诊断 webhook 地址");

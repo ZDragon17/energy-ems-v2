@@ -127,12 +127,14 @@ async function onRecalc() {
     ElMessage.warning('请选择站点与日期')
     return
   }
-  // 两级确认：删除+重写金额数据，明确影响范围
-  await ElMessageBox.confirm(
+  // 两级确认：删除+重写金额数据，明确影响范围。
+  // 复审 R8-P2-6：取消即 reject，兜 .catch 防未处理 Promise 拒绝噪音（BillAdminTab 同款）
+  const confirmed = await ElMessageBox.confirm(
     `即将删除并重写站点 #${recalcForm.siteId} 在 ${recalcForm.date} 的全部日收益记录（套利/需量节省/充电电费/服务费/合计）。此操作不可逆，请确认重算依据（如修复定价/遥测）。`,
     '二次确认：重算日收益',
     { type: 'warning', confirmButtonText: '确认重算', cancelButtonText: '取消' }
-  )
+  ).catch(() => false)
+  if (!confirmed) return
   recalcing.value = true
   try {
     await calculateDailyRevenue({ siteId: recalcForm.siteId, date: recalcForm.date })

@@ -106,7 +106,16 @@ public class AlertRuleService {
         }
         boolean wasEnabled = r.getEnabled() != null && r.getEnabled() == 1;
         apply(r, req);
-        alertRuleMapper.updateById(r);
+        // 复审 CC-02 残余：update 改条件后与另一条启用规则同条件 → V85 索引兜底，友好 409
+        if (r.getEnabled() != null && r.getEnabled() == 1) {
+            assertNoDuplicate(r.getTenantId(), r.getSiteId(), r.getDeviceId(),
+                    r.getMetric(), r.getOp(), r.getThreshold(), id);
+        }
+        try {
+            alertRuleMapper.updateById(r);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BusinessException(409, "已存在相同条件的启用中告警规则（并发提交），请勿重复创建");
+        }
         // updateById 默认跳过 null 字段：站点/设备/文案的「清空」（改为全部站点/全部设备/默认文案）
         // 必须显式 SET，否则静默不生效；非空列仍走上面的跳过 null 语义，残缺请求体不会抹掉它们
         alertRuleMapper.update(null, new LambdaUpdateWrapper<AlertRule>()
@@ -228,6 +237,15 @@ public class AlertRuleService {
      */
     private void assertNoDuplicate(Long tenantId, Long siteId, Long deviceId,
                                    String metric, String op, BigDecimal threshold) {
+        assertNoDuplicate(tenantId, siteId, deviceId, metric, op, threshold, null);
+    }
+
+    /**
+     * 重复规则校验（复审 CC-02 残余补齐）：excludeId 非空时排除自身（update 改条件场景）。
+     * 与 V85 部分唯一索引同口径——应用层查重给出友好 400/409，并发穿透由索引兜底。
+     */
+    private void assertNoDuplicate(Long tenantId, Long siteId, Long deviceId,
+                                   String metric, String op, BigDecimal threshold, Long excludeId) {
         LambdaQueryWrapper<AlertRule> dup = new LambdaQueryWrapper<>();
         dup.eq(AlertRule::getTenantId, tenantId)
                 .eq(AlertRule::getIsTemplate, 0)
@@ -235,6 +253,9 @@ public class AlertRuleService {
                 .eq(AlertRule::getOp, op)
                 .eq(AlertRule::getThreshold, threshold)
                 .eq(AlertRule::getEnabled, 1);
+        if (excludeId != null) {
+            dup.ne(AlertRule::getId, excludeId);
+        }
         if (siteId == null) {
             dup.isNull(AlertRule::getSiteId);
         } else {

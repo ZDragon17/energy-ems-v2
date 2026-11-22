@@ -564,3 +564,5 @@ P0/P1 已修见「本期已还」第五行；以下为第四轮新发现的**有
 | CT-05 deleteDashboard 死函数 | 账本漂移已订正（端点 fb979f9 已存在）；死函数待死代码批一并处理 | 随死代码批 |
 
 **第五轮遗留批销账标注（2026-11-22，第六批）**：CT-02（409/422 本地兜底）、CT-03（封账按钮预判）、CT-04（closeMonthly javadoc）、CT-05（resetDedupState 等死代码）已在本批修复或清理；CT-01（sa-token DAO 部署冒烟）仍留待真实多实例环境。
+
+**第六批 R8 回归修正（2026-11-22）**：第八轮回归审计抓到一处销账缺陷——CC-04 的 DuplicateKeyException catch 包在硬 DELETE（无 @TableLogic 不可能撞索引）上永不触发，真正的并发败者冲突在后续 insert。已把 catch 移到 `revenueDailyMapper.insert(d)` 并补注释；顺手修正：①CC-02 残余——AlertRuleService.update 改条件后与另一条启用规则同条件走 V85 索引裸 500 → assertNoDuplicate(excludeId) + catch 409；②LogDiag/LlmClient 的「未启用」503 → 409（配置预检语义，避开 GEH 500 屏蔽丢失配置指引；LlmClient 网关运行时故障保留 503 依赖故障语义，LlmClientTest 三用例断言精修回 503）；③DailyRevenueTab confirm 取消兜 .catch 防未处理 rejection。教训如实登记：批量销账后必须做回归审计——R8 抓到的正是第六批自己的缺陷（catch 放错语句，单测 mock 不可见，只有并发 IT/审计能发现）。

@@ -71,7 +71,7 @@ public class LlmClient {
     @Observed(name = "energy.ai.llm.chat")
     public String chat(String system, String user) {
         if (!enabled()) {
-            throw new BusinessException(503, "大模型未启用（energy.ai.llm.base-url 未配置）");
+            throw new BusinessException(409, "大模型未启用（energy.ai.llm.base-url 未配置）");
         }
         try {
             String body = objectMapper.writeValueAsString(Map.of(

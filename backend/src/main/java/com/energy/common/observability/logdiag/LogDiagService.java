@@ -82,7 +82,7 @@ public class LogDiagService {
     }
 
     public LogDiagDto.Result diagnose(LogDiagDto.Query query) {
-        if (!props.isEnabled()) throw new BusinessException(503, "日志诊断未启用（需配置 energy.logdiag.enabled=true）");
+        if (!props.isEnabled()) throw new BusinessException(409, "日志诊断未启用（需配置 energy.logdiag.enabled=true）");
         if (!scanPermit.tryAcquire()) throw new BusinessException(429, "日志诊断正在执行，请稍后重试");
         try {
             return scan(query == null ? new LogDiagDto.Query(null, null, null, null, null, null, null, 0) : query);

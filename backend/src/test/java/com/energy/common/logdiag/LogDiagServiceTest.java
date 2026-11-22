@@ -44,7 +44,7 @@ class LogDiagServiceTest {
         // 配置类默认值直测：未显式开启时 enabled 必须为 false（防后续重构把默认翻转成 true）
         assertThat(new LogDiagProperties().isEnabled()).isFalse();
         assertThatThrownBy(() -> service(false).diagnose(ALL)).isInstanceOf(BusinessException.class)
-                .extracting(e -> ((BusinessException) e).getCode()).isEqualTo(503);
+                .extracting(e -> ((BusinessException) e).getCode()).isEqualTo(409);
     }
 
     @Test

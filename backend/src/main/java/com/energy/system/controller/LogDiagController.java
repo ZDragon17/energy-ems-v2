@@ -76,7 +76,7 @@ public class LogDiagController {
         LogDiagEgress egress = egresses.stream()
                 .filter(e -> req.egress() == null || req.egress().isBlank() || e.name().equals(req.egress()))
                 .findFirst().orElseThrow(() -> new BusinessException(400, "出口不存在"));
-        if (!egress.enabled()) throw new BusinessException(503, "出口未配置或未启用");
+        if (!egress.enabled()) throw new BusinessException(409, "出口未配置或未启用");
         LogDiagDto.Query query = req.query();
         String title = sanitizeTitle(req.title());
         String summary = service.renderSummary(service.diagnose(query));
