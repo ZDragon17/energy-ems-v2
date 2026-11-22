@@ -141,6 +141,12 @@ public class TenantService {
         if (req.getPassword() == null || req.getPassword().length() < 6) {
             throw new BusinessException(400, "初始密码至少 6 位");
         }
+        // 复审 CC-06：客户名称查重（并发兜底待 V86 索引，账本已登记）——重名客户
+        // 会让租户列表/白标展示混淆
+        if (Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM sys_tenant WHERE name = ?)", Boolean.class, req.getName()))) {
+            throw new BusinessException(409, "客户名称已存在: " + req.getName());
+        }
         Long existing = userService.count(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getUsername, req.getUsername()));
         if (existing != null && existing > 0) {

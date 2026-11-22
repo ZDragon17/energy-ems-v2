@@ -38,4 +38,8 @@ public class BillMonthlyExcelRow {
     /** 状态 */
     @ExcelProperty("状态")
     private String status;
+
+    /** 结算电表 SN（JSON 数组文本，V83；存量行可能为空） */
+    @ExcelProperty("结算电表")
+    private String meterScope;
 }

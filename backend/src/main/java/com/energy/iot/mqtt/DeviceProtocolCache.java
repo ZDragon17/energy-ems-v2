@@ -59,17 +59,6 @@ public class DeviceProtocolCache {
     }
 
     /**
-     * 查设备协议（未注册/未命中返回 null，调用方走报文自述协议兜底）。
-     *
-     * @param sn 设备序列号
-     * @return 协议编码，未知为 null
-     */
-    public String protocolOf(String sn) {
-        DeviceIdentity identity = identityOf(sn);
-        return identity == null ? null : identity.protocol();
-    }
-
-    /**
      * 查设备身份（协议 + 产品ID）。
      *
      * @param sn 设备序列号

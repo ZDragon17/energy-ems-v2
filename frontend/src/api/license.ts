@@ -22,7 +22,7 @@ export interface ModuleDef {
  * 前端按本映射自解释分组，保证抽屉/向导在滚动部署期仍按功能域正确渲染；
  * 新版后端（catalog/status 含 group）优先使用服务端分组，本映射仅作降级。
  */
-export const MODULE_GROUP_FALLBACK: Record<string, string> = {
+const MODULE_GROUP_FALLBACK: Record<string, string> = {
   dashboard: '基础功能',
   alert: '基础功能',
   asset: '基础功能',

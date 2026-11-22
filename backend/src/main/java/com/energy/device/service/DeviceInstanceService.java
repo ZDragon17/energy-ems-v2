@@ -203,7 +203,14 @@ public class DeviceInstanceService {
         }
         BeanUtils.copyProperties(req, entity);
         entity.setId(id);
-        if (deviceInstanceMapper.updateById(entity) > 0) {
+        boolean updated;
+        try {
+            updated = deviceInstanceMapper.updateById(entity) > 0;
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 复审 CC-05③：改 SN 并发穿过查重由 V57 部分唯一索引兜底（create 同款 catch，口径对齐）
+            throw new BusinessException(409, "设备 SN 已存在（并发提交）: " + req.getSn());
+        }
+        if (updated) {
             clusterSignals.evictAfterCommit(ClusterSignals.Cache.DEVICE, oldSn);
             if (!oldSn.equals(entity.getSn())) {
                 clusterSignals.evictAfterCommit(ClusterSignals.Cache.DEVICE, entity.getSn());

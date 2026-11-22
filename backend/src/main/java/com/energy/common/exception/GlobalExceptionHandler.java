@@ -41,6 +41,11 @@ public class GlobalExceptionHandler {
             // 预期业务拒绝（4xx）：WARN 不带栈，稳定事件名 + 原因码，不记请求体
             log.warn("event=req.business.rejected code={} reason={}", e.getCode(), e.getMessage());
         }
+        // 复审 SEC-04：code>=500 的显式业务异常不回透内部 message（可能含序列化细节），
+        // 与兜底 Exception 分支同口径；真实原因已在上方日志
+        if (e.getCode() >= 500) {
+            return Result.fail(e.getCode(), "系统内部错误");
+        }
         return Result.fail(e.getCode(), e.getMessage());
     }
 

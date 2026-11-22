@@ -19,6 +19,11 @@ let sessionExpiring = false
  */
 function expireSession(): void {
   localStorage.removeItem(TOKEN_KEY)
+  // 复审 F-04：与 stores/user.ts logout 清理口径对齐——用户/菜单快照残留会让
+  // 重登前被场景记忆等代码读到脏数据
+  localStorage.removeItem('ems_user')
+  localStorage.removeItem('ems_menu_paths')
+  localStorage.removeItem('ems_menu_tree')
   if (window.location.pathname === '/login') {
     ElMessage.error('登录已过期，请重新登录')
     return
@@ -55,12 +60,6 @@ const DEDUP_METHODS = new Set(['post', 'put', 'delete', 'patch'])
 const DEDUP_WINDOW_MS = 1000
 const inFlightWrites = new Set<string>()
 const lastCompletedAt = new Map<string, number>()
-
-/** 供测试注入：清空去重状态 */
-export function resetDedupState() {
-  inFlightWrites.clear()
-  lastCompletedAt.clear()
-}
 
 // 响应拦截器已拆 { code, message, data } 信封，调用方拿到的是 payload 本身；
 // 分页接口后端返回 records/list 两种字段风格（兼容 MyBatis-Plus IPage 与自定义分页）

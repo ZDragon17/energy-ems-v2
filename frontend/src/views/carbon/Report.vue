@@ -107,6 +107,14 @@
 </template>
 
 <script setup lang="ts">
+// 复审 F-11：导出 API end 含端点而页面区间「结束日不含」，导出前减一天对齐
+function dayOffset(date: string, days: number): string {
+  const d = new Date(date)
+  d.setDate(d.getDate() + days)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
@@ -152,7 +160,7 @@ async function onExportBills() {
       siteId: siteId.value,
       start: range.value[0],
       // 页面区间 end 不含（取明天做开区间），导出 API end 含端点 → 减一天对齐
-      end: range.value[1]
+      end: dayOffset(range.value[1], -1),
     })) as unknown as Blob
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')

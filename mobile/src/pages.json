@@ -16,6 +16,7 @@
     {
       "path": "pages/device/list",
       "style": {
+        "enablePullDownRefresh": true,
         "navigationBarTitleText": "设备"
       }
     },

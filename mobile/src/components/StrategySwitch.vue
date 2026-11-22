@@ -56,15 +56,22 @@ const loading = ref(false)
 const error = ref('')
 const submitting = ref(false)
 
+// 复审 M2-05：切换目标设备时并发请求守卫——慢的旧响应不得覆盖当前策略回显
+// （report.vue:93 requestSeq 同款口径）
+let loadSeq = 0
+
 async function loadCurrent() {
+  const mine = ++loadSeq
   loading.value = true
   error.value = ''
   try {
-    current.value = await getCurrentStrategy(props.deviceId)
+    const result = await getCurrentStrategy(props.deviceId)
+    if (mine === loadSeq) current.value = result
   } catch (e) {
+    if (mine !== loadSeq) return
     error.value = errMsg(e)
   } finally {
-    loading.value = false
+    if (mine === loadSeq) loading.value = false
   }
 }
 

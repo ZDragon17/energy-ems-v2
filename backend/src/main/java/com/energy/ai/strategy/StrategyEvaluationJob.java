@@ -79,7 +79,7 @@ public class StrategyEvaluationJob {
      * 多实例（v4.1 §2）：LeaseLock fail-open——Redis 故障时双跑的重复评估行
      * 属部署残余（无唯一约束），follow-up 加指纹唯一索引。
      */
-    @Scheduled(cron = "${energy.strategy.eval-cron:0 30 1 * * ?}")
+    @Scheduled(cron = "${energy.strategy.eval-cron:" + CRON_DEFAULT + "}")
     public void evaluateAll() {
         if (!evalEnabled) {
             return;

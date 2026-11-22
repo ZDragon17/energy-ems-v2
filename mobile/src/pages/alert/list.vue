@@ -35,7 +35,7 @@
     </view>
 
     <view v-if="!list.length" class="card">
-      <view class="empty-text">{{ error || '暂无告警' }}</view>
+      <view class="empty-text">{{ loading ? '加载中...' : (error || '暂无告警') }}</view>
     </view>
   </view>
 </template>
@@ -76,6 +76,8 @@ async function load(reset = true) {
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
+    // 复审 M2-04：已有列表时的翻页失败原先静默（error 仅空态渲染），补 toast
+    if (list.value.length) uni.showToast({ title: error.value, icon: 'none' })
   } finally {
     loading.value = false
   }

@@ -52,7 +52,12 @@ public class CatalogDictService {
         if (t.getEnabled() == null) {
             t.setEnabled(1);
         }
-        deviceTypeMapper.insert(t);
+        try {
+            deviceTypeMapper.insert(t);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 复审 CC-05：并发穿过查重由 V65 全量唯一索引兜底，败者 500→409
+            throw new BusinessException(409, "类型编码已存在（并发提交）: " + t.getCode());
+        }
         return t;
     }
 
@@ -99,7 +104,11 @@ public class CatalogDictService {
         if (m.getEnabled() == null) {
             m.setEnabled(1);
         }
-        manufacturerMapper.insert(m);
+        try {
+            manufacturerMapper.insert(m);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BusinessException(409, "厂商已存在（并发提交）: " + m.getName());
+        }
         return m;
     }
 

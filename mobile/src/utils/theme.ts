@@ -4,7 +4,6 @@
  * 吃不到 CSS 变量，集中在此与 App.vue 的 token 保持同源，改动只动这一处。
  */
 export const BRAND = '#0071e3'
-export const BRAND_DEEP = '#0058b8'
 export const SUCCESS = '#30b15c'
 export const WARNING = '#f59e0b'
 export const DANGER = '#ff3b30'

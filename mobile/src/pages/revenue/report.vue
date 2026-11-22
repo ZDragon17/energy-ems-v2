@@ -148,8 +148,10 @@ const breakdown = computed(() => {
   ]
 })
 
-function fmt2(n?: number): string {
-  return (n || 0).toFixed(2)
+// 复审 M2-16：后端缺省字段按口径显示 '--'（不把「没有这项收入」伪装成 0.00，
+// 与 utils/format.ts fmtNum 口径对齐）
+function fmt2(n?: number | null): string {
+  return n == null ? '--' : n.toFixed(2)
 }
 
 async function load() {

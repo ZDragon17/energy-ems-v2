@@ -104,6 +104,9 @@ public class AlertRecordController {
     @PostMapping("/batch-recover")
     public Result<Integer> batchRecover(@RequestBody Map<String, List<Long>> body) {
         List<Long> ids = body == null ? List.of() : body.getOrDefault("ids", List.of());
+        if (ids.size() > 1000) {
+            return Result.fail(400, "批量恢复一次最多 1000 条（复审 SEC-03）");
+        }
         return Result.success(alertRecordService.recoverBatch(ids));
     }
 

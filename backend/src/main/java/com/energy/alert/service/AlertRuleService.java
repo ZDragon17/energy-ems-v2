@@ -67,7 +67,12 @@ public class AlertRuleService {
                 .orderByDesc(AlertRule::getSort).last("limit 1");
         AlertRule tail = alertRuleMapper.selectOne(maxQ);
         r.setSort(tail == null || tail.getSort() == null ? 0 : tail.getSort() + 1);
-        alertRuleMapper.insert(r);
+        try {
+            alertRuleMapper.insert(r);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 复审 CC-02：并发创建穿过 assertNoDuplicate 由 V85 部分唯一索引兜底，败者 500→409
+            throw new BusinessException(409, "已存在相同条件的启用中告警规则（并发提交），请勿重复创建");
+        }
         invalidateRules();
         return r;
     }
@@ -182,6 +187,9 @@ public class AlertRuleService {
     public void reorder(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             throw new BusinessException("ids 不能为空");
+        }
+        if (ids.size() > 1000) {
+            throw new BusinessException(400, "排序列表一次最多 1000 条（复审 SEC-03）");
         }
         Long tenantId = currentTenantId();
         for (int i = 0; i < ids.size(); i++) {

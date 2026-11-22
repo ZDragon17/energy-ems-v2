@@ -25,12 +25,13 @@
     </view>
 
     <view v-if="!list.length" class="card">
-      <view class="empty-text">{{ error || '暂无设备' }}</view>
+      <view class="empty-text">{{ loading ? '加载中...' : (error || '暂无设备') }}</view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
+import { onPullDownRefresh } from '@dcloudio/uni-app'
 import { ref, onMounted } from 'vue'
 import { getDeviceList, getProducts, type DeviceItem, type ProductItem } from '@/api/device'
 import { BRAND, SUCCESS, WARNING, DANGER, INFO } from '@/utils/theme'
@@ -38,19 +39,10 @@ import { BRAND, SUCCESS, WARNING, DANGER, INFO } from '@/utils/theme'
 const list = ref<DeviceItem[]>([])
 const products = ref<ProductItem[]>([])
 const error = ref('')
+// 复审 M2-06：空态与加载态区分（此前首屏渲染前闪「暂无设备」）
+const loading = ref(false)
 
 /** 设备行无类型字段，经 productId 映射产品模板 category */
-function typeOf(d: DeviceItem): string {
-  const map: Record<string, string> = {
-    pcs: '储能',
-    inverter: '光伏',
-    meter: '电表',
-    charger: '充电桩'
-  }
-  const c = products.value.find((p) => p.id === d.productId)?.category
-  return c ? map[c] || c : ''
-}
-
 /** 类型图标与色调（uni-icons 可用名，见 uniicons.css） */
 function iconOf(d: DeviceItem): string {
   const c = products.value.find((p) => p.id === d.productId)?.category
@@ -87,6 +79,7 @@ function iconColor(tone: string): string {
 
 async function load() {
   error.value = ''
+  loading.value = true
   try {
     const [devices, prods] = await Promise.all([
       getDeviceList(),
@@ -98,6 +91,8 @@ async function load() {
     products.value = prods
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
   }
 }
 
@@ -107,6 +102,12 @@ function goDetail(id: number) {
 
 onMounted(() => {
   load()
+})
+
+// 复审 M2-07：设备为 tab 常驻页且状态终身不变——补下拉刷新（pages.json 已同步开启）
+onPullDownRefresh(async () => {
+  await load()
+  uni.stopPullDownRefresh()
 })
 </script>
 

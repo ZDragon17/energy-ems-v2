@@ -36,7 +36,7 @@ export interface SiteItem {
 }
 
 /** GET /api/revenue/daily 日收益分页（按日期倒序；返回完整分页对象） */
-export function getDailyRevenue(siteId: number, page = 1, size = 31) {
+function getDailyRevenue(siteId: number, page = 1, size = 31) {
   return request<PageResult<RevenueDaily>>({ url: '/revenue/daily', data: { siteId, page, size } })
 }
 

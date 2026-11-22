@@ -88,7 +88,13 @@ public class RevenueService {
                     + "），已拒绝；如确需修正请先恢复当日原始遥测");
         }
         if (exist != null) {
-            revenueDailyMapper.deleteById(exist.getId());
+            try {
+                revenueDailyMapper.deleteById(exist.getId());
+            } catch (org.springframework.dao.DuplicateKeyException e) {
+                // 复审 CC-04：调度×手工并发重算穿过查重，败者撞 UNIQUE(site_id,revenue_date)
+                // ——数据收敛为 1 行，错误面 500→409
+                throw new BusinessException(409, "该日收益正在被重算，请稍后刷新查看结果");
+            }
         }
 
         RevenueDaily d = new RevenueDaily();

@@ -416,6 +416,8 @@ public class BillMonthlyService {
             row.setDemandFee(m.getDemandFee());
             row.setTotalFee(m.getTotalFee());
             row.setStatus(m.getStatus());
+            // 复审 W4-09：离线财务对账需要结算电表口径（页面已展示，导出补齐）
+            row.setMeterScope(m.getMeterScope());
             rows.add(row);
         }
         return rows;

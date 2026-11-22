@@ -449,7 +449,11 @@ function collectLockedPaths(tree: MenuNode[]): string[] {
 
 router.beforeEach(async (to) => {
   const userStore = useUserStore()
-  if (to.meta.public) return true
+  if (to.meta.public) {
+    // 复审 F-13：已登录访问 /login 回首页（避免用另一账号静默覆盖当前会话）
+    if (to.path === '/login' && localStorage.getItem('ems_token')) return '/platform'
+    return true
+  }
   if (!userStore.token) {
     return { name: 'Login', query: { redirect: to.fullPath } }
   }

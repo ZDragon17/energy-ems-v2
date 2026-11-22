@@ -64,7 +64,7 @@ public class BillingController {
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/daily/generate")
-    public Result<BillingJobRecord> generateDaily(@RequestBody DailyBillRequest req) {
+    public Result<BillingJobRecord> generateDaily(@Valid @RequestBody DailyBillRequest req) {
         int version = req.getBillVersion() == null ? 1 : req.getBillVersion();
         return Result.success(billingJobService.runDailyBill(req.getSiteId(), req.getDate(), version));
     }

@@ -127,7 +127,13 @@ public class ThingModelService {
         version.setModelJson(modelJson);
         version.setCompatNote(compatNote);
         version.setCreateTime(LocalDateTime.now());
-        versionMapper.insert(version);
+        try {
+            versionMapper.insert(version);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 复审 CC-05②：并发发布撞 UNIQUE(product_id,version_no)（V10），败者 500→409 引导重试
+            throw new BusinessException(409, "物模型并发发布冲突（version_no=" + version.getVersionNo()
+                    + "），请重试");
+        }
         // 单一事实源收口：发布内容同步回写产品模板草稿（与版本快照同事务）。
         // 前端草稿读 product_template.thing_model_json，不回写会导致发布后草稿回退到旧模型。
         ProductTemplate product = productTemplateMapper.selectById(productId);

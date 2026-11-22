@@ -77,11 +77,11 @@
       :loading="saving"
       @submit="onSave"
     >
-      <el-form :model="form" label-position="top">
-        <el-form-item label="名称">
+      <el-form :model="form" label-position="top" :rules="formRules" ref="siteFormRef">
+        <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item label="站点类型" required>
+        <el-form-item label="站点类型" prop="type" required>
           <!-- 后端 SiteSaveReq @NotBlank：factory / evcs / home -->
           <el-select v-model="form.type" placeholder="选择站点类型" style="width: 100%">
             <el-option label="工商业园区" value="factory" />
@@ -176,6 +176,12 @@ function openReadiness(row: Site) {
 }
 const keyword = ref('')
 const dialogVisible = ref(false)
+const siteFormRef = ref()
+const formRules = {
+  name: [{ required: true, message: '站点名称必填', trigger: 'blur' }],
+  type: [{ required: true, message: '站点类型必选', trigger: 'change' }]
+}
+// 后端 SiteSaveReq name/type @NotBlank（复审 F-10：前端过松→400 白板校验补齐）
 const form = reactive<Partial<SiteWithCapacity>>({ name: '', address: '', capacityKw: 0, transformerKva: 0, status: 1 })
 
 /** 列表最新一页的站点台账快照（编辑时「清空后保持原值」的还原来源） */
@@ -251,6 +257,12 @@ function missingLedger(row: SiteWithCapacity): string[] {
 
 const saving = ref(false)
 async function onSave() {
+  // 复审 F-10：提交前本地校验（原来星号仅装饰，空名称直提→后端 400）
+  try {
+    await siteFormRef.value?.validate()
+  } catch {
+    return
+  }
   // 编辑时台账三字段被清空：后端 updateById 跳过 null（未传即保持原值），
   // 界面却显示"保存成功"+留空语义——把原值回填进表单并如实提示，不再假装清空成功
   if (form.id) {

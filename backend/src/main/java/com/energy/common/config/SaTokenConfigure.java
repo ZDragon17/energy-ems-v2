@@ -33,7 +33,6 @@ public class SaTokenConfigure implements WebMvcConfigurer {
             "/doc.html",
             "/webjars/**",
             "/v3/api-docs/**",
-            "/swagger-resources/**",
             "/favicon.ico"
     };
 

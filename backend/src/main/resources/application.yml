@@ -1,4 +1,6 @@
 server:
+  # 复审 W4-05：优雅停机——收尾在途请求后再断 SSE/连接池，配合 k8s 摘流量
+  shutdown: graceful
   port: 8080
   servlet:
     context-path: /

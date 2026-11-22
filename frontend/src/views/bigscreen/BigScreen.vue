@@ -293,7 +293,20 @@ async function loadAlerts() {
   }
 }
 
+// 复审 R5-P2g：防重入——4 接口总耗时超 5s 节流窗时不再并发第二组（setOption 乱序覆盖）
+let loadInFlight = false
+
 async function loadData() {
+  if (loadInFlight) return
+  loadInFlight = true
+  try {
+    await doLoadData()
+  } finally {
+    loadInFlight = false
+  }
+}
+
+async function doLoadData() {
   const [overview, curve, composition, ranking] = await Promise.allSettled([
     getOverview(),
     getPowerCurve(),
