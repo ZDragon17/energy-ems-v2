@@ -38,6 +38,7 @@ public class TenantRowFilterInterceptor extends TenantLineInnerInterceptor {
             "product_template",
             "thing_model_version",
             "thing_register_map",
+            "sunspec_point_map",
             "tariff_scheme");
 
     private static final long FAIL_CLOSED_TENANT = -1L;

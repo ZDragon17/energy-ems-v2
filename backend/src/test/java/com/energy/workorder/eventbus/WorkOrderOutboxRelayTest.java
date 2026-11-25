@@ -43,6 +43,9 @@ class WorkOrderOutboxRelayTest {
         relay = new WorkOrderOutboxRelay(outbox, kafka, new TransactionTemplate(transactions));
         ReflectionTestUtils.setField(relay, "topic", TOPIC);
         when(transactions.getTransaction(any())).thenReturn(claimTransaction);
+        // 发送前租约复验默认通过（残余 369 行收口新增的安全步骤）。
+        // lenient：部分用例在 renew 阶段就跳过，不会调用到 assert。
+        lenient().when(outbox.assertLeaseValid(anyLong(), any(UUID.class))).thenReturn(1);
         when(outbox.claimBatch(any(UUID.class))).thenAnswer(call -> {
             claimToken = call.getArgument(0);
             return List.of(Map.of("id", ID, "tenant_id", 1L, "order_id", 12L, "payload", PAYLOAD));
@@ -77,6 +80,20 @@ class WorkOrderOutboxRelayTest {
         verifyNoInteractions(kafka);
         verify(outbox, never()).markPublished(anyLong(), any(UUID.class));
         verify(outbox, never()).scheduleRetry(anyLong(), any(UUID.class));
+    }
+
+    @Test
+    void skipsSendWhenLeaseExpiredAfterRenewalBeforeBrokerAck() throws Exception {
+        // 复现残余 369：renew 成功，但挂起后租约过期 → assert 复验失败 → 不发送
+        when(outbox.renewLease(eq(ID), any(UUID.class))).thenReturn(1);
+        when(outbox.assertLeaseValid(eq(ID), any(UUID.class))).thenReturn(0);
+
+        relay.relay();
+
+        verify(outbox).renewLease(ID, claimToken);
+        verify(outbox).assertLeaseValid(ID, claimToken);
+        verifyNoInteractions(kafka);
+        verify(outbox, never()).markPublished(anyLong(), any(UUID.class));
     }
 
     @Test

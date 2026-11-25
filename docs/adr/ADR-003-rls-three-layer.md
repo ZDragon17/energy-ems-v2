@@ -1,8 +1,15 @@
 # ADR-003：站点隔离三层纵深（Sa-Token 全量鉴权 + 应用过滤 + PG RLS 兜底）
 
-- 状态：已采纳（M4.1 + P0，de1ee85 / 3808a9a）
+- 状态：**第 3 层 RLS 已退役（V17）**；现行有效的是第 1/2 层 + 11-16 引入的 MyBatis 租户行级插件（第二道应用防线）
 - 日期：2026-10-30
+- 退役日期：2026-11-22（走查核销，见 TECH-DEBT:110）
 - 决策人：架构演进（PLAN-TOP-TIER M4）
+
+> **现状声明（2026-11-22）**：本文第 3 层描述的 PG RLS 策略已由 `V17__remove_unused_rls.sql` 摘除——
+> 策略依赖的 `app.current_site_id` 会话变量全库从未设置，策略从未过滤过任何一行，属于"虚假安全感"。
+> 当前实际防线为：①接口层 Sa-Token 全量鉴权（有效）；②应用层 TenantContext + assertSiteVisible（有效）；
+> ③MyBatis-Plus TenantLineInnerInterceptor 行级插件（11-16 新增，需 JdbcTemplate 直查走查补齐）。
+> 下文关于 RLS 的设计与备选方案仅作历史记录，不代表现行架构。
 
 ## 背景
 

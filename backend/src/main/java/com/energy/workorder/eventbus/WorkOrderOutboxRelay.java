@@ -81,6 +81,12 @@ public class WorkOrderOutboxRelay {
                 log.info("workorder outbox: lease lost before send, skip id={}", id);
                 return;
             }
+            // 发送前最后复验：renew 后若被挂起至租约过期（或他实例接管换令牌），放弃发送。
+            // 重复投递由他实例依据 at-least-once 继续，避免过期持有者写脏。
+            if (outboxMapper.assertLeaseValid(id, token) == 0) {
+                log.info("event=workorder.outbox.lease.expired.before.send id={}", id);
+                return;
+            }
             kafkaTemplate.send(topic, key, payload).get(5, TimeUnit.SECONDS);
             if (outboxMapper.markPublished(id, token) == 0) {
                 log.warn("event=workorder.outbox.ack.stale id={}", id);

@@ -95,7 +95,11 @@ GROUP BY publish_state;
 
 ## 残余限制
 
-- MQTT QoS1 重投与 Kafka 超时后直写的晚到副本可能重复落库。协议级事件身份是端到端去重的前提。MQTT/遥测内存缓冲与 Kafka 消费位移也存在进程中断丢帧窗口。
-- 充电结算与告警恢复的 SQL 在 PostgreSQL `READ COMMITTED` 语句快照上复验。快照之后提交的遥测仍可能交错。涉及账单争议或频繁会话切片时按帧的真实时间与结算费用逐单复核。
-- Outbox 持久化边界到 Kafka 确认。确认后、写回前崩溃或发送超时后消息迟到均可能重投。broker 耐久性取决于复制因子和 `min.insync.replicas`。告警 webhook 仍为尽力通知，实际 HTTP 投递可失败或重复。
-- 单节点 PostgreSQL、Redis 或 Kafka 仍是单点。演示模拟器 MQTT 回环、IEC104 多入口会话状态与策略评估指纹唯一性保留在技术债账本。
+> 2026-11-25 批次：TECH-DEBT 登记的 5 处双实例竞态已逐一收口（下表标「已收口」项均有并发回归测试与部署门禁守护）。
+
+- **已收口**｜策略评估指纹唯一性：V88 加 `input_fingerprint` 列 + 部分唯一索引，`insertIdempotent` 用 `ON CONFLICT DO NOTHING`——双实例同输入评估仅一条落库（`StrategyFingerprintRaceIT` 双线程 barrier 验证）。
+- **已收口**｜充电结算 / 告警恢复的语句快照窗口：`ChargeSettlementSnapshotIT` 实证旧实现在等行锁期间提交新帧会误结算（updated=1，资损）。修复为拿行锁后用**独立连接新快照**复查最近帧（`ChargeSessionService.finish` / `AlertTimeoutRecoveryJob.deviceReportedRecently`），看到新帧即跳过——堵住 READ COMMITTED 的 EPQ 不重查 `NOT EXISTS` 子查询的窗口。查询异常按"有新帧"保守跳过（宁可下轮再算，不在证据不明时结算）。
+- **已收口**｜Outbox 暂停后旧持有者发送：续租窗口 30s→60s + 发送前 `assertLeaseValid` 原子复验（令牌+租约+未发布），租约过期或令牌被接管即放弃发送，由他实例按 at-least-once 续投（`WorkOrderOutboxRelayTest` + `OutboxRelayIT` 验证）。
+- **已收口**｜模拟器 MQTT 回环自让位：模拟器发布帧带 `_src=sim`，入站处理器据此走 `reportFromSimulator` 源，不给自己写 600s 让位标记（`TelemetryInboundHandlerTest` 正反双例验证）。
+- **仍为架构边界（非竞态）**｜MQTT QoS1 重投与 Kafka 超时后直写的晚到副本可能重复落库：协议级事件身份是端到端去重的前提，at-least-once 已声明。Outbox 持久化边界到 Kafka 确认后的崩溃窗口；broker 耐久性取决于复制因子和 `min.insync.replicas`；告警 webhook 尽力通知可失败/重复。
+- **仍为单点**｜单节点 PostgreSQL、Redis、Kafka 是基础设施单点，横向扩展需按 PLAN 启动条件拆库。IEC104 多入口会话序号状态要求单一 MQTT 入口实例（该组合不在双实例放行范围，见 §7）。

@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class ClusterSignals {
 
-    public enum Cache { TENANT_STATUS, TENANT_MODULE, DEVICE, REGISTER_MAP, ALERT_RULE, ALERT_ACTIVITY }
+    public enum Cache { TENANT_STATUS, TENANT_MODULE, DEVICE, REGISTER_MAP, SUNSPEC_POINT_MAP, ALERT_RULE, ALERT_ACTIVITY }
 
     public record Eviction(Cache cache, String key) { }
 

@@ -121,6 +121,18 @@ public class BillingPeriodService {
         if ("locked".equals(period.getStatus())) {
             return period;
         }
+        // Phase 1.3 计量完整性守卫：当月该站点若发生过遥测丢弃，说明被计量的时段
+        // 源数据不完整，金额不可信——拒绝封账并提示（与"计量不完整拒出日账单"同口径）。
+        // 用 JdbcTemplate 直查，不引入 billing→device 模块依赖（与 periodLocked 同模式）。
+        Long dropped = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(dropped), 0) FROM telemetry_drop_log "
+                        + "WHERE site_id = ? AND drop_date BETWEEN ? AND ?",
+                Long.class, siteId, java.sql.Date.valueOf(month.atDay(1)),
+                java.sql.Date.valueOf(month.atEndOfMonth()));
+        if (dropped != null && dropped > 0) {
+            throw new BusinessException(409,
+                    "该月存在 " + dropped + " 帧遥测丢弃，计量数据不完整，请先补齐并重算后再封账: " + month);
+        }
         if (!"confirmed".equals(period.getStatus())) {
             transition(period.getId(), "confirmed");
         }

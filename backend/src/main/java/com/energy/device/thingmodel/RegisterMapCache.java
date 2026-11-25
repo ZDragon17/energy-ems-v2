@@ -58,9 +58,9 @@ public class RegisterMapCache {
             return hit.defs();
         }
         long snapshot = generation.snapshot();
-        List<ThingRegisterMap> rows = mapper.selectList(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ThingRegisterMap>()
-                        .eq(ThingRegisterMap::getProductId, productId));
+        // V90：只读当前生效版本（MAX(version_no)）；历史版本由管理端按版本查询，
+        // 解码口径随发布切换，旧帧仍可用历史版本复现。
+        List<ThingRegisterMap> rows = mapper.selectCurrent(productId);
         List<RegisterDef> defs = rows.stream()
                 .map(r -> new RegisterDef(r.getMetric(), r.getRegisterAddr(), r.getScale(),
                         r.getRegisterType()))

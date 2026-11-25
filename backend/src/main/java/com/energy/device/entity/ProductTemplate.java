@@ -46,6 +46,12 @@ public class ProductTemplate {
     @TableField(typeHandler = JsonbTypeHandler.class)
     private String thingModelJson;
 
+    /** 派生来源产品模板ID（同类设备接入时从父模板继承物模型与点位映射） */
+    private Long parentId;
+
+    /** 派生来源的物模型版本号（锁定继承口径） */
+    private Integer sourceVersionNo;
+
     /** 状态：1启用 0停用 */
     private Integer status;
 

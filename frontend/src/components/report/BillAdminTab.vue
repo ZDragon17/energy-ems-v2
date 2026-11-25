@@ -410,8 +410,9 @@ async function onClose(row: BillMonthly) {
     ).catch(() => false)
     if (!confirmed) return
     const updated = await closeMonthlyBill(row.id).catch((e: unknown) => {
-      // 复审 CT-02：封账 409（未结束月/金额漂移/口径不一致）与 422（meter_scope）在
-      // 全局 toast 2s 节流窗口内可能被吞，本地兜底显式提示（与 onConfirm 同模式）
+      // 复审 CT-02：封账 409（未结束月/金额漂移/口径不一致/Phase 1 计量丢弃）
+      // 与 422（meter_scope）在全局 toast 2s 节流窗口内可能被吞，
+      // 本地兜底显式提示后端原文（含"存在 N 帧遥测丢弃"时引导先补齐计量，与 onConfirm 同模式）
       const msg = e instanceof Error ? e.message : '封账失败，请稍后重试'
       ElMessage.error(msg)
       return null

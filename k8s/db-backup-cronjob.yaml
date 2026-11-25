@@ -1,8 +1,11 @@
-# 数据库备份 CronJob：每日 02:30 pg_dump（自定义格式，内置压缩）输出到 /backups。
+# 数据库备份 CronJob：每日 02:30 pg_dump -Fc（自定义格式，内置压缩）输出到 /backups。
+# 用 -Fc 而非 plain SQL+gzip：归档可直接被 deploy/verify-db-archive.{sh,ps1} 的
+# pg_restore 路径演练恢复（plain SQL 无法用 pg_restore，灾备链会断裂，部署门禁拦截）。
 # 复审 DOC-03：/backups 挂 PVC（k8s/db-backup-pvc.yaml）——原 emptyDir 演示形态
 # 输出随 Pod 丢弃，等于"有备份动作、零留存"的数据安全错觉。仍需另接异地/对象存储副本。
 # 凭据从既有 Secret energy-ems-secrets 的 DB_PASSWORD 注入，不落仓库。
-# 恢复：gunzip 后经 psql 导入，或 kubectl exec 进 postgres 容器 pg_restore。
+# 恢复：见 docs/platform-ops.md「升级、恢复与回退演练」——必须在隔离临时集群用
+# verify-db-archive 恢复，不要对生产库 in-place --clean（TimescaleDB chunk 触发器会撕裂 schema）。
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -41,7 +44,7 @@ spec:
                 - -c
                 - >
                   mkdir -p /backups &&
-                  pg_dump | gzip > "/backups/$PGDATABASE_$(date +%Y%m%d_%H%M%S).sql.gz" &&
+                  pg_dump -Fc -f "/backups/${PGDATABASE}_$(date +%Y%m%d_%H%M%S).dump" &&
                   echo "[db-backup] done" && ls -lh /backups
               volumeMounts:
                 - name: backups

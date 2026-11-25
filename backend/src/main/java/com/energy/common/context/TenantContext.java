@@ -106,15 +106,34 @@ public final class TenantContext {
      * <p>所有按 siteId 查询/写入的业务接口必须先过此守卫，防止越权读取他人站点数据
      * （前端路由 roles 仅是 UX，不构成安全边界）。</p>
      *
-     * @param siteId 业务站点ID；null 直接放行由参数校验兜底
+     * <p><b>语义陷阱（Phase 2.3）：</b>{@code null} 与 {@code 0L} 都会直接放行——
+     * null 表示"未绑定站点的全局记录"（如"全部站点"告警规则），0 表示"全局默认"
+     * （如 site_id=0 的默认电价方案）。这两者是<b>有意设计</b>，不是疏漏。
+     * 但如果调用方传入的是"本应非空却因上游缺陷变成 null"的 siteId，此处会误放行。
+     * 因此：<b>写路径/必须绑定站点的场景请改用 {@link #requireSiteVisible(Long)}</b>，
+     * 让"放行"成为需要显式申请的例外，而不是默认值。</p>
+     *
+     * @param siteId 业务站点ID；null/0 为全局记录，放行
      */
     public static void assertSiteVisible(Long siteId) {
-        if (siteId == null) {
+        if (siteId == null || siteId == 0L) {
             return;
         }
-        // siteId=0 表示全局默认（如全局电价方案/全局规则），不绑定具体站点，所有租户可见
-        if (siteId == 0L) {
-            return;
+        requireSiteVisible(siteId);
+    }
+
+    /**
+     * 严格站点守卫（Phase 2.3）：站点必须非空、非 0 且在当前用户可见集合内，否则拒绝。
+     *
+     * <p>用于新增的、必须绑定具体站点的写路径（账单生成、设备操作、收益重算等）。
+     * 与 {@link #assertSiteVisible} 的区别：本方法把"放行"从默认改为显式——
+     * 传 null 或 0 不再静默通过，从源头消除"未校验的 nullable siteId 误入放行分支"风险。</p>
+     *
+     * @param siteId 必须非空且非 0 的业务站点ID
+     */
+    public static void requireSiteVisible(Long siteId) {
+        if (siteId == null || siteId == 0L) {
+            throw new SecurityException("该操作必须指定有效站点");
         }
         Set<Long> visible = SITE_IDS.get();
         // null=超管（不限站点）；非空集合须包含目标站点

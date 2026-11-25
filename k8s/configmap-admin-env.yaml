@@ -2,11 +2,12 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  # 复审 LC-01：JVM 时区与 DB 会话时区（postgres PGTZ）一致，账单窗口不平移
-  TZ: "Asia/Shanghai"
   name: energy-admin-env
   namespace: energy-ems
 data:
+  # 复审 LC-01：JVM 时区与 DB 会话时区（postgres PGTZ）一致，账单窗口不平移。
+  # 注意：必须在 data 下——envFrom.configMapRef 只读 data，写在 metadata 会被静默忽略。
+  TZ: "Asia/Shanghai"
   DB_URL: "jdbc:postgresql://postgres:5432/energy_ems"
   DB_USER: "energy"
   REDIS_HOST: "redis"

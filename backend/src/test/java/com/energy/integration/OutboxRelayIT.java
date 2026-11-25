@@ -149,6 +149,24 @@ class OutboxRelayIT extends AbstractIT {
         assertEquals(0, outbox.renewLease(id, token), "租约过期续租 0 行（F2 双校验）");
     }
 
+    /** 残余 369 收口：发送前复验——租约在 renew 之后过期（挂起超窗口）→ assert 0 行。 */
+    @Test
+    void preSendLeaseRecheckRejectsExpiredLeaseAndStaleToken() {
+        long id = insertRow("create");
+        UUID token = UUID.randomUUID();
+        outbox.claimBatch(token);
+        // 租约未被 renew 覆盖前就在本测试中重现"renew 后挂起至过期"
+        assertEquals(1, outbox.renewLease(id, token), "续租成功");
+        assertEquals(1, outbox.assertLeaseValid(id, token), "续租有效期内复验通过");
+        jdbcTemplate.update("UPDATE work_order_event_outbox SET claimed_until = now() - interval '1 second' "
+                + "WHERE id = ?", id);
+        assertEquals(0, outbox.assertLeaseValid(id, token), "租约过期后发送前复验必须拒绝");
+        // 令牌被他实例换走也应拒绝
+        jdbcTemplate.update("UPDATE work_order_event_outbox SET claimed_until = now() + interval '60 seconds', "
+                + "claim_token = ? WHERE id = ?", UUID.randomUUID(), id);
+        assertEquals(0, outbox.assertLeaseValid(id, token), "令牌失配后发送前复验必须拒绝");
+    }
+
     /** 失败退避：scheduleRetry 后 next_attempt_at 被推迟 → 认领不到；令牌清空。 */
     @Test
     void retryBackoffDefersNextClaim() {

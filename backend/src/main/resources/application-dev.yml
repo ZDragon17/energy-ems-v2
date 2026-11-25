@@ -39,7 +39,8 @@ mqtt:
   username: ${MQTT_USERNAME:}
   password: ${MQTT_PASSWORD:}
   topic:
-    telemetry: energy/+/telemetry
+    # 第四段兼容真实 Modbus 网关携带的 FC03 起始寄存器地址
+    telemetry: energy/+/telemetry/#
 
 # dev 遥测模拟器：合成演示数据走真实上报管道（TelemetryService→批量落库/在线/告警）
 # 生产严禁开启：伪造遥测会毒化计费与收益输入（prod 已显式 false）

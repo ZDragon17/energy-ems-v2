@@ -244,6 +244,27 @@ jobs:
             frontend/test-results/
           retention-days: 7
 
+  # 部署链静态门禁（Phase 0.6）：把走查里反复出现的配置漂移做成可证伪检查。
+  # 纯标准库 Python，无额外依赖；本地同命令可跑：python3 scripts/check-deploy-config.py
+  deploy-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 部署链配置门禁
+        run: python3 scripts/check-deploy-config.py
+
+      - name: 容量配置门禁（容量基线参数漂移拦截）
+        run: python3 scripts/check-capacity-config.py
+
+      - name: 异地副本链自检（复制→校验→篡改检出→过期清理，无需 S3）
+        run: bash deploy/replicate-backup.sh --self-test
+
+      - name: 压测探针统计逻辑自检（百分位/断言，无需后端）
+        run: python3 scripts/capacity-probe.py --self-test
+
   # 监控规则校验（R07）：promtool check rules + promtool test rules
   # 用官方镜像跑，无需 runner 预装 promtool；规则语法与时序语义双验证
   monitoring-rules:
@@ -294,7 +315,7 @@ jobs:
   # 所有验证通过后，用已测试的 JAR 构建镜像。
   docker-image:
     runs-on: ubuntu-latest
-    needs: [build-test, frontend, browser-e2e, monitoring-rules, mobile]
+    needs: [build-test, frontend, browser-e2e, monitoring-rules, mobile, deploy-config]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -306,6 +327,11 @@ jobs:
         with:
           name: energy-admin-jar
           path: backend/target
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: energy-web-dist
+          path: frontend/dist
 
       # 复审 W4-01：GHCR 仓库引用必须全小写（OCI 规范），github.repository 原样是
       # ZDragon17/energy-ems——不转写 buildx 直接 invalid reference format，发布 job 永挂
@@ -328,3 +354,14 @@ jobs:
           tags: |
             ${{ env.IMAGE_REPO }}/energy-admin:latest
             ${{ env.IMAGE_REPO }}/energy-admin:${{ github.sha }}
+
+      # Phase 0.3：前端镜像化——k8s energy-web 不再用 hostPath 绑定开发机路径
+      - name: 构建并推送前端镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO }}/energy-web:latest
+            ${{ env.IMAGE_REPO }}/energy-web:${{ github.sha }}

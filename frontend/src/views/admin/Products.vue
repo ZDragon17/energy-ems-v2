@@ -21,11 +21,14 @@
           <StatusTag :value="row.status === 1 ? 'enabled' : 'disabled'" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="300" fixed="right">
+      <el-table-column label="操作" width="420" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openThingModel(row)">物模型</el-button>
           <el-button link type="primary" @click="openRegisterMap(row)">寄存器映射</el-button>
+          <el-button link type="primary" @click="openSunSpecMap(row)">SunSpec 点位</el-button>
           <template v-if="canManage">
+            <el-button link type="primary" @click="openDerive(row)">派生同类</el-button>
+            <el-button link type="primary" @click="openImport(row)">一键导入</el-button>
             <el-button link type="primary" @click="openProductDialog(row)">编辑</el-button>
             <el-button link type="danger" @click="onDeleteProduct(row)">删除</el-button>
           </template>
@@ -175,6 +178,81 @@
         <el-button type="primary" :loading="savingMap" @click="doSaveRegisterMap">保存映射</el-button>
       </div>
     </el-dialog>
+
+    <!-- SunSpec 模型点位映射（后端 V89/V90，按当前版本读写） -->
+    <el-dialog v-model="sunSpecVisible" :title="`SunSpec 点位映射 - ${current?.name ?? ''}`" width="760px" top="6vh">
+      <div class="model-meta">
+        按官方模型定义的点位名映射；模型定义与运行时 sunssf 由后端自动解析。
+      </div>
+      <el-table :data="sunSpecRows" size="small" border>
+        <el-table-column label="模型ID" width="110">
+          <template #default="{ row }">
+            <el-input-number v-model="row.modelId" :min="1" controls-position="right" style="width: 90px" />
+          </template>
+        </el-table-column>
+        <el-table-column label="官方点位名" min-width="140">
+          <template #default="{ row }"><el-input v-model="row.pointName" placeholder="如 W / Hz / WH" /></template>
+        </el-table-column>
+        <el-table-column label="项目 metric" min-width="150">
+          <template #default="{ row }"><el-input v-model="row.metric" placeholder="如 activePower" /></template>
+        </el-table-column>
+        <el-table-column label="量纲倍率(10^n)" width="150">
+          <template #default="{ row }">
+            <el-input-number v-model="row.unitScale" :min="-10" :max="10" controls-position="right" style="width: 120px" />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="80">
+          <template #default="{ $index }">
+            <el-button link type="danger" @click="sunSpecRows.splice($index, 1)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div class="model-actions">
+        <el-button @click="sunSpecRows.push({ modelId: 103, pointName: '', metric: '', unitScale: 0 })">添加点位</el-button>
+        <el-button type="primary" :loading="savingSunSpec" @click="doSaveSunSpec">保存映射</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 同类设备派生 -->
+    <el-dialog v-model="deriveVisible" :title="`派生同类产品 - ${current?.name ?? ''}`" width="520px">
+      <el-form :model="deriveForm" label-position="top">
+        <el-form-item label="源版本" required>
+          <el-select v-model="deriveForm.versionNo" style="width: 100%">
+            <el-option v-for="v in deriveVersions" :key="v.versionNo" :label="`v${v.versionNo}`" :value="v.versionNo" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="新产品名称" required>
+          <el-input v-model="deriveForm.name" placeholder="如 华为 SUN2000-50KTL（站点B）" />
+        </el-form-item>
+        <el-form-item label="厂商（留空继承）"><el-input v-model="deriveForm.manufacturer" /></el-form-item>
+        <el-form-item label="型号（留空继承）"><el-input v-model="deriveForm.model" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="deriveVisible = false">取消</el-button>
+        <el-button type="primary" :loading="deriving" @click="doDerive">派生</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 物模型 + 两套映射一键导入 -->
+    <el-dialog v-model="importVisible" :title="`一键导入 - ${current?.name ?? ''}`" width="760px" top="5vh">
+      <div class="model-meta">一次提交物模型与两套点位映射；发布为新产品版本。JSON 解析失败会在后端直接拒绝。</div>
+      <el-form label-position="top">
+        <el-form-item label="物模型 JSON">
+          <el-input v-model="importForm.modelJson" type="textarea" :rows="6" spellcheck="false" />
+        </el-form-item>
+        <el-form-item label="Modbus 寄存器映射 JSON 数组（可空）">
+          <el-input v-model="importForm.registerMaps" type="textarea" :rows="3" spellcheck="false" />
+        </el-form-item>
+        <el-form-item label="SunSpec 点位映射 JSON 数组（可空）">
+          <el-input v-model="importForm.sunSpecMaps" type="textarea" :rows="3" spellcheck="false" />
+        </el-form-item>
+        <el-form-item><el-checkbox v-model="importForm.force">跳过一致性校验强制导入</el-checkbox></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="importVisible = false">取消</el-button>
+        <el-button type="primary" :loading="importing" @click="doImport">导入并发布</el-button>
+      </template>
+    </el-dialog>
   </PageContainer>
 </template>
 
@@ -199,21 +277,27 @@ import {
   type ThingModel
 } from '@/utils/thingModel'
 import {
+  checkThingModelConsistency,
   createProduct,
   deleteProduct,
+  deriveProduct,
   getRegisterMap,
+  getSunSpecMap,
+  importThingModel,
   listDeviceTypes,
   listManufacturers,
   listProducts,
   listThingModelVersions,
   publishThingModel,
   saveRegisterMap,
+  saveSunSpecMap,
   updateProduct,
   validateThingModel,
   type DeviceType,
   type Manufacturer,
   type ProductTemplate,
   type RegisterMap,
+  type SunSpecPointMap,
   type ThingModelVersion
 } from '@/api/product'
 
@@ -244,6 +328,19 @@ const draftDirty = computed(() => draftJson.value !== baselineJson.value)
 const mapVisible = ref(false)
 const registers = ref<RegisterMap[]>([])
 const savingMap = ref(false)
+
+const sunSpecVisible = ref(false)
+const sunSpecRows = ref<SunSpecPointMap[]>([])
+const savingSunSpec = ref(false)
+
+const deriveVisible = ref(false)
+const deriveVersions = ref<ThingModelVersion[]>([])
+const deriveForm = ref({ versionNo: 1, name: '', manufacturer: '', model: '' })
+const deriving = ref(false)
+
+const importVisible = ref(false)
+const importForm = ref({ modelJson: '', registerMaps: '', sunSpecMaps: '', force: false })
+const importing = ref(false)
 
 const productVisible = ref(false)
 const savingProduct = ref(false)
@@ -444,6 +541,123 @@ async function doSaveRegisterMap() {
     ElMessage.success('寄存器映射已保存（5 分钟内生效到设备解码）')
   } finally {
     savingMap.value = false
+  }
+}
+
+async function openSunSpecMap(row: ProductTemplate) {
+  current.value = row
+  sunSpecRows.value = (await getSunSpecMap(row.id)) || []
+  sunSpecVisible.value = true
+}
+
+async function doSaveSunSpec() {
+  if (!current.value) return
+  for (const r of sunSpecRows.value) {
+    if (!r.pointName?.trim() || !r.metric?.trim()) {
+      ElMessage.warning('官方点位名与项目 metric 均不能为空')
+      return
+    }
+    if (!Number.isInteger(r.modelId) || r.modelId <= 0) {
+      ElMessage.warning('模型 ID 必须为正整数')
+      return
+    }
+  }
+  savingSunSpec.value = true
+  try {
+    sunSpecRows.value = (await saveSunSpecMap(current.value.id, sunSpecRows.value)) || []
+    ElMessage.success('SunSpec 点位映射已保存')
+  } finally {
+    savingSunSpec.value = false
+  }
+}
+
+async function openDerive(row: ProductTemplate) {
+  current.value = row
+  deriveVersions.value = await listThingModelVersions(row.id)
+  deriveForm.value = {
+    versionNo: deriveVersions.value[0]?.versionNo ?? 1,
+    name: `${row.name}（副本）`,
+    manufacturer: '',
+    model: ''
+  }
+  deriveVisible.value = true
+}
+
+async function doDerive() {
+  if (!current.value) return
+  if (!deriveForm.value.name.trim()) {
+    ElMessage.warning('新产品名称不能为空')
+    return
+  }
+  deriving.value = true
+  try {
+    const child = await deriveProduct({
+      parentId: current.value.id,
+      versionNo: deriveForm.value.versionNo,
+      name: deriveForm.value.name,
+      manufacturer: deriveForm.value.manufacturer || undefined,
+      model: deriveForm.value.model || undefined
+    })
+    ElMessage.success(`已派生产品 #${child.id}`)
+    deriveVisible.value = false
+    tableRef.value?.reload?.()
+  } finally {
+    deriving.value = false
+  }
+}
+
+function openImport(row: ProductTemplate) {
+  current.value = row
+  importForm.value = {
+    modelJson: row.thingModelJson || '',
+    registerMaps: '',
+    sunSpecMaps: '',
+    force: false
+  }
+  importVisible.value = true
+}
+
+function parseJsonArray(text: string, label: string): unknown[] | null {
+  if (!text?.trim()) return []
+  try {
+    const parsed = JSON.parse(text)
+    if (!Array.isArray(parsed)) {
+      ElMessage.warning(`${label} 必须是 JSON 数组`)
+      return null
+    }
+    return parsed
+  } catch {
+    ElMessage.warning(`${label} 不是合法 JSON`)
+    return null
+  }
+}
+
+async function doImport() {
+  if (!current.value) return
+  const registersJson = parseJsonArray(importForm.value.registerMaps, '寄存器映射')
+  const sunSpecJson = parseJsonArray(importForm.value.sunSpecMaps, 'SunSpec 映射')
+  if (registersJson === null || sunSpecJson === null) return
+
+  importing.value = true
+  try {
+    if (!importForm.value.force) {
+      const issues = await checkThingModelConsistency(current.value.id, importForm.value.modelJson)
+      if (issues?.length) {
+        ElMessage.warning(`一致性预检未通过：${issues.join('；')}；可勾选强制导入`)
+        return
+      }
+    }
+    const version = await importThingModel(current.value.id, {
+      modelJson: importForm.value.modelJson,
+      registerMaps: registersJson as RegisterMap[],
+      sunSpecMaps: sunSpecJson as SunSpecPointMap[],
+      force: importForm.value.force
+    })
+    ElMessage.success(`导入并发布 v${version.versionNo}`)
+    importVisible.value = false
+    tableRef.value?.reload?.()
+  } finally {
+    importing.value = false
   }
 }
 </script>

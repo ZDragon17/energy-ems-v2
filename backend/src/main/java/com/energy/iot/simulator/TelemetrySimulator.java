@@ -159,6 +159,9 @@ public class TelemetrySimulator {
             node.put("metric", metric);
             node.put("value", value);
             node.put("ts", System.currentTimeMillis());
+            // 回环自让位防护（TECH-DEBT 残余 370 行收口）：标记本帧来自模拟器，
+            // 经 MQTT 回来后入站处理器据此走 simulator 源，不给自己写 600s 让位标记。
+            node.put("_src", "sim");
             byte[] payload = objectMapper.writeValueAsBytes(node);
             mqttOutboundChannel.send(MessageBuilder.withPayload(payload)
                     .setHeader(MqttHeaders.TOPIC, "energy/" + sn + "/telemetry")

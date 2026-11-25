@@ -76,6 +76,8 @@ public final class ModuleAccessRules {
             any("/api/dashboard/evcs-*", "evcs"),
             any("/api/dashboard/chargers", "evcs"),
             any("/api/evcs/**", "evcs", ADMIN),
+            // OCPP 充电桩配置与远程命令：随光储充模块，控制器另有 admin 角色 + requireSiteVisible 站点守卫
+            any("/api/ocpp/**", "evcs", ADMIN),
             // 站点就绪度清单（站点管理页的引导）：随资产积木（asset）与平台管理（admin）
             any("/api/dashboard/site-readiness", "asset", ADMIN),
             any("/api/dashboard/site-readiness/signoffs", "asset", ADMIN),

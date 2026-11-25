@@ -66,7 +66,9 @@ public class ChargeSessionService {
         List<Map<String, Object>> chargers = jdbc.queryForList(
                 "SELECT d.id AS device_id, d.sn, d.tenant_id, d.site_id "
                         + "FROM device_instance d JOIN product_template p ON p.id = d.product_id "
-                        + "WHERE d.deleted = 0 AND p.category = 'charger'");
+                        // OCPP 桩由 ocpp_transaction 事务权威结算，禁止遥测推断双计费（§8.4）；
+                        // modbus/mqtt/sunspec 设备 protocol 非 ocpp，行为零变化。
+                        + "WHERE d.deleted = 0 AND p.category = 'charger' AND d.protocol <> 'ocpp'");
         for (Map<String, Object> ch : chargers) {
             try {
                 tx.executeWithoutResult(txStatus -> driveOne(ch));
@@ -166,6 +168,25 @@ public class ChargeSessionService {
      * 0 行表示在该语句的快照中有新正功率帧，或该会话已经结算。
      */
     private void finish(ChargeSession c, LocalDateTime endTime, BigDecimal endKwh, String reason) {
+        // 残余 368/371 收口（ChargeSettlementSnapshotIT 实证：旧逻辑 updated=1 错结算）：
+        // PostgreSQL READ COMMITTED 下 UPDATE 阻塞等行锁时，EPQ 只重查被更新行，
+        // 不会重查 WHERE 里的 NOT EXISTS 子查询——等锁期间提交的新帧对语句快照不可见。
+        // 修复：先 SELECT ... FOR UPDATE 锁住会话行（等锁在此发生），拿到锁后用【独立连接】
+        // 以新快照复查最近正功率帧——能看到等锁期间已提交的帧；有新帧则放弃结算。
+        try {
+            jdbc.queryForObject("SELECT id FROM charge_session WHERE id = ? AND status = 'charging' FOR UPDATE",
+                    Long.class, c.getId());
+        } catch (org.springframework.dao.EmptyResultDataAccessException e) {
+            log.info("charge session finish skipped (row gone or already finished): sn={} session={}",
+                    c.getDeviceSn(), c.getId());
+            return;
+        }
+        if (hasFreshPositivePowerAfterLock(c.getDeviceSn())) {
+            log.info("charge session finish skipped (fresh frame seen after row lock): sn={} session={}",
+                    c.getDeviceSn(), c.getId());
+            return;
+        }
+
         BigDecimal start = c.getStartKwh() == null ? BigDecimal.ZERO : c.getStartKwh();
         BigDecimal end = endKwh == null ? BigDecimal.ZERO : endKwh;
         BigDecimal kwh = end.subtract(start);
@@ -184,6 +205,30 @@ public class ChargeSessionService {
         } else {
             log.info("charge session finish skipped (evidence changed or already finished): sn={} session={}",
                     c.getDeviceSn(), c.getId());
+        }
+    }
+
+    /**
+     * 会话行锁之后用【独立连接新快照】复查最近 ZERO_CONFIRM_MINUTES 内是否有正功率帧。
+     * 与事务内 jdbc（语句快照）不同，独立连接能看到等锁期间其他事务已提交的帧，
+     * 从而堵住 EPQ 不重查 NOT EXISTS 子查询的窗口。查询异常按"有新帧"保守处理
+     * （宁可本轮不结算、下轮再判，也不在证据不明时结算金额）。
+     */
+    private boolean hasFreshPositivePowerAfterLock(String sn) {
+        try (java.sql.Connection fresh = jdbc.getDataSource().getConnection();
+             java.sql.PreparedStatement ps = fresh.prepareStatement(
+                     "SELECT EXISTS (SELECT 1 FROM device_telemetry WHERE device_sn = ? "
+                             + "AND metric = 'chargingPower' AND value > 0 AND time >= ?)")) {
+            fresh.setReadOnly(true);
+            ps.setString(1, sn);
+            ps.setTimestamp(2, Timestamp.valueOf(LocalDateTime.now().minusMinutes(ZERO_CONFIRM_MINUTES)));
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        } catch (java.sql.SQLException e) {
+            log.warn("fresh-frame recheck failed, skip settlement conservatively: sn={} cause={}",
+                    sn, e.getMessage());
+            return true;
         }
     }
 
@@ -217,6 +262,61 @@ public class ChargeSessionService {
             return b;
         }
         return o instanceof Number n ? BigDecimal.valueOf(n.doubleValue()) : BigDecimal.ZERO;
+    }
+
+    /**
+     * OCPP 事务结算（T04 唯一入账出口，由 OcppBillingBridge 调用）。
+     *
+     * <p>复用 {@link #pricingAt(Long, java.time.LocalDate)} 的 evcs_pricing 计价口径，
+     * 不复制计费逻辑；账期锁由 OcppBillingBridge 前置判定。写一条 finished 会话供
+     * 现有账单/收益报表读取，与 ocpp_transaction 并存而非两套计费。</p>
+     *
+     * @param tenantId  租户ID
+     * @param siteId    站点ID
+     * @param deviceId  设备ID
+     * @param sn        设备序列号
+     * @param start     开始时间（UTC）
+     * @param end       结束时间（UTC）
+     * @param startKwh  起始累计读数（kWh）
+     * @param endKwh    结束累计读数（kWh）
+     * @param stopReason 停止原因（OCPP stoppedReason）
+     * @return 新建 charge_session 主键
+     */
+    public Long settleFromOcpp(Long tenantId, Long siteId, Long deviceId, String sn,
+                               LocalDateTime start, LocalDateTime end, BigDecimal startKwh,
+                               BigDecimal endKwh, String stopReason) {
+        BigDecimal from = startKwh == null ? BigDecimal.ZERO : startKwh;
+        BigDecimal to = endKwh == null ? BigDecimal.ZERO : endKwh;
+        BigDecimal kwh = to.subtract(from);
+        if (kwh.signum() < 0) {
+            // 与遥测口径一致：跨日累计清零时只计结束侧读数（宁可少计）
+            kwh = to;
+        }
+        BigDecimal[] prices = pricingAt(siteId, end.toLocalDate());
+        BigDecimal elec = kwh.multiply(prices[0]).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal svc = kwh.multiply(prices[1]).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal total = elec.add(svc);
+
+        ChargeSession session = new ChargeSession();
+        session.setTenantId(tenantId);
+        session.setSiteId(siteId);
+        session.setDeviceId(deviceId);
+        session.setDeviceSn(sn);
+        session.setStatus(ChargeSession.STATUS_FINISHED);
+        session.setStartTime(start);
+        session.setEndTime(end);
+        session.setStartKwh(from);
+        session.setEndKwh(to);
+        session.setEnergyKwh(kwh.setScale(2, RoundingMode.HALF_UP));
+        session.setElecFee(elec);
+        session.setServiceFee(svc);
+        session.setTotalFee(total);
+        // stop_reason 列宽 16：OCPP stoppedReason 可能更长，按既有列宽截断
+        session.setStopReason(stopReason == null ? "ocpp" :
+                (stopReason.length() > 16 ? stopReason.substring(0, 16) : stopReason));
+        sessionMapper.insert(session);
+        log.info("OCPP 事务入账: sn={} session={} kWh={} fee={}", sn, session.getId(), kwh, total);
+        return session.getId();
     }
 
     // ==================== 查询 API ==================

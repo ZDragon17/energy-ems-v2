@@ -6,6 +6,7 @@ import com.energy.common.support.LeaseLock;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +39,7 @@ public class AlertTimeoutRecoveryJob {
 
     private final AlertRecordMapper alertRecordMapper;
     private final LeaseLock leaseLock;
+    private final JdbcTemplate jdbc;
 
     /**
      * 每 5 分钟执行一次：恢复停报超时的活动告警。
@@ -64,7 +66,18 @@ public class AlertTimeoutRecoveryJob {
         int n = 0;
         for (AlertRecord r : stale) {
             try {
+                // 残余 368 行收口：recoverTimeoutAtomic 的 NOT EXISTS 子查询在
+                // READ COMMITTED 等行锁时不重查（EPQ 只重查被更新行），窗口内恢复上报
+                // 的设备可能被误恢复。锁告警行后用独立连接新快照复查，看到新帧即跳过。
+                jdbc.queryForObject("SELECT id FROM alert_record WHERE id = ? AND recover_time IS NULL FOR UPDATE",
+                        Long.class, r.getId());
+                if (deviceReportedRecently(r.getDeviceId())) {
+                    log.debug("alert timeout recovery skipped (device reported during lock wait): id={}", r.getId());
+                    continue;
+                }
                 n += alertRecordMapper.recoverTimeoutAtomic(r.getId(), now);
+            } catch (org.springframework.dao.EmptyResultDataAccessException skip) {
+                // 已被并发路径恢复
             } catch (Exception e) {
                 // 逐条边界：一条锁超时/慢查询不中断本轮剩余恢复（下轮 5min 重扫自愈）
                 log.warn("alert timeout recovery failed for id={}: {}", r.getId(), e.getMessage());
@@ -73,6 +86,32 @@ public class AlertTimeoutRecoveryJob {
         if (n > 0) {
             log.info("alert timeout recovery: {} record(s) auto-recovered (device offline > {}min)",
                     n, OFFLINE_THRESHOLD_MINUTES);
+        }
+    }
+
+    /**
+     * 锁告警行后用独立连接（新快照）复查关联设备最近是否恢复上报。
+     * 独立连接能看到等锁期间已提交的帧，堵住 NOT EXISTS 子查询的旧快照窗口。
+     * 查询异常按"已恢复"保守处理（宁可本轮不恢复，下轮重扫）。
+     */
+    private boolean deviceReportedRecently(Long deviceId) {
+        if (deviceId == null) {
+            return false;
+        }
+        try (java.sql.Connection fresh = jdbc.getDataSource().getConnection();
+             java.sql.PreparedStatement ps = fresh.prepareStatement(
+                     "SELECT EXISTS (SELECT 1 FROM device_telemetry t "
+                             + "JOIN device_instance d ON d.sn = t.device_sn "
+                             + "WHERE d.id = ? AND t.time >= NOW() - INTERVAL '30 MINUTES')")) {
+            fresh.setReadOnly(true);
+            ps.setLong(1, deviceId);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        } catch (java.sql.SQLException e) {
+            log.warn("device-recent-report recheck failed, skip recovery conservatively: deviceId={} cause={}",
+                    deviceId, e.getMessage());
+            return true;
         }
     }
 }

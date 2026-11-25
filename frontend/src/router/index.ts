@@ -159,6 +159,13 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'admin', title: '产品物模型', icon: 'Cpu', roles: ['admin'], keepAlive: true }
       },
       {
+        // OCPP 2.0.1 充电桩：绑定 / 密钥 / 远程命令 / 事务与回执
+        path: 'admin/ocpp',
+        name: 'AdminOcppChargers',
+        component: () => import('@/views/admin/OcppChargers.vue'),
+        meta: { module: 'admin', title: '充电桩(OCPP)', icon: 'ChargingStation', roles: ['admin'], keepAlive: true }
+      },
+      {
         // 产品目录上游维度（V65）：设备类型 + 厂商品牌共享目录维护面（写仅超管）
         path: 'admin/device-types',
         name: 'AdminDeviceTypes',

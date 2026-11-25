@@ -30,7 +30,15 @@
 - 语义：Redis 故障**只丢实时状态缓存**（SOC/功率卡片短暂陈旧），遥测落库主链路零影响
 - 验证：TelemetryAlertFlowIT 回归（断路器存在不影响正常路径）
 
-`deploy/backup-rotation.ps1` 生成 PostgreSQL 自定义格式备份，检查归档目录并轮转 30 天。生产凭据通过 `PGPASSWORD` 提供，按目标环境配置备份计划。
+`deploy/backup-rotation.ps1`（Windows 计划任务）与 `k8s/db-backup-cronjob.yaml`（k8s CronJob）都生成 PostgreSQL **custom-format**（`-Fc`）备份，检查归档目录并轮转 30 天。生产凭据通过 `PGPASSWORD` / Secret 提供，按目标环境配置备份计划。
+
+**本地备份 ≠ 灾备**：备份落 PVC（单节点）在节点/机房故障时会与系统一起丢失。第二故障域由 `k8s/db-backup-offsite-cronjob.yaml`（02:45，本地备份之后独立执行）推到 S3 兼容对象存储（MinIO/AWS S3/COS），附 SHA-256 清单，异地保留 90 天（长于本地 30 天）。凭据 `OFFSITE_S3_*` 从 Secret 注入，`.env.example` 留空即关闭异地链（单机房演示形态）。`deploy/replicate-backup.sh` 提供可插拔后端（local 挂载点 / s3 命令注入）与 `--self-test`（CI 每次跑，验证复制→校验→篡改检出→过期清理），生产环境须按 `docs/platform-ops.md` 配好对象存储后开启异地 Job。
+
+**异地副本必须验证可恢复，不是文件存在即可**：季度演练时把异地副本拉回本地，用同样的 `verify-db-archive.sh` 走隔离集群恢复 + `restore-check.sql` 断言（2026-11-25 实测：从异地副本恢复 flyway=73、5 项断言全过、28 秒）。
+
+**为什么必须是 `-Fc`**：恢复演练脚本走 `pg_restore` 路径，只认 custom-format 归档；plain SQL+gzip 无法被演练脚本恢复，等于"有备份动作、无恢复能力"。`scripts/check-deploy-config.py`（CI `deploy-config` job）已加门禁拦截这类漂移。
+
+**恢复演练不是可选项**：每季度、每次升级前后、以及任何备份链变更后执行。两个平台脚本任选其一（Windows 用 `.ps1`、Linux/macOS/CI 用 `.sh`），两者等价。业务断言统一在 `deploy/restore-check.sql`。
 
 ### 升级、恢复与回退演练
 
@@ -40,11 +48,27 @@
 4. 用证据目录下 `pgdata` 重启升级前的临时集群，继续绑定本机地址。TimescaleDB 集群启动时需再次传入 `-c shared_preload_libraries=timescaledb`。归档恢复跳过原对象所有权和授权，使用旧应用的账号读回时，先为隔离库配置该角色和所需权限。将旧应用包指向隔离库，验证健康和业务读回，记录恢复耗时和恢复的数据时间点，与交付约定的 RTO、RPO 核对。生产回退前冻结新写入，保存升级后归档，核对切换后新增的业务流水，经现场发布负责人批准后再切换。
 
 ```powershell
+# Windows（PowerShell）
 .\deploy\verify-db-archive.ps1 -PgBin 'C:\pgsql\bin' -Archive 'D:\rehearsal\before.dump' `
-    -EvidenceDir 'D:\rehearsal' -ExpectedVersion 80 -TimescaleVersion '2.32.0'
+    -EvidenceDir 'D:\rehearsal' -ExpectedVersion 80 -TimescaleVersion '2.32.0' `
+    -SourceJobRole energy -CheckSql '.\deploy\restore-check.sql'
 ```
 
-示例版本来自本机演练。运行时使用实际归档、Flyway 版本及 TimescaleDB 版本，`EvidenceDir` 指向已存在的隔离目录。
+```bash
+# Linux / macOS / CI（bash）
+./deploy/verify-db-archive.sh \
+    --pgbin /usr/lib/postgresql/16/bin \
+    --archive /backups/energy_ems_20260101.dump \
+    --evidence-dir /tmp/restore-evidence \
+    --expected-version 87 \
+    --timescale-version 2.32.0 \
+    --source-job-role energy \
+    --check-sql deploy/restore-check.sql
+```
+
+- **必须给 `-SourceJobRole` / `--source-job-role`**：源库有自定义作业属主（本机是 `energy`）时，隔离集群缺该角色会让 `pg_restore` 在 COPY `bgw_job` 阶段失败。脚本以 `NOLOGIN` 建出这些角色。
+- **禁止 in-place 恢复**：不要对现有库用 `pg_restore --clean`。TimescaleDB hypertable 的 `_timescaledb_internal._hyper_*` chunk 触发器在重建时大量报 `relation does not exist`（实测 164 处），并最终造成 Flyway 历史与 schema 状态撕裂。必须在全新隔离集群恢复。
+- 示例版本来自本机演练。运行时使用实际归档、Flyway 版本及 TimescaleDB 版本，`EvidenceDir` 指向已存在的隔离目录。脚本成功后会打印证据目录与 `flyway=<v> failedMigrations=0`，失败则退出码非 0 并打印原因。
 
 **多活/读写分离/WAL-G**：生产基础设施项，依赖部署环境（PLAN 启动条件 2）。单库阶段不建议预建——拆库时按 ADR 决策。
 

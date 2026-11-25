@@ -14,7 +14,8 @@
 | `postgres.yaml` | TimescaleDB StatefulSet + PVC 20Gi |
 | `redis.yaml` | Redis 7 StatefulSet + PVC 5Gi |
 | `kafka.yaml` | Kafka KRaft 单节点 StatefulSet + PVC 20Gi |
-| `db-backup-cronjob.yaml` | 数据库备份 CronJob（每日 02:30 pg_dump，输出挂 `db-backup-pvc` 留存；仍需另接异地副本） |
+| `db-backup-cronjob.yaml` | 数据库备份 CronJob（每日 02:30 pg_dump `-Fc`，输出挂 `db-backup-pvc` 留存 30 天） |
+| `db-backup-offsite-cronjob.yaml` | 异地副本 CronJob（每日 02:45 把当天 .dump + SHA-256 清单推到 S3 兼容对象存储异地保留 90 天；凭据走 Secret，未配置 `.env.example` 的 `OFFSITE_S3_*` 时不生效） |
 | `db-backup-pvc.yaml` | 备份留存卷（5Gi RWO；集群无默认 StorageClass 时按需补 storageClassName） |
 | `emqx.yaml` | EMQX 5 StatefulSet + PVC 5Gi + ConfigMap 挂载 |
 | `energy-admin.yaml` | 后端 Deployment + Service（port 8080 → targetPort 8082） |
@@ -26,8 +27,11 @@
 - Kubernetes 集群（Kind/Minikube/真机均可），默认 StorageClass 可用
 - 镜像：
   - `energy-admin:latest` —— `cd backend && mvn verify && docker build -t energy-admin:latest .`
-  - 其余镜像均为公共镜像（timescaledb/redis/kafka/emqx/nginx）
-- 前端产物：`cd frontend && npm ci && npm run build`（dist 挂载见 energy-web.yaml hostPath）
+  - `energy-web:latest` —— `cd frontend && npm ci && npm run build && docker build -t energy-web:latest .`
+    或直接用 CI 推送的 `ghcr.io/<repo>/energy-web:latest`（dist 已内嵌，无需 hostPath）
+  - 其余镜像均为公共镜像（timescaledb/redis/kafka/emqx）
+- 前端产物：CI 在 `npm run build` 后把 dist 打进 `energy-web` 镜像；本地自建同理，
+  k8s 清单不再绑定任何开发机路径。
 
 ## 部署步骤
 
@@ -66,7 +70,7 @@ kubectl wait --for=condition=ready pod -l app=energy-web -n energy-ems --timeout
 | 凭据 | .env 插值 | Secret + ConfigMap |
 | 配置挂载 | bind mount 文件 | ConfigMap |
 | 健康检查 | healthcheck | liveness/readinessProbe |
-| 前端产物 | bind mount ./frontend/dist | hostPath（本地调试）或镜像内嵌 |
+| 前端产物 | bind mount ./frontend/dist | 内嵌 dist 的 energy-web 镜像（nginx 配置仍由 ConfigMap 挂载） |
 
 ## 回滚
 

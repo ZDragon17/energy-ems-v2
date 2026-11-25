@@ -172,9 +172,19 @@ public class TelemetryService {
         // 整批好帧回灌队尾反复炸批，队列只进不出直至打满开始丢帧（毒帧冻结管道）。
         // HTTP 路径已过 @Valid，此处二次校验幂等无感。
         validateFrame(req);
-        // 校验注册并入批量缓冲（未知 SN 直接拒绝）
-        if (!telemetryBuffer.offer(req)) {
+        // 校验注册并入批量缓冲；区分"未注册"（404）与"队列满丢弃"（507，触发上游重发）。
+        // Phase 1 诚实化：不再对丢弃返回成功——见十维度走查报告维度 1。
+        TelemetryBuffer.OfferResult offered = telemetryBuffer.offerWithStatus(req);
+        if (offered == TelemetryBuffer.OfferResult.UNKNOWN_DEVICE) {
             throw new BusinessException(404, "设备未注册: " + req.getSn());
+        }
+        if (offered == TelemetryBuffer.OfferResult.DROPPED_QUEUE_FULL) {
+            if ("simulator".equals(source)) {
+                // 模拟器是内存数据源，丢弃不影响正确性（下一拍重算即可），吞掉避免中断演示
+                log.debug("event=simulator.telemetry.dropped sn={} metric={}", req.getSn(), req.getMetric());
+                return;
+            }
+            throw new BusinessException(507, "遥测缓冲已满，本帧未持久化，请重发: " + req.getSn());
         }
         if (!"simulator".equals(source)) {
             markYield(req.getSn());

@@ -38,5 +38,8 @@ public class StrategyEvaluation {
 
     private String detailJson;
 
+    /** 评估输入指纹（SHA-256）：与 strategy_id 组成唯一索引，防双实例重复评估（V88） */
+    private String inputFingerprint;
+
     private LocalDateTime createTime;
 }

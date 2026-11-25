@@ -8,6 +8,7 @@ import com.energy.iot.bus.TelemetryBusPublisher;
 import com.energy.iot.protocol.DeviceContext;
 import com.energy.iot.protocol.ProtocolCodec;
 import com.energy.iot.protocol.ProtocolRegistry;
+import com.energy.iot.protocol.PayloadCompressionUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -40,6 +41,7 @@ public class TelemetryInboundHandler implements MessageHandler {
     private final ProtocolRegistry protocolRegistry;
     private final DeviceProtocolCache deviceProtocolCache;
     private final BusinessMetrics metrics;
+    private final PayloadCompressionUtil compressionUtil;
 
     /** 消息总线发布器（energy.bus.enabled=true 时注入；关闭时为 null → 直连落库） */
     private final ObjectProvider<TelemetryBusPublisher> busPublisherProvider;
@@ -87,6 +89,9 @@ public class TelemetryInboundHandler implements MessageHandler {
         String topic = message.getHeaders().get(MqttHeaders.RECEIVED_TOPIC, String.class);
         metrics.mqttInboundReceived();
         try {
+            // 设备端压缩上报：先按 topic 第五段 / magic byte 解压，再做协议路由。
+            // 超限或解压失败 fail-closed，压缩字节绝不流向 codec 猜测。
+            byte[] plain = compressionUtil.decompress(bytes, encodingFromTopic(topic));
             String sn = snFromTopic(topic);
             DeviceProtocolCache.DeviceIdentity identity = deviceProtocolCache.identityOf(sn);
             if (identity != null && "iec104".equalsIgnoreCase(identity.protocol())
@@ -96,10 +101,17 @@ public class TelemetryInboundHandler implements MessageHandler {
                 }
                 return;
             }
+            // 真实 Modbus 设备的 FC03 响应帧不含起始寄存器地址：网关在 topic
+            // 第四段携带（energy/{sn}/telemetry/{start}）。缺失时由协议层 fail-closed。
+            Integer frameStart = frameStartFromTopic(topic);
             DeviceContext ctx = identity == null
-                    ? DeviceContext.of(sn, null)
-                    : DeviceContext.of(sn, identity.protocol(), null, null, identity.productId());
-            reportFrames(decodeFrames(bytes, ctx));
+                    ? DeviceContext.of(sn, null, null, null, null, frameStart)
+                    : DeviceContext.of(sn, identity.protocol(), null, null, identity.productId(), frameStart);
+            // 模拟器 mqttPublish 回环自让位防护（TECH-DEBT 残余 370 行收口）：
+            // 模拟器自发帧带内部标记 _src=sim，经 broker 回来后按 simulator 源处理，
+            // 不写 600s 让位标记，避免 dev 环境模拟数据被自己挤断流。
+            boolean simulatorLoopback = isSimulatorLoopback(plain);
+            reportFrames(decodeFrames(plain, ctx), simulatorLoopback);
         } catch (Exception e) {
             log.error("handle mqtt telemetry failed, topic={}, payloadBytes={}",
                     topic, bytes.length, e);
@@ -111,7 +123,14 @@ public class TelemetryInboundHandler implements MessageHandler {
      * 未发布的余量回退直连（已入 Kafka 的帧直连会双写双计）；
      * 总线关闭时保持历史直连行为。
      */
-    private void reportFrames(List<TelemetryFrame> frames) {
+    private void reportFrames(List<TelemetryFrame> frames, boolean simulatorLoopback) {
+        // 模拟器回环帧不进 Kafka 总线（避免跨实例让位信号扩散），直接按 simulator 源落库。
+        if (simulatorLoopback) {
+            for (TelemetryFrame frame : frames) {
+                telemetryService.reportFromSimulator(toRequest(frame));
+            }
+            return;
+        }
         TelemetryBusPublisher publisher = busPublisherProvider.getIfAvailable();
         if (publisher != null) {
             int published = publisher.publishAll(frames);
@@ -128,6 +147,16 @@ public class TelemetryInboundHandler implements MessageHandler {
         for (TelemetryFrame frame : frames) {
             telemetryService.report(toRequest(frame));
         }
+    }
+
+    /**
+     * 识别模拟器回环帧：payload 根节点含 "_src"="sim"。
+     * 用轻量文本匹配而非完整解析——这里仅做路由判定，真正的解码仍走 ProtocolCodec；
+     * 要求精确匹配 JSON 字符串片段，避免误伤真实设备 payload 中的普通字段值。
+     */
+    private boolean isSimulatorLoopback(byte[] bytes) {
+        String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        return text.contains("\"_src\"") && text.contains("\"sim\"");
     }
 
     /**
@@ -179,6 +208,41 @@ public class TelemetryInboundHandler implements MessageHandler {
         }
         String[] parts = topic.split("/");
         return parts.length >= 2 ? parts[1] : "";
+    }
+
+    /** topic 第五段编码标记（gz/def），无标记时由解压工具按 magic byte 识别。 */
+    private String encodingFromTopic(String topic) {
+        if (topic == null) {
+            return null;
+        }
+        String[] parts = topic.split("/");
+        if (parts.length >= 5) {
+            return parts[4];
+        }
+        // 四段 topic 的第四段本意是 frameStart；非数字时兼容当作编码标记
+        if (parts.length == 4 && !parts[3].matches("\\d+")) {
+            return parts[3];
+        }
+        return null;
+    }
+
+    /**
+     * topic energy/{sn}/telemetry/{start} 第四段取 Modbus 帧起始地址。
+     * 旧 3 段 topic 及非法段返回 null（走原有紧凑布局协议，或由协议层拒绝）。
+     */
+    private Integer frameStartFromTopic(String topic) {
+        if (topic == null) {
+            return null;
+        }
+        String[] parts = topic.split("/");
+        if (parts.length < 4) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(parts[3]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private byte[] toBytes(Object payload) {

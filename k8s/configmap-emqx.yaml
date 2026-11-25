@@ -19,6 +19,11 @@ data:
       data_dir = "/opt/emqx/data"
     }
 
+    # 显式报文上限：与后端 mqtt.max-packet-bytes（默认 64KB）对齐
+    mqtt {
+      max_packet_size = 64KB
+    }
+
     include "/opt/emqx/etc/emqx-auth.hocon"
   emqx-auth.hocon: |
     # EMQX 5 设备认证/授权配置：对接 energy-admin 的 HTTP 回调（EmqxHookController）。

@@ -225,8 +225,27 @@ public class StrategyService {
                 .multiply(BigDecimal.valueOf(100)));
         e.setSampleDays(sampleDays);
         e.setDetailJson(detailJson);
-        evaluationMapper.insert(e);
-        return e;
+        // V88：从明细提取输入指纹写入独立列，供唯一索引在 DB 层物理去重。
+        // 明细由 Job 用 detail(fingerprint, ...) 构造，必含 inputFingerprint 字段。
+        e.setInputFingerprint(extractFingerprint(detailJson));
+        int inserted = evaluationMapper.insertIdempotent(e);
+        // 双实例并发评估同一输入：唯一索引使后到者插入 0 行，返回 null 表示未落库。
+        return inserted > 0 ? e : null;
+    }
+
+    /** 从审计明细 JSON 取 inputFingerprint；非法或无指纹返回 null（不进唯一索引）。 */
+    private String extractFingerprint(String detailJson) {
+        if (detailJson == null || detailJson.isBlank()) {
+            return null;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode node =
+                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(detailJson);
+            com.fasterxml.jackson.databind.JsonNode fp = node.get("inputFingerprint");
+            return fp == null || fp.isNull() ? null : fp.asText();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**

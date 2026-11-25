@@ -211,6 +211,13 @@ public class StrategyEvaluationJob {
         StrategyEvaluation record = strategyService.evaluate(target.getId(), window.start(), window.end(), days,
                 baselineEst.windowArbitrage(), targetEst.windowArbitrage(),
                 toJson(detail(fingerprint, inputs, targetEst, baselineEst)));
+        if (record == null) {
+            // V88：双实例并发评估同一输入，唯一索引使本实例未落库（另一实例已评估）。
+            metrics.strategyEvalSkipped("dedup-by-unique-index");
+            log.debug("策略评估被唯一索引去重（另一实例已评估相同输入）, siteId={}, targetId={}",
+                    siteId, target.getId());
+            return false;
+        }
         metrics.strategyEvaluated();
         log.info("策略离线评估落库: siteId={}, targetId={}, baseline={}, window=[{},{}], "
                         + "baseline={}元, target={}元, improvement={}%",

@@ -43,6 +43,8 @@ public class ThingModelService {
 
     private final ThingModelVersionMapper versionMapper;
     private final ThingRegisterMapMapper registerMapMapper;
+    private final SunSpecPointMapService sunSpecPointMapService;
+    private final ThingPointMapFacade thingPointMapFacade;
     private final ProductTemplateMapper productTemplateMapper;
     private final ObjectMapper objectMapper;
     private final ClusterSignals clusterSignals;
@@ -134,6 +136,11 @@ public class ThingModelService {
             throw new BusinessException(409, "物模型并发发布冲突（version_no=" + version.getVersionNo()
                     + "），请重试");
         }
+        // V90：模型版本与点位映射版本同口径——把当前生效映射复制为新版本快照，
+        // 旧版本映射保持不动，历史帧可用 (productId, versionNo) 复现解码口径。
+        snapshotRegisterMapToVersion(productId, version.getVersionNo());
+        sunSpecPointMapService.snapshotToVersion(productId, version.getVersionNo());
+
         // 单一事实源收口：发布内容同步回写产品模板草稿（与版本快照同事务）。
         // 前端草稿读 product_template.thing_model_json，不回写会导致发布后草稿回退到旧模型。
         ProductTemplate product = productTemplateMapper.selectById(productId);
@@ -143,6 +150,8 @@ public class ThingModelService {
         product.setThingModelJson(modelJson);
         product.setUpdateTime(LocalDateTime.now());
         productTemplateMapper.updateById(product);
+        // 短码表随版本发布失效（同事务提交后生效）
+        thingPointMapFacade.evict(productId);
         log.info("thing model published: product={}, version={}, compat={}",
                 productId, version.getVersionNo(), compatNote == null ? "兼容" : compatNote);
         return version;
@@ -196,22 +205,45 @@ public class ThingModelService {
                 throw new BusinessException("寄存器地址重复映射: " + m.getRegisterAddr() + " (" + m.getMetric() + ")");
             }
         }
+        // V90：写入当前生效版本（存量为 1），历史版本映射不被覆盖。
+        int version = registerMapMapper.currentVersion(productId);
         registerMapMapper.delete(new LambdaQueryWrapper<ThingRegisterMap>()
-                .eq(ThingRegisterMap::getProductId, productId));
+                .eq(ThingRegisterMap::getProductId, productId)
+                .eq(ThingRegisterMap::getVersionNo, version));
         for (ThingRegisterMap m : mappings) {
             m.setId(null);
             m.setTenantId(currentTenantId());
             m.setProductId(productId);
+            m.setVersionNo(version);
             m.setCreateTime(LocalDateTime.now());
             registerMapMapper.insert(m);
         }
         clusterSignals.evictAfterCommit(ClusterSignals.Cache.REGISTER_MAP, productId.toString());
     }
 
-    /** 产品寄存器映射（codec 经 RegisterMapCache 消费，管理端直查用） */
+    /** 产品当前生效的寄存器映射（codec 经 RegisterMapCache 消费，管理端直查用） */
     public List<ThingRegisterMap> registerMapOf(Long productId) {
-        return registerMapMapper.selectList(new LambdaQueryWrapper<ThingRegisterMap>()
-                .eq(ThingRegisterMap::getProductId, productId));
+        return registerMapMapper.selectCurrent(productId);
+    }
+
+    /** 指定历史版本的寄存器映射（物模型版本回看） */
+    public List<ThingRegisterMap> registerMapOf(Long productId, int versionNo) {
+        return registerMapMapper.selectByVersion(productId, versionNo);
+    }
+
+    private void snapshotRegisterMapToVersion(Long productId, int newVersionNo) {
+        for (ThingRegisterMap m : registerMapMapper.selectCurrent(productId)) {
+            ThingRegisterMap copy = new ThingRegisterMap();
+            copy.setTenantId(m.getTenantId());
+            copy.setProductId(productId);
+            copy.setVersionNo(newVersionNo);
+            copy.setMetric(m.getMetric());
+            copy.setRegisterAddr(m.getRegisterAddr());
+            copy.setRegisterType(m.getRegisterType());
+            copy.setScale(m.getScale());
+            copy.setCreateTime(LocalDateTime.now());
+            registerMapMapper.insert(copy);
+        }
     }
 
     /** 上一版有而新模型没有的 property metric 列表（不兼容项） */
@@ -252,6 +284,143 @@ public class ThingModelService {
                 errors.add(f + " 缺失");
             }
         }
+    }
+
+    /**
+     * 一致性校验：物模型 properties 的 metric 与两套点位映射的覆盖关系。
+     *
+     * <p>映射为空的产品（回落 codec 内置映射）不报缺失，避免老产品导入即被拦。
+     * 同时校验 property.code 作为 MQTT 紧凑上报短码的唯一性。</p>
+     */
+    public List<String> consistencyIssues(Long productId, String modelJson) {
+        JsonNode root = validate(modelJson);
+        List<String> issues = new ArrayList<>();
+        Set<String> declared = metricsOf(root);
+
+        Set<String> mapped = new java.util.LinkedHashSet<>();
+        for (ThingRegisterMap m : registerMapMapper.selectCurrent(productId)) {
+            mapped.add(m.getMetric());
+        }
+        for (SunSpecPointMap m : sunSpecPointMapService.sunSpecMapOf(productId)) {
+            mapped.add(m.getMetric());
+        }
+
+        if (!mapped.isEmpty()) {
+            Set<String> missing = new LinkedHashSet<>(declared);
+            missing.removeAll(mapped);
+            if (!missing.isEmpty()) {
+                issues.add("物模型属性未配置点位映射: " + String.join(",", missing));
+            }
+        }
+        Set<String> unused = new LinkedHashSet<>(mapped);
+        unused.removeAll(declared);
+        if (!unused.isEmpty()) {
+            issues.add("点位映射引用了未声明的物模型属性: " + String.join(",", unused));
+        }
+
+        // MQTT 紧凑上报的短码唯一性
+        Set<String> shortCodes = new java.util.HashSet<>();
+        JsonNode props = root.get("properties");
+        if (props != null && props.isArray()) {
+            for (JsonNode p : props) {
+                String code = p.hasNonNull("code") ? p.get("code").asText() : null;
+                String metric = p.hasNonNull("metric") ? p.get("metric").asText() : null;
+                if (code != null && !shortCodes.add(code)) {
+                    issues.add("物模型属性短码重复: " + code);
+                }
+                if (code == null && metric != null) {
+                    issues.add("物模型属性未定义 code 短码（MQTT 紧凑上报需要）: " + metric);
+                }
+            }
+        }
+        return issues;
+    }
+
+    /**
+     * 从同类产品派生新产品：复制指定版本的物模型快照 + 两套点位映射。
+     * 派生是"一类设备后续接入"的入口——同类设备只改SN/站点，不再从零配映射。
+     */
+    @Transactional
+    public ProductTemplate derive(Long parentId, int versionNo, String name,
+                                  String manufacturer, String model) {
+        ProductTemplate parent = productTemplateMapper.selectById(parentId);
+        if (parent == null) {
+            throw new BusinessException(404, "父产品模板不存在: " + parentId);
+        }
+        if (name == null || name.isBlank()) {
+            throw new BusinessException("派生产品名称不能为空");
+        }
+        ThingModelVersion source = versionMapper.selectOne(new LambdaQueryWrapper<ThingModelVersion>()
+                .eq(ThingModelVersion::getProductId, parentId)
+                .eq(ThingModelVersion::getVersionNo, versionNo)
+                .last("LIMIT 1"));
+        if (source == null) {
+            throw new BusinessException(404, "父产品物模型版本不存在: " + parentId + "/v" + versionNo);
+        }
+
+        ProductTemplate child = new ProductTemplate();
+        child.setTenantId(currentTenantId());
+        child.setParentId(parentId);
+        child.setSourceVersionNo(versionNo);
+        child.setTypeId(parent.getTypeId());
+        child.setCategory(parent.getCategory());
+        child.setName(name);
+        child.setManufacturerId(parent.getManufacturerId());
+        child.setManufacturer(manufacturer == null ? parent.getManufacturer() : manufacturer);
+        child.setModel(model == null ? parent.getModel() : model);
+        child.setThingModelJson(source.getModelJson());
+        child.setStatus(1);
+        child.setCreateTime(LocalDateTime.now());
+        child.setUpdateTime(LocalDateTime.now());
+        try {
+            productTemplateMapper.insert(child);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BusinessException(409, "派生产品插入冲突，请重试");
+        }
+
+        // 映射复制为子产品 v1；子产品后续发布自己的 v2 时互不干扰。
+        for (ThingRegisterMap m : registerMapMapper.selectByVersion(parentId, versionNo)) {
+            ThingRegisterMap copy = new ThingRegisterMap();
+            copy.setTenantId(currentTenantId());
+            copy.setProductId(child.getId());
+            copy.setVersionNo(1);
+            copy.setMetric(m.getMetric());
+            copy.setRegisterAddr(m.getRegisterAddr());
+            copy.setRegisterType(m.getRegisterType());
+            copy.setScale(m.getScale());
+            copy.setCreateTime(LocalDateTime.now());
+            registerMapMapper.insert(copy);
+        }
+        sunSpecPointMapService.copyVersionToProduct(parentId, versionNo, child.getId(), 1);
+
+        ThingModelVersion first = new ThingModelVersion();
+        first.setTenantId(currentTenantId());
+        first.setProductId(child.getId());
+        first.setVersionNo(1);
+        first.setModelJson(source.getModelJson());
+        first.setCompatNote("derived from product " + parentId + " v" + versionNo);
+        first.setCreateTime(LocalDateTime.now());
+        versionMapper.insert(first);
+        log.info("thing model derived: parent={}/v{}, child={}", parentId, versionNo, child.getId());
+        return child;
+    }
+
+    /** 一键导入：物模型 + 两套映射，发布为新版本。 */
+    @Transactional
+    public ThingModelVersion importModel(Long productId, ThingModelImportRequest req) {
+        if (req == null || req.getModelJson() == null) {
+            throw new BusinessException("导入内容不能为空");
+        }
+        List<String> issues = consistencyIssues(productId, req.getModelJson());
+        if (!issues.isEmpty() && !req.isForce()) {
+            throw new BusinessException("物模型一致性校验未通过（force 可跳过）: " + String.join("; ", issues));
+        }
+        ThingModelVersion version = publish(productId, req.getModelJson(), req.isForce());
+        if (req.getRegisterMaps() != null) {
+            saveRegisterMap(productId, req.getRegisterMaps());
+        }
+        sunSpecPointMapService.saveSunSpecMap(productId, req.getSunSpecMaps());
+        return version;
     }
 
     /** 当前租户ID；上下文缺失时回退 1（兼容无登录态的内部调用） */

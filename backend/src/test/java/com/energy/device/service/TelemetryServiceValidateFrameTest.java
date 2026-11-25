@@ -19,6 +19,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import com.energy.device.service.TelemetryBuffer.OfferResult;
 
 /**
  * {@link TelemetryService} 入口帧校验（毒帧闸门）单元测试。
@@ -60,7 +61,7 @@ class TelemetryServiceValidateFrameTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service().report(frame("SN-1", "m".repeat(65), "1")));
         assertEquals(400, ex.getCode());
-        verify(telemetryBuffer, never()).offer(any());
+        verify(telemetryBuffer, never()).offerWithStatus(any());
     }
 
     @Test
@@ -69,7 +70,7 @@ class TelemetryServiceValidateFrameTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service().report(frame("SN-1", "metric; DROP TABLE x", "1")));
         assertEquals(400, ex.getCode());
-        verify(telemetryBuffer, never()).offer(any());
+        verify(telemetryBuffer, never()).offerWithStatus(any());
     }
 
     @Test
@@ -78,7 +79,7 @@ class TelemetryServiceValidateFrameTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service().report(frame("SN-1", "powerKw", "1".repeat(15))));
         assertEquals(400, ex.getCode());
-        verify(telemetryBuffer, never()).offer(any());
+        verify(telemetryBuffer, never()).offerWithStatus(any());
     }
 
     @Test
@@ -102,22 +103,40 @@ class TelemetryServiceValidateFrameTest {
     void fourteenDigitValuePassesValidation() {
         // SN 未注册（buffer offer 返回 false）→ 404「设备未注册」，
         // 证明校验已放行（否则报 400 而非 404）
-        when(telemetryBuffer.offer(any())).thenReturn(false);
+        when(telemetryBuffer.offerWithStatus(any())).thenReturn(OfferResult.UNKNOWN_DEVICE);
         TelemetryService service = service();
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.report(frame("SN-1", "powerKw", "1".repeat(14))));
         assertEquals(404, ex.getCode());
-        verify(telemetryBuffer).offer(any());
+        verify(telemetryBuffer).offerWithStatus(any());
         assertEquals(Set.of(), service.recentlyExternallyReported(List.of("SN-1")));
     }
 
     @Test
     void onlyAcceptedExternalTelemetryMakesSimulatorYield() {
-        when(telemetryBuffer.offer(any())).thenReturn(true);
+        when(telemetryBuffer.offerWithStatus(any())).thenReturn(OfferResult.ACCEPTED);
         TelemetryService service = service();
         service.reportFromSimulator(frame("SIM", "chargingPower", "1"));
         service.report(frame("REAL", "chargingPower", "1"));
 
         assertEquals(Set.of("REAL"), service.recentlyExternallyReported(List.of("SIM", "REAL")));
+    }
+
+    @Test
+    @DisplayName("Phase 1：队列满丢弃→真实上报 507（不再隐瞒为成功）")
+    void droppedFrameYields507ForRealDevice() {
+        when(telemetryBuffer.offerWithStatus(any())).thenReturn(OfferResult.DROPPED_QUEUE_FULL);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service().report(frame("REAL", "importKwh", "1")));
+        assertEquals(507, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("Phase 1：模拟器丢弃被吞掉（下一拍重算，不中断演示）")
+    void droppedFrameIsSwallowedForSimulator() {
+        when(telemetryBuffer.offerWithStatus(any())).thenReturn(OfferResult.DROPPED_QUEUE_FULL);
+        // 不应抛异常
+        service().reportFromSimulator(frame("SIM", "importKwh", "1"));
+        assertEquals(Set.of(), service().recentlyExternallyReported(List.of("SIM")));
     }
 }

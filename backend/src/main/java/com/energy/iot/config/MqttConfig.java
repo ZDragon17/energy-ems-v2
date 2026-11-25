@@ -76,8 +76,12 @@ public class MqttConfig {
     @Value("${mqtt.password:}")
     private String password;
 
-    /** 订阅遥测 topic 通配符，+ 匹配设备 SN */
-    @Value("${mqtt.topic.telemetry:energy/+/telemetry}")
+    /**
+     * 订阅遥测 topic 通配符，+ 匹配设备 SN。
+     * {@code #} 兼容旧 3 段 topic 与真实 Modbus 网关的 4 段 topic
+     * （第四段为 FC03 帧起始寄存器地址，见 DeviceContext.frameStart）。
+     */
+    @Value("${mqtt.topic.telemetry:energy/+/telemetry/#}")
     private String telemetryTopic;
 
     /**
