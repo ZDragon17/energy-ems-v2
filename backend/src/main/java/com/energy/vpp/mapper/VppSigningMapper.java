@@ -3,10 +3,9 @@ package com.energy.vpp.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.energy.vpp.entity.VppSigning;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
 
 /**
- * VPP 签约 Mapper。
+ * VPP 签约 Mapper。自定义 SQL 位于 resources/mapper/vpp/VppSigningMapper.xml。
  */
 public interface VppSigningMapper extends BaseMapper<VppSigning> {
 
@@ -16,6 +15,5 @@ public interface VppSigningMapper extends BaseMapper<VppSigning> {
      * @param id 签约ID
      * @return 签约，不存在返回 null
      */
-    @Select("SELECT * FROM vpp_signing WHERE id = #{id} FOR UPDATE")
     VppSigning selectForUpdate(@Param("id") Long id);
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.workorder.mapper.WorkOrderMapper">
+
+    <!-- 行锁读取：事务内锁行直到提交。 -->
+    <select id="selectForUpdate" resultType="com.energy.workorder.WorkOrder">
+        <![CDATA[
+        SELECT * FROM work_order WHERE id = #{id} FOR UPDATE
+        ]]>
+    </select>
+
+</mapper>

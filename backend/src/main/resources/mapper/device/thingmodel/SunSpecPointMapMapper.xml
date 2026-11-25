@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.device.thingmodel.mapper.SunSpecPointMapMapper">
+
+    <!-- 当前生效版本（最大 version_no；无映射时按 1 处理）。 -->
+    <select id="currentVersion" resultType="int">
+        <![CDATA[
+        SELECT COALESCE(MAX(version_no), 1) FROM sunspec_point_map WHERE product_id = #{productId}
+        ]]>
+    </select>
+
+    <!-- 当前生效版本的全部映射；未配置返回空列表。 -->
+    <select id="selectCurrent" resultType="com.energy.device.thingmodel.SunSpecPointMap">
+        <![CDATA[
+        SELECT * FROM sunspec_point_map WHERE product_id = #{productId}
+        AND version_no = (SELECT COALESCE(MAX(version_no), 1)
+        FROM sunspec_point_map WHERE product_id = #{productId})
+        ]]>
+    </select>
+
+    <!-- 指定历史版本的映射（物模型版本回看用）。 -->
+    <select id="selectByVersion" resultType="com.energy.device.thingmodel.SunSpecPointMap">
+        <![CDATA[
+        SELECT * FROM sunspec_point_map WHERE product_id = #{productId} AND version_no = #{versionNo}
+        ]]>
+    </select>
+
+</mapper>

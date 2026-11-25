@@ -46,6 +46,9 @@ spring:
 
 # MyBatis-Plus
 mybatis-plus:
+  # 自定义 SQL 由 XML 承载；目录按 com.energy.<模块> 分包，与 Mapper 接口同构。
+  # MP 3.5.16 默认已是 classpath*:/mapper/**/*.xml，此处显式声明以防版本升级静默失效。
+  mapper-locations: classpath*:/mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true
     # SQL 日志走 Slf4j（logback），纳入 TraceId 规范；StdOutImpl 会绕过日志框架
@@ -79,6 +82,23 @@ springdoc:
 
 # 业务自定义配置
 energy:
+  # OCPP 2.0.1 CSMS：WebSocket 入站长连接参数（帧上限与 MQTT max-packet-bytes 对齐）
+  ocpp:
+    # 单帧文本上限，超限回 CALLERROR(FormatError) + close(1009)
+    max-frame-bytes: ${OCPP_MAX_FRAME_BYTES:65536}
+    # 服务端只协商该子协议；密钥走子协议列表中的 ak_ 项，绝不回显
+    subprotocol: ocpp2.0.1
+    # BootNotification 下发的心跳间隔（秒）
+    heartbeat-interval-sec: 60
+    # 远程命令等待桩应答超时（T04 使用）
+    command-timeout-ms: 10000
+    # ocpp_message_receipt 幂等回执保留天数
+    receipt-retention-days: 7
+    # Authorize 默认放行（审计留痕）；关闭后仅白名单 IdToken 放行
+    authorize-accept-all: true
+    accepted-id-tokens: []
+    # DataTransfer 已知厂商白名单（默认空=一律 Rejected，不假装支持私有协议）
+    known-vendors: []
   # 设备离线阈值：超过 N 个采集周期未上报判离线
   offline-cycle: 3
   # 设备实时状态缓存秒数（60s 覆盖典型 5-30s 上报周期，避免详情页刷新即过期）
@@ -88,11 +108,16 @@ energy:
     enabled: ${ENERGY_CLUSTER_ENABLED:false}
     channel: ${ENERGY_CLUSTER_CHANNEL:ems:cluster:v1}
   telemetry:
-    # 遥测批量落库：有界队列 + 定时冲刷（队列满丢最旧，QoS0 语义）
+    # 遥测批量落库：有界队列 + 定时冲刷。队列满丢最旧并计数，
+    # 丢弃帧按站点计日落 telemetry_drop_log，HTTP 上报回 507 触发重发；
+    # V86 唯一索引保证重发帧不重复，存在丢弃的账期拒绝封账（Phase 1 计量完整性）。
     buffer-capacity: 20000
     flush-batch: 500
     # 冲刷周期毫秒（自管单线程调度器 fixedDelay，与共享调度池隔离）
     flush-interval-ms: 500
+    # 单轮抽干至多 N 批（队列清空即止）。应用层写入上限 = flush-batch × N / (flush-interval-ms/1000)。
+    # 显式声明而非只靠代码默认值，便于容量基线文档与门禁对齐（docs/capacity/CAPACITY-BASELINE.md）。
+    flush-max-batches: ${ENERGY_TELEMETRY_FLUSH_MAX_BATCHES:8}
   strategy:
     # 策略执行引擎（dry-run 审计）开关：默认关闭，真实下发接入前仅测试/手动触发
     execute-enabled: false
@@ -184,8 +209,14 @@ mqtt:
   command-ack-enabled: ${MQTT_COMMAND_ACK_ENABLED:false}
   # 每个 MQTT 入口实例使用不同的 client ID 后缀
   client-id-suffix: "${MQTT_CLIENT_ID_SUFFIX:}"
-  # 同一部署的入口实例使用同一组名，订阅 $share/<group>/energy/+/telemetry。留空走普通订阅
+  # 同一部署的入口实例使用同一组名，订阅 $share/<group>/energy/+/telemetry/#。留空走普通订阅
   share-group: "${MQTT_SHARE_GROUP:}"
+  # 设备端压缩上报：topic 第五段可带 gz/def，未带时按 magic byte 识别
+  compression-enabled: ${MQTT_COMPRESSION_ENABLED:true}
+  # 压缩报文上限（超限 fail-closed，不进解码链）
+  max-packet-bytes: ${MQTT_MAX_PACKET_BYTES:65536}
+  # 解压后上限（流式读取，防压缩炸弹）
+  max-decompressed-bytes: ${MQTT_MAX_DECOMPRESSED_BYTES:262144}
 
 # M4.2 可观测：健康/指标端点（Prometheus 抓取格式；生产经网关限内网）
 management:

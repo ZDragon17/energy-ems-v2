@@ -3,10 +3,9 @@ package com.energy.tariff.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.energy.tariff.entity.TariffTouPeriod;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
 
 /**
- * 分时时段 Mapper。
+ * 分时时段 Mapper。自定义 SQL 位于 resources/mapper/tariff/TariffTouPeriodMapper.xml。
  */
 public interface TariffTouPeriodMapper extends BaseMapper<TariffTouPeriod> {
 
@@ -18,6 +17,5 @@ public interface TariffTouPeriodMapper extends BaseMapper<TariffTouPeriod> {
      * @param schemeId 方案ID
      * @return 行数（0=方案不存在，调用方前置校验已挡）
      */
-    @Select("SELECT id FROM tariff_scheme WHERE id = #{schemeId} FOR UPDATE")
     int lockSchemeRow(@Param("schemeId") Long schemeId);
 }

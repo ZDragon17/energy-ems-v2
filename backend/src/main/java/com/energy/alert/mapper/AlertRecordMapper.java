@@ -2,17 +2,13 @@ package com.energy.alert.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.energy.alert.entity.AlertRecord;
-import org.apache.ibatis.annotations.Insert;
-import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
-import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 告警记录 Mapper。
+ * 告警记录 Mapper。自定义 SQL 位于 resources/mapper/alert/AlertRecordMapper.xml。
  */
 public interface AlertRecordMapper extends BaseMapper<AlertRecord> {
 
@@ -24,15 +20,6 @@ public interface AlertRecordMapper extends BaseMapper<AlertRecord> {
      *
      * @return 超时未恢复的告警记录
      */
-    @Select("""
-            SELECT ar.* FROM alert_record ar
-            LEFT JOIN device_instance d ON d.id = ar.device_id
-            WHERE ar.status IN ('active', 'ack') AND ar.recover_time IS NULL
-              AND (d.id IS NULL OR d.sn IS NULL OR NOT EXISTS (
-                SELECT 1 FROM device_telemetry t
-                WHERE t.device_sn = d.sn AND t.time >= NOW() - INTERVAL '30 MINUTES'
-              ))
-            """)
     List<AlertRecord> selectTimeoutActive();
 
     /**
@@ -43,16 +30,6 @@ public interface AlertRecordMapper extends BaseMapper<AlertRecord> {
      *
      * @return 1=本调用创建；0=他实例/先前评估已创建（冲突跳过）
      */
-    @Insert("""
-            INSERT INTO alert_record
-                (tenant_id, site_id, device_id, rule_id, level, metric, value, message,
-                 status, occur_time)
-            VALUES
-                (#{r.tenantId}, #{r.siteId}, #{r.deviceId}, #{r.ruleId}, #{r.level}, #{r.metric},
-                 #{r.value}, #{r.message}, 'active', #{r.occurTime})
-            ON CONFLICT (rule_id, device_id) WHERE status IN ('active', 'ack') DO NOTHING
-            """)
-    @Options(useGeneratedKeys = true, keyProperty = "r.id", keyColumn = "id")
     int insertOnConflictSkip(@Param("r") AlertRecord r);
 
     /**
@@ -62,15 +39,5 @@ public interface AlertRecordMapper extends BaseMapper<AlertRecord> {
      *
      * @return 1=本调用完成恢复；0=已被并发路径恢复或设备已恢复上报
      */
-    @Update("""
-            UPDATE alert_record SET
-                status = 'recovered', recover_time = #{now}, recover_reason = 'timeout'
-            WHERE id = #{id} AND status IN ('active', 'ack') AND recover_time IS NULL
-              AND NOT EXISTS (
-                SELECT 1 FROM device_telemetry t
-                JOIN device_instance d ON d.id = alert_record.device_id
-                WHERE t.device_sn = d.sn AND t.time >= NOW() - INTERVAL '30 MINUTES'
-              )
-            """)
     int recoverTimeoutAtomic(@Param("id") Long id, @Param("now") LocalDateTime now);
 }

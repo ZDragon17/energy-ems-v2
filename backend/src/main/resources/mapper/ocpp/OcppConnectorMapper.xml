@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.ocpp.mapper.OcppConnectorMapper">
+
+    <!-- StatusNotification 落库：按 (tenant, cp, connector) upsert。 -->
+    <insert id="upsertStatus">
+        <![CDATA[
+        INSERT INTO ocpp_connector
+            (tenant_id, charge_point_id, connector_id, status, error_code,
+             current_transaction_id, update_time)
+        VALUES
+            (#{tenantId}, #{chargePointId}, #{connectorId}, #{status}, #{errorCode},
+             #{currentTransactionId}, now())
+        ON CONFLICT (tenant_id, charge_point_id, connector_id) DO UPDATE SET
+            status = EXCLUDED.status,
+            error_code = EXCLUDED.error_code,
+            current_transaction_id = EXCLUDED.current_transaction_id,
+            update_time = now()
+        ]]>
+    </insert>
+
+</mapper>

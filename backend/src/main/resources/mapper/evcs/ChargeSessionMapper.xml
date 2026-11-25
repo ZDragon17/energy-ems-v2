@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.evcs.mapper.ChargeSessionMapper">
+
+    <!-- 开单去重插入（V75 部分唯一索引 idx_charge_session_device_charging 的应用面）。 -->
+    <insert id="insertOnConflictSkip">
+        <![CDATA[
+        INSERT INTO charge_session
+            (tenant_id, site_id, device_id, device_sn, status, start_time, start_kwh)
+        VALUES
+            (#{tenantId}, #{siteId}, #{deviceId}, #{deviceSn}, 'charging', #{startTime}, #{startKwh})
+        ON CONFLICT (device_id) WHERE status = 'charging' DO NOTHING
+        ]]>
+    </insert>
+
+    <!-- 跟踪累计读数（单调）：仅当新读数更大时更新，防中途采样回落。 -->
+    <update id="bumpEndKwhIfGreater">
+        <![CDATA[
+        UPDATE charge_session SET end_kwh = #{endKwh}, update_time = now()
+        WHERE id = #{id} AND status = 'charging'
+          AND (COALESCE(end_kwh, start_kwh) IS NULL OR COALESCE(end_kwh, start_kwh) < #{endKwh})
+        ]]>
+    </update>
+
+    <!-- 结算原子 UPDATE：CAS + 最近两分钟无正功率证据。 -->
+    <update id="finishAtomic">
+        <![CDATA[
+        UPDATE charge_session SET
+            status = 'finished', end_time = #{endTime}, end_kwh = #{endKwh},
+            energy_kwh = #{energyKwh}, elec_fee = #{elecFee}, service_fee = #{serviceFee},
+            total_fee = #{totalFee}, stop_reason = #{stopReason}, update_time = now()
+        WHERE id = #{id} AND status = 'charging'
+          AND NOT EXISTS (
+            SELECT 1 FROM device_telemetry t
+            WHERE t.device_sn = #{deviceSn} AND t.metric = 'chargingPower'
+              AND t.value > 0 AND t.time >= now() - interval '2 minutes'
+          )
+        ]]>
+    </update>
+
+</mapper>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.ocpp.mapper.OcppChargePointMapper">
+
+    <!-- 管理端绑定（预注册）：同租户同 cpId 已存在时更新绑定的设备/站点。 -->
+    <insert id="upsertBinding">
+        <![CDATA[
+        INSERT INTO ocpp_charge_point
+            (tenant_id, site_id, device_id, charge_point_id, boot_status, create_time, update_time)
+        VALUES
+            (#{tenantId}, #{siteId}, #{deviceId}, #{chargePointId}, 'Pending', now(), now())
+        ON CONFLICT (tenant_id, charge_point_id) DO UPDATE SET
+            device_id = EXCLUDED.device_id,
+            site_id = EXCLUDED.site_id,
+            update_time = now()
+        ]]>
+    </insert>
+
+    <!-- BootNotification 状态落库：重复 Boot 只刷新厂商/型号/固件/最后启动时间。 -->
+    <insert id="upsertBoot">
+        <![CDATA[
+        INSERT INTO ocpp_charge_point
+            (tenant_id, site_id, device_id, charge_point_id, vendor, model,
+             serial_number, firmware_version, boot_status, last_boot_at, create_time, update_time)
+        VALUES
+            (#{tenantId}, #{siteId}, #{deviceId}, #{chargePointId}, #{vendor}, #{model},
+             #{serialNumber}, #{firmwareVersion}, 'Accepted', #{lastBootAt}, now(), now())
+        ON CONFLICT (tenant_id, charge_point_id) DO UPDATE SET
+            vendor = EXCLUDED.vendor,
+            model = EXCLUDED.model,
+            serial_number = EXCLUDED.serial_number,
+            firmware_version = EXCLUDED.firmware_version,
+            boot_status = 'Accepted',
+            last_boot_at = EXCLUDED.last_boot_at,
+            update_time = now()
+        ]]>
+    </insert>
+
+    <!-- 心跳刷新（租户条件由行级过滤器自动追加）。 -->
+    <update id="refreshHeartbeat">
+        <![CDATA[
+        UPDATE ocpp_charge_point SET heartbeat_at = #{heartbeatAt}, update_time = now()
+        WHERE charge_point_id = #{chargePointId}
+        ]]>
+    </update>
+
+    <!-- FirmwareStatusNotification 带版本号时刷新。 -->
+    <update id="updateFirmwareVersion">
+        <![CDATA[
+        UPDATE ocpp_charge_point SET firmware_version = #{firmwareVersion}, update_time = now()
+        WHERE charge_point_id = #{chargePointId}
+        ]]>
+    </update>
+
+</mapper>

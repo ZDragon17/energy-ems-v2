@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.workorder.mapper.WorkOrderOutboxMapper">
+
+    <!-- 业务事务内写 outbox 行：bus 关闭直接标已发布（now()），开启置 pending。 -->
+    <insert id="insertOutbox">
+        <![CDATA[
+        INSERT INTO work_order_event_outbox
+            (order_id, tenant_id, site_id, action, payload, publish_state, published_at, create_time)
+        VALUES
+            (#{orderId}, #{tenantId}, #{siteId}, #{action}, #{payload}, 'pending',
+             CASE WHEN #{markPublished} THEN now() ELSE NULL END, now())
+        ]]>
+    </insert>
+
+    <!--
+      认领一批待投递行：UPDATE ... RETURNING 返回结果集，必须用 <select affectData="true">
+      （dirtySelect 语义：会话关闭时提交认领写入）；<update> 会改变租户拦截器分派且不提交写入。
+    -->
+    <select id="claimBatch" resultType="java.util.Map"
+            affectData="true" flushCache="true" useCache="false">
+        <![CDATA[
+        UPDATE work_order_event_outbox SET
+            claimed_until = now() + interval '90 seconds',
+            claim_token = #{token},
+            publish_attempts = publish_attempts + 1
+        WHERE id IN (
+            SELECT id FROM work_order_event_outbox
+            WHERE published_at IS NULL
+              AND publish_state = 'pending'
+              AND publish_attempts < 20
+              AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+              AND (claimed_until IS NULL OR claimed_until <= now())
+            ORDER BY id ASC
+            LIMIT 8
+            FOR UPDATE SKIP LOCKED
+        )
+        RETURNING id, order_id, tenant_id, site_id, action, payload, publish_attempts
+        ]]>
+    </select>
+
+    <!-- 发前逐行续租（令牌 + 租约未过期双校验）；0 行=已失租跳过该行。 -->
+    <update id="renewLease">
+        <![CDATA[
+        UPDATE work_order_event_outbox SET claimed_until = now() + interval '60 seconds'
+        WHERE id = #{id} AND claim_token = #{token} AND claimed_until > now()
+        ]]>
+    </update>
+
+    <!-- 发送前最后一道原子复验：令牌仍归属本实例且租约未过期。 -->
+    <update id="assertLeaseValid">
+        <![CDATA[
+        UPDATE work_order_event_outbox SET claim_token = claim_token
+        WHERE id = #{id} AND claim_token = #{token} AND claimed_until > now()
+          AND published_at IS NULL
+        ]]>
+    </update>
+
+    <!-- 发送成功写回：令牌 CAS（他实例接管后旧持有者写回 0 行）。 -->
+    <update id="markPublished">
+        <![CDATA[
+        UPDATE work_order_event_outbox SET
+            published_at = now(), publish_state = 'pending', claim_token = NULL,
+            claimed_until = NULL, next_attempt_at = NULL
+        WHERE id = #{id} AND claim_token = #{token} AND published_at IS NULL
+        ]]>
+    </update>
+
+    <!-- 发送失败退避：指数 2^attempts 分钟封顶 60 分钟；令牌 CAS。 -->
+    <update id="scheduleRetry">
+        <![CDATA[
+        UPDATE work_order_event_outbox SET
+            next_attempt_at = now() + interval '1 minute' * LEAST(power(2, publish_attempts), 60),
+            claim_token = NULL, claimed_until = NULL
+        WHERE id = #{id} AND claim_token = #{token} AND published_at IS NULL
+        ]]>
+    </update>
+
+    <!-- 每轮清扫：attempts>=20 且无有效租约的 pending 行置 parked。 -->
+    <update id="sweepParked">
+        <![CDATA[
+        UPDATE work_order_event_outbox SET
+            publish_state = 'parked', next_attempt_at = NULL,
+            claimed_until = NULL, claim_token = NULL
+        WHERE publish_state = 'pending' AND published_at IS NULL
+          AND publish_attempts >= 20
+          AND (claimed_until IS NULL OR claimed_until <= now())
+        ]]>
+    </update>
+
+    <!-- 人工重放：仅 parked 行可重放，同 UPDATE 撤旧令牌并重置重试预算。 -->
+    <update id="replay">
+        <![CDATA[
+        UPDATE work_order_event_outbox SET
+            publish_state = 'pending', publish_attempts = 0,
+            next_attempt_at = NULL, claimed_until = NULL, claim_token = NULL
+        WHERE id = #{id} AND publish_state = 'parked' AND published_at IS NULL
+        ]]>
+    </update>
+
+</mapper>

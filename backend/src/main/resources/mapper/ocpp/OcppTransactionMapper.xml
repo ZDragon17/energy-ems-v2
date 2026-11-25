@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.ocpp.mapper.OcppTransactionMapper">
+
+    <!-- Started：建事务行；重复 Started 不覆盖已有起始时间。 -->
+    <insert id="upsertStarted">
+        <![CDATA[
+        INSERT INTO ocpp_transaction
+            (tenant_id, site_id, device_id, charge_point_id, connector_id,
+             transaction_id, id_token, status, started_at, start_kwh, create_time, update_time)
+        VALUES
+            (#{tenantId}, #{siteId}, #{deviceId}, #{chargePointId}, #{connectorId},
+             #{transactionId}, #{idToken}, 'Started', #{startedAt}, #{startKwh}, now(), now())
+        ON CONFLICT (tenant_id, charge_point_id, transaction_id) DO UPDATE SET
+            status = 'Started',
+            started_at = COALESCE(ocpp_transaction.started_at, EXCLUDED.started_at),
+            id_token = COALESCE(EXCLUDED.id_token, ocpp_transaction.id_token),
+            update_time = now()
+        ]]>
+    </insert>
+
+    <!-- Updated：推进累计读数与状态。 -->
+    <update id="updateUpdated">
+        <![CDATA[
+        UPDATE ocpp_transaction SET
+            status = 'Updated',
+            end_kwh = COALESCE(#{endKwh}, end_kwh),
+            energy_kwh = COALESCE(#{energyKwh}, energy_kwh),
+            update_time = now()
+        WHERE charge_point_id = #{chargePointId} AND transaction_id = #{transactionId}
+        ]]>
+    </update>
+
+    <!-- Ended：本阶段只落事务终态；计费桥接留 T04。 -->
+    <update id="updateEnded">
+        <![CDATA[
+        UPDATE ocpp_transaction SET
+            status = 'Ended',
+            ended_at = #{endedAt},
+            end_kwh = COALESCE(#{endKwh}, end_kwh),
+            energy_kwh = COALESCE(#{energyKwh}, energy_kwh),
+            stop_reason = #{stopReason},
+            update_time = now()
+        WHERE charge_point_id = #{chargePointId} AND transaction_id = #{transactionId}
+        ]]>
+    </update>
+
+    <!-- 计费桥接专用：锁住事务行后读取（幂等标志 charge_session_id）。 -->
+    <select id="selectForUpdate" resultType="com.energy.ocpp.entity.OcppTransaction">
+        <![CDATA[
+        SELECT id, tenant_id, site_id, device_id, charge_point_id, connector_id,
+               transaction_id, id_token, status, started_at, ended_at, start_kwh,
+               end_kwh, energy_kwh, stop_reason, charge_session_id, create_time, update_time
+        FROM ocpp_transaction
+        WHERE charge_point_id = #{chargePointId} AND transaction_id = #{transactionId}
+        FOR UPDATE
+        ]]>
+    </select>
+
+    <!-- 回填桥接结果：CAS 保护，一行只允许回填一次。 -->
+    <update id="markBridged">
+        <![CDATA[
+        UPDATE ocpp_transaction SET charge_session_id = #{sessionId}, update_time = now()
+        WHERE id = #{id} AND charge_session_id IS NULL
+        ]]>
+    </update>
+
+    <!-- Ended 时取起始读数以计算本次电量（租户条件由行级过滤器追加）。 -->
+    <select id="selectStartKwh" resultType="java.math.BigDecimal">
+        <![CDATA[
+        SELECT start_kwh FROM ocpp_transaction
+        WHERE charge_point_id = #{chargePointId} AND transaction_id = #{transactionId}
+        ]]>
+    </select>
+
+</mapper>

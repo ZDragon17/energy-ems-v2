@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.ai.strategy.mapper.StrategyEvaluationMapper">
+
+    <!-- 幂等插入（V88 指纹唯一索引）：同键 DO NOTHING 返回 0；回填 id（keyProperty 带 e. 前缀）。 -->
+    <insert id="insertIdempotent" useGeneratedKeys="true" keyProperty="e.id">
+        <![CDATA[
+        INSERT INTO strategy_evaluation
+            (strategy_id, eval_window_start, eval_window_end, baseline_arbitrage,
+             strategy_arbitrage, improvement_pct, sample_days, detail_json, input_fingerprint, create_time)
+        VALUES
+            (#{e.strategyId}, #{e.evalWindowStart}, #{e.evalWindowEnd}, #{e.baselineArbitrage},
+             #{e.strategyArbitrage}, #{e.improvementPct}, #{e.sampleDays}, #{e.detailJson},
+             #{e.inputFingerprint}, now())
+        ON CONFLICT (strategy_id, input_fingerprint)
+            WHERE input_fingerprint IS NOT NULL DO NOTHING
+        ]]>
+    </insert>
+
+</mapper>

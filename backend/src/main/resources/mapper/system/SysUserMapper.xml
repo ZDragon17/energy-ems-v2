@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.system.mapper.SysUserMapper">
+
+    <!-- 查租户内启用的租户管理员（admin 角色码）用户 ID。 -->
+    <select id="selectTenantAdminIds" resultType="java.lang.Long">
+        <![CDATA[
+        SELECT DISTINCT u.id FROM sys_user u
+        JOIN sys_user_role ur ON ur.user_id = u.id
+        JOIN sys_role r ON r.id = ur.role_id
+        WHERE u.tenant_id = #{tenantId} AND u.deleted = 0 AND u.status = 1 AND r.code = 'admin'
+        ]]>
+    </select>
+
+</mapper>

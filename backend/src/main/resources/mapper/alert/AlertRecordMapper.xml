@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.alert.mapper.AlertRecordMapper">
+
+    <!-- 查询"设备已离线/停报超时"的未恢复告警。 -->
+    <select id="selectTimeoutActive" resultType="com.energy.alert.entity.AlertRecord">
+        <![CDATA[
+        SELECT ar.* FROM alert_record ar
+        LEFT JOIN device_instance d ON d.id = ar.device_id
+        WHERE ar.status IN ('active', 'ack') AND ar.recover_time IS NULL
+          AND (d.id IS NULL OR d.sn IS NULL OR NOT EXISTS (
+            SELECT 1 FROM device_telemetry t
+            WHERE t.device_sn = d.sn AND t.time >= NOW() - INTERVAL '30 MINUTES'
+          ))
+        ]]>
+    </select>
+
+    <!-- 活跃窗口去重插入；useGeneratedKeys 回填 id 供调用方推送使用。 -->
+    <insert id="insertOnConflictSkip" useGeneratedKeys="true" keyProperty="r.id" keyColumn="id">
+        <![CDATA[
+        INSERT INTO alert_record
+            (tenant_id, site_id, device_id, rule_id, level, metric, value, message,
+             status, occur_time)
+        VALUES
+            (#{r.tenantId}, #{r.siteId}, #{r.deviceId}, #{r.ruleId}, #{r.level}, #{r.metric},
+             #{r.value}, #{r.message}, 'active', #{r.occurTime})
+        ON CONFLICT (rule_id, device_id) WHERE status IN ('active', 'ack') DO NOTHING
+        ]]>
+    </insert>
+
+    <!-- 停报超时恢复：UPDATE 内联离线资格原子复验。 -->
+    <update id="recoverTimeoutAtomic">
+        <![CDATA[
+        UPDATE alert_record SET
+            status = 'recovered', recover_time = #{now}, recover_reason = 'timeout'
+        WHERE id = #{id} AND status IN ('active', 'ack') AND recover_time IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM device_telemetry t
+            JOIN device_instance d ON d.id = alert_record.device_id
+            WHERE t.device_sn = d.sn AND t.time >= NOW() - INTERVAL '30 MINUTES'
+          )
+        ]]>
+    </update>
+
+</mapper>
