@@ -1,6 +1,7 @@
 # M2.1 协议 SPI 内核设计
 
 > 状态：M2.1 + M2.2 已实施（SPI + Registry + 双 Codec + 入站路由 + 下行 encode 接线 + 物模型寄存器映射）。
+> V90 双映射版本化（thing_register_map / sunspec_point_map 带 `version_no`）、V91/V92 OCPP 2.0.1 CSMS 已落地；OCPP 走独立 WebSocket 接入，不是 `ProtocolCodec SPI` 的一个实现。
 > DeviceSessionManager / DeviceShadow / OTA 属 M2 后续批次。
 
 ## 背景与问题
@@ -107,6 +108,39 @@ DeviceCommandService.sendCommand / OtaService.notifyDevice
 
 端到端用例选种子协议为 `mqtt` 的充电桩 SN；协议为 `modbus` 的 PCS SN 收
 JSON 会被 CRC 拒绝——**这本身就是路由按设备协议生效的行为证据**。
+
+## 设备端压缩上报与紧凑帧（V90）
+
+流量敏感设备（4G/NB-IoT）可用「短码数组 + gzip」上报，云端解析后落同一张
+`device_telemetry` 表：
+
+```
+topic:  energy/{sn}/telemetry[/frameStart][/gz|def]
+payload: gzip([["P",8560,1764000000000],["HZ",50.02]])   // 短码来自物模型 property.code
+  → PayloadCompressionUtil      // magic/topic 标记识别、两级上限、解压炸弹防护
+  → MqttJsonCodec.toCompactFrame // facade 按 productId 短码还原 metric；未知短码跳过
+  → TelemetryService.report     // 与旧 JSON 帧完全同一条落库/告警/计费链
+```
+
+- **省流量**：SN 走 topic 不重复、字段名变短码、ts 可省（缺省取服务器时间）、
+  JSON 无空格 + gzip；实测示例见 `simulators/mqtt_compact/device_publisher.py --dry-run`。
+- **硬上限**：broker `mqtt.max_packet_size=64KB`（`deploy/emqx/emqx.conf`、
+  `k8s/configmap-emqx.yaml`），后端 `mqtt.max-packet-bytes=64KB`、
+  `mqtt.max-decompressed-bytes=256KB`。超限 fail-closed，不进解码链。
+- **fail-closed**：未知短码跳过该帧、无 productId / 无 SN 直接拒绝、坏压缩拒绝，
+  绝不把压缩字节当 JSON/RTU 帧猜测。旧 `{metric,value}` 与批量对象数组行为不变。
+
+## 物模型版本化与同类派生（V90）
+
+`thing_model_version` 发布即快照；V90 起两套点位映射也带 `version_no` 并随之快照：
+
+- `MAX(version_no)` = 当前生效版本，codec 零改动；`GET .../version/{n}/register-map`
+  与 `.../sunspec-map` 可按历史版本回看解码口径。
+- `POST .../derive`：从父产品指定版本复制物模型 + 两套映射到新产品（v1），
+  同类设备只改 SN/站点即可接入。
+- `POST .../import`：物模型 JSON + 两套映射一次提交并发布；先跑一致性预检
+  （属性未映射、映射引用未声明属性、短码缺失/重复），`force` 可跳过。
+- `ThingPointMapFacade` 统一短码 → metric 还原，供 MQTT 紧凑上报；OCPP 2.0.1 CSMS 走独立 WebSocket 接入（V91/V92），目前不复用该 facade。
 
 ## 遗留（M2 后续批次）
 

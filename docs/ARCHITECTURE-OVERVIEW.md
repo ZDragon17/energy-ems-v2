@@ -80,8 +80,10 @@
 
 ### 2.3 迁移与数据健康
 
-- Flyway V1 → V45，每个迁移带影响范围与回滚语句
+- Flyway V1 → V93，每个迁移带影响范围与回滚语句（V93 补 `/admin/ocpp` 菜单 C 节点并绑 SUPER_ADMIN）
 - V45 顺带修复存量隐患：**种子迁移手工指定 id 未推进 BIGSERIAL 序列**（新库首次自动 insert 即撞主键 500），setval 校准 sys_role / sys_user / sys_menu 三表
+- **V86/V87 计量摄入完整性（Phase 1）**：`uk_telemetry_frame(device_sn, metric, time, value)` 唯一索引保证重发帧幂等（同刻同指标不同读数是合法语义，故键含 value；507 重试不双倍计费）；`telemetry_drop_log(site_id, drop_date, dropped)` 按站点计日持久化丢弃帧，封账时 `BillingPeriodService.lockMonth` 查该表，当月有丢弃即拒绝封账。遥测入口 `offerWithStatus()` 三态返回，队列满对 HTTP 回 507、对模拟器吞掉重算——消除了"声称可溯源却静默丢帧"的断裂。
+- **V88 策略指纹唯一性 + 5 处双实例竞态收口（企业级加固批次）**：V88 `uk_strategy_eval_fingerprint(strategy_id, input_fingerprint)` 部分唯一索引 + `insertIdempotent(ON CONFLICT DO NOTHING)` 防双实例重复评估。`ChargeSettlementSnapshotIT` 实证 READ COMMITTED 的 EPQ 不重查 NOT EXISTS 子查询——等锁期间提交的新帧会让旧实现误结算（updated=1，有资损方向）；结算/告警恢复改为拿行锁后用独立连接新快照复查最近帧，看到新帧即跳过。outbox 发送前 `assertLeaseValid` 复验租约；模拟器帧带 `_src=sim` 避免 MQTT 回环自让位。收口机制由部署门禁第 9 节始终校验，防代码回退。
 
 ---
 
@@ -115,6 +117,7 @@ common（汇点模块）
 
 - **ModuleCatalog 单一注册表**：16 积木的 menuPaths / menuPrefixes / apiPatterns / tier 唯一来源；moduleOf 段边界匹配（/system 不吞 /system-foo）
 - 菜单裁剪：`visibleMenuPaths = 租户模块天花板（过滤 expires_at）∩ 角色菜单 − 平台管理面前缀（/admin、/system、/wizard、/platform 非超管剔除）`
+- `/admin/ocpp`（充电桩 OCPP）由 V93 补 C 节点（parent_id=5、sort=15）并绑 `role_id=1`（SUPER_ADMIN）；前端路由早已存在，缺菜单时守卫按 `menuPaths` 裁剪页面
 - 双向防漂移测试：种子路径 → 注册表（ModuleCatalogTest / ModulePathRegistryTest）+ 规则引用模块码 → 注册表（referencedModules 反向断言）
 - 前端（Vue3 + Element Plus）：
   - 路由守卫四查：token → modules → menuPaths → roles / superOnly
@@ -137,13 +140,22 @@ common（汇点模块）
 
 | 类别 | 规模 / 说明 |
 |---|---|
-| 单元测试 | 267（含 LicenseService 签发激活闭环 / 租户绑定 / 弱密钥拒收 / 反向防漂移） |
-| 集成测试 | 92（Zonky 进程内真 PG + 本机 Redis；OrgAccessIT 越权防线、LicenseUpsertIT upsert 语义、ClientMenuScopeIT 双角色菜单） |
+| 单元测试 | 568 用例 / 92 套件（verify 实跑；历史聚合口径 620/101 含 9 个 IT 套件重复计入；含 LicenseService 签发激活闭环 / 租户绑定 / 弱密钥拒收 / 反向防漂移） |
+| 集成测试 | 363 用例 / 88 套件（历史门禁基线；Zonky 进程内真 PG + 本机 Redis；OrgAccessIT 越权防线、LicenseUpsertIT upsert 语义、ClientMenuScopeIT 双角色菜单、OutboxRelayIT） |
 | 架构测试 | ArchUnit 模块无环冻结 |
 | 防漂移 | 菜单种子 ↔ 注册表 ↔ 规则表 三方双测 |
-| E2E | 6（登录分流 /platform、平台概览、授权页、dashboard、告警中心、充电桩） |
+| E2E | 实跑 48 场景 / 7 spec 文件（页面健康巡检 + 登录/平台/告警/充电回归 + 新增 `/admin/ocpp` 菜单可达；spec 文件数≠场景数） |
 
 关键质量教训：增量编译可能掩盖模块环与类漂移（假绿）——验收跑 `clean verify`；防漂移清单不许维护第二份手抄件。
+
+### 3.6 持久层：Mapper XML 与 MyBatis-Plus 共存
+
+- **规模**：58 个 Mapper 中 19 个含自定义 SQL（共 49 条语句：@Select 20 / @Update 17 / @Insert 11 / @Delete 1），其余约 39 个纯 `BaseMapper` 接口无需 XML。
+- **配置**：`application.yml` 显式声明 `mybatis-plus.mapper-locations: classpath*:/mapper/**/*.xml`；全部自定义 SQL 只在 `backend/src/main/resources/mapper/<模块>/` 下维护，Mapper 接口的 SQL 注解已归零（避免重复 MappedStatement 导致启动失败）。
+- **命名**：XML 文件名 = 接口简单名 + `.xml`，目录与 `com.energy.<模块>` 分包同构；`namespace` = 接口全限定名；语句 `id` = 接口方法名；方法签名与全部 `@Param` 不变。
+- **职责边界**：`BaseMapper` 的通用方法由 MP 的 `SqlInjector` 运行时注入，XML **只写自定义方法**，id 不与通用方法同名；`@MapperScan("com.**.mapper")` 保持不变，XML 靠 namespace 绑定接口。
+- **特殊写法**：`UPDATE … RETURNING`（outbox `claimBatch`）必须用 `<select resultType="java.util.Map" affectData="true" flushCache="true" useCache="false">` —— `affectData` 即 dirtySelect，决定认领写入在 SqlSession 关闭时提交；`<update>` 会改变租户拦截器分派且无法承载 RETURNING 结果集。`useGeneratedKeys` 的 `keyProperty="r.id"` / `"e.id"` 前缀保留。
+- **租户隔离约定**：`TenantRowFilterInterceptor` 用 JSqlParser 改写 SQL，XML 中的 SQL 文本必须与迁移前注解逐字等价（别名、谓词顺序、PG 方言 `FOR UPDATE SKIP LOCKED` / `interval` / `power()` / `LEAST()` / `ON CONFLICT` 全部原样保留）；`<` / `<=` 等整段用 CDATA 包裹；`<select>` / `<update>` 元素类型与注解类型一致，保证注入点不变。
 
 ---
 

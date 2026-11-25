@@ -9,7 +9,7 @@
 ## ✨ 系统亮点
 
 - **单体内聚、领域分包**——20 个业务域（system/site/device/tariff/billing/revenue/alert/evcs/vpp/ai…）按领域而非技术分包，模块间只经 Service 接口调用；部署一个 jar，运维成本 ≈ 0
-- **真实计费闭环**——账单由遥测逐时增量 × DB 费率方案真实聚合（非 mock），费率快照建版 + 账期状态机 + 幂等补算 + billVersion 版本链，任何一笔金额可溯源到原始遥测
+- **真实计费闭环**——账单由遥测逐时增量 × DB 费率方案真实聚合（非 mock），费率快照建版 + 账期状态机 + 幂等补算 + billVersion 版本链，任何一笔金额可溯源到**已落库的**原始遥测（摄入层为有界缓冲：队列满丢弃的帧会返回 507 触发重发，并按站点计日留存；存在丢弃的账期拒绝封账，见 `telemetry_drop_log`）
 - **多协议设备接入**——MQTT（EMQX HTTP 认证回调 + 主题级 ACL）/ Modbus RTU / IEC-104 三种协议 SPI 插拔，设备 API-Key 签发/轮换/吊销全生命周期管理
 - **多租户 + 站点级数据隔离**——可见站点集合登录时写入会话，服务层 `assertSiteVisible()` 逐请求强制收口；越权访问一律 403/404，权限矩阵有集成测试固化
 - **三级告警责任链**——阈值 → 去重 → 通知手写责任链（60 秒规则缓存热路径零查库），值回落自动恢复、静默期 Redis TTL、webhook 渠道推送（企微/钉钉/飞书，SSRF 守卫）
@@ -93,8 +93,9 @@ energy-ems-v2/
 │   │   ├── application.yml         # 公共配置（MQTT 默认关、监控默认只露 health）
 │   │   ├── application-dev.yml     # dev：模拟器开、API 文档开
 │   │   ├── application-prod.yml    # prod：模拟器关、文档禁、V73 生产基线守卫
-│   │   └── db/migration/           # Flyway 至 V77（V4 演示池 / V73 生产基线 / V74–V77 横向扩展）
-│   └── src/test/                   # 62 UT + 46 IT（Zonky 内嵌 PG）
+│   │   ├── db/migration/           # Flyway 至 V93（V4 演示池 / V73 生产基线 / V74–V77 横向扩展 / V79–V85 业务闭环 / V86–V87 计量摄入完整性 / V88 策略指纹唯一性 / V89 SunSpec 点位映射 / V90 物模型版本化点位 / V91–V92 OCPP CSMS / V93 OCPP 菜单；V76 空号保留）
+│   │   └── mapper/                 # 自定义 SQL 的 XML（19 个 Mapper / 49 条语句；BaseMapper 通用方法仍由 MP 注入）
+│   └── src/test/                   # 92 UT 套件/568 例 + 88 IT 套件/363 例（实跑口径；Zonky 内嵌 PG）
 ├── frontend/                   # Vue3 管理后台（44 页面，vitest + Playwright e2e）
 ├── mobile/                     # uni-app 移动端（H5 + 小程序）
 ├── deploy/
@@ -103,7 +104,7 @@ energy-ems-v2/
 │   ├── nginx.conf              # 公网入口（CSP/SSE 透传/actuator 404）
 │   └── sql/                    # bootstrap-admin.sql.example（生产首管受控模板）
 ├── k8s/                        # K8s 清单（namespace/stateful/deploy/configmap/secret 全套）
-├── docs/                       # 架构说明/协议 SPI/运维手册/handbook.html（完整手册：上手+架构）
+├── docs/                       # 架构说明/协议 SPI/运维手册/handbook.html（完整手册：上手+架构；含持久层 XML 迁移约定与 OCPP 增量设计）
 ├── docker-compose.yml          # PG/Redis/EMQX/Kafka/admin/web 一键起（--profile monitoring 加监控）
 ├── .env.example                # 凭据模板（复制为 .env 填写）
 └── TECH-DEBT.md                # 技术债账本（含证据与核验时间）
@@ -167,7 +168,7 @@ npm install
 npm run dev:h5                              # http://localhost:5174
 ```
 
-**首次启动** Flyway 自动执行 V1→V77，V76 保留为空号：
+**首次启动** Flyway 自动执行 V1→V93，V76 保留为空号：
 - dev/演示库写入超管 `admin / admin123`（BCrypt，登录后请改）+ 4 个产品物模型 + 深圳分时电价方案 + **V4 演示数据池**（3 站点/12 设备/近 7 天遥测曲线/账单/告警/VPP 全套）
 - **prod 库自动守卫**（V73）：停用默认凭据超管、精确清除演示数据——首管管理员走 `deploy/sql/bootstrap-admin.sql.example` 受控流程
 
@@ -236,11 +237,13 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 
 | 层 | 规模 | 入口 |
 |---|---|---|
-| 后端 UT | 518 用例 | `mvn test` |
-| 后端 IT | 309 用例（含上述 broker 用例） | `mvn verify`（failsafe） |
-| 前端单测 | 65 用例 | `npm test` |
-| 前端 e2e | 46 场景（含页面健康巡检） | `npx playwright test` |
+| 后端 UT | 568 用例 / 92 套件（verify 实跑；历史聚合口径 620/101 含 9 个 IT 套件重复计入） | `mvn test` |
+| 后端 IT | 363 用例 / 88 套件（verify 实跑，含 broker 用例） | `mvn verify`（failsafe） |
+| 前端单测 | 65 用例 / 7 spec 文件（实跑） | `npm test` |
+| 前端 e2e | 48 场景 / 7 spec 文件（实跑；含页面健康巡检与 `/admin/ocpp` 菜单可达） | `npx playwright test` |
 | CI | 后端 clean verify、Web 单测与构建、独立 PostgreSQL/Redis 上的 Chromium 回归、移动端类型检查及 H5/微信小程序构建、promtool 规则校验 | `.github/workflows/ci.yml` |
+
+> 口径提示：spec 是**文件数**，用例/场景是**执行条目数**，两者不可互换；前端 e2e 文件数 7 与场景数 48 系不同维度。
 
 合并到 `main` 所触发的镜像发布须等上述检查通过，并使用同一次 CI 产出的已验证 JAR。浏览器回归使用该 JAR 与 Web 构建产物，测试管理员凭据在隔离库内初始化。发布工作流止于 GHCR 推送，目标环境部署按运维手册执行。
 
@@ -255,6 +258,11 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 | [docs/HORIZONTAL-SCALE.md](docs/HORIZONTAL-SCALE.md) | 双实例配置、V73 升级、工单投递排障与验收 |
 | [docs/protocol-spi.md](docs/protocol-spi.md) | 设备协议 SPI 扩展指南 |
 | [docs/timescale-design.md](docs/timescale-design.md) | TimescaleDB 超表/压缩/保留设计 |
+| [docs/PROTOCOL-STANDARDS.md](docs/PROTOCOL-STANDARDS.md) | 协议标准与接入口径 |
+| [docs/OCPP-INCREMENTAL-DESIGN.md](docs/OCPP-INCREMENTAL-DESIGN.md) | OCPP 2.0.1 CSMS 增量设计 |
+| [docs/MAPPER-XML-MIGRATION-DESIGN.md](docs/MAPPER-XML-MIGRATION-DESIGN.md) | 自定义 SQL 的 Mapper XML 迁移约定（19 XML / 49 条语句；含 `UPDATE…RETURNING` 的 `affectData` 处理） |
+| [docs/PROJECT-COMPLETENESS-AUDIT.md](docs/PROJECT-COMPLETENESS-AUDIT.md) | 项目完整性审计 |
+| [docs/PROJECT-STRUCTURE-AUDIT.md](docs/PROJECT-STRUCTURE-AUDIT.md) | 项目结构审计 |
 | [TECH-DEBT.md](TECH-DEBT.md) | 技术债账本（每项含推迟理由/决策时点/证据） |
 | [k8s/README.md](k8s/README.md) | Kubernetes 部署说明 |
 
