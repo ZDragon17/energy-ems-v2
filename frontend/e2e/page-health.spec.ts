@@ -29,6 +29,7 @@ const ROUTES: Array<[string, string]> = [
   ['/admin/products', '产品目录'],
   ['/admin/device-types', '设备类型'],
   ['/admin/manufacturers', '厂商管理'],
+  ['/admin/ocpp', '充电桩(OCPP)'],
   ['/org/users', '组织用户'],
   ['/org/roles', '组织角色'],
   ['/org/user-sites', '用户站点绑定'],
