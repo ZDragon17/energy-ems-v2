@@ -69,6 +69,15 @@ class MqttCompactFrameTest {
     }
 
     @Test
+    void malformedReadingDoesNotDiscardOtherFrames() {
+        byte[] payload = "[[\"P\",\"invalid\"],[\"HZ\",50.02]]".getBytes(StandardCharsets.UTF_8);
+        List<TelemetryFrame> frames = codec.decode(payload,
+                DeviceContext.of("SN-COMPACT", "mqtt", null, null, 5L));
+        assertEquals(1, frames.size());
+        assertEquals("gridFrequency", frames.getFirst().metric());
+    }
+
+    @Test
     void should_keepLegacyObjectArrayWorking() {
         byte[] payload = "[{\"sn\":\"SN-COMPACT\",\"metric\":\"activePower\",\"value\":8560}]"
                 .getBytes(StandardCharsets.UTF_8);

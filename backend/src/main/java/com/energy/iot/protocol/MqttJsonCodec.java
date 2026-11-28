@@ -69,6 +69,9 @@ public class MqttJsonCodec implements ProtocolCodec {
     public List<TelemetryFrame> decode(byte[] payload, DeviceContext ctx) {
         try {
             List<Object> nodes = parse(payload);
+            if (nodes.stream().anyMatch(List.class::isInstance)) {
+                requireCompactContext(ctx);
+            }
             List<TelemetryFrame> frames = new ArrayList<>();
             int skipped = 0;
             for (Object node : nodes) {
@@ -77,7 +80,7 @@ public class MqttJsonCodec implements ProtocolCodec {
                     if (frame != null) {
                         frames.add(frame);
                     }
-                } catch (RuntimeException e) {
+                } catch (BusinessException | NumberFormatException e) {
                     // 复审 F-05：单帧畸形（如 value 非数值触发 NumberFormatException）只跳过该帧
                     // 并计数，绝不因一帧异常把整批报文一起丢弃（其余帧仍尽力解码）。
                     skipped++;
@@ -150,12 +153,6 @@ public class MqttJsonCodec implements ProtocolCodec {
         if (node.size() < 2 || node.get(0) == null || node.get(1) == null) {
             throw new BusinessException(500, "MQTT 紧凑帧须至少包含 [code, value]");
         }
-        if (ctx.productId() == null) {
-            throw new BusinessException(400, "MQTT 紧凑上报要求设备绑定产品模板（productId 缺失）");
-        }
-        if (pointMapFacade == null) {
-            throw new BusinessException(500, "MQTT 紧凑上报的物模型短码服务不可用");
-        }
         String code = str(node.get(0));
         String metric = pointMapFacade.metricOf(ctx.productId(), code);
         if (metric == null || metric.isBlank()) {
@@ -163,11 +160,20 @@ public class MqttJsonCodec implements ProtocolCodec {
                     ctx.productId(), code, ctx.sn());
             return null;
         }
+        return new TelemetryFrame(ctx.sn(), metric, new BigDecimal(String.valueOf(node.get(1))),
+                node.size() >= 3 ? parseTs(node.get(2)) : LocalDateTime.now());
+    }
+
+    private void requireCompactContext(DeviceContext ctx) {
+        if (ctx.productId() == null) {
+            throw new BusinessException(400, "MQTT 紧凑上报要求设备绑定产品模板（productId 缺失）");
+        }
         if (ctx.sn() == null || ctx.sn().isBlank()) {
             throw new BusinessException(400, "MQTT 紧凑上报须由 topic 携带设备 SN");
         }
-        return new TelemetryFrame(ctx.sn(), metric, new BigDecimal(String.valueOf(node.get(1))),
-                node.size() >= 3 ? parseTs(node.get(2)) : LocalDateTime.now());
+        if (pointMapFacade == null) {
+            throw new BusinessException(500, "MQTT 紧凑上报的物模型短码服务不可用");
+        }
     }
 
     /** 身份不一致/无有效内容的帧返回 null（跳过该帧，不拖垮整批） */
