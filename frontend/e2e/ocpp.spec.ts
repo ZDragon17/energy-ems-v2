@@ -9,6 +9,9 @@ import { login } from './helpers'
 test.describe('OCPP 管理页菜单可达', () => {
   test('侧栏菜单可见且点击后落在 /admin/ocpp', async ({ page }) => {
     await login(page)
+    const systemGroup = page.getByRole('menuitem', { name: '系统管理' })
+    await expect(systemGroup).toBeVisible()
+    await systemGroup.click()
     const menu = page.getByText(/充电桩\(OCPP\)|充电桩（OCPP/, { exact: false }).first()
     await expect(menu).toBeVisible()
     await menu.click()

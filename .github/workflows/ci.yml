@@ -205,6 +205,7 @@ jobs:
           DB_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
           REDIS_HOST: 127.0.0.1
           REDIS_PASSWORD: ""
+          AI_LLM_BASE_URL: ""
           ENERGY_SIMULATOR_ENABLED: "false"
           ENERGY_BILLING_SCHEDULE_ENABLED: "false"
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
