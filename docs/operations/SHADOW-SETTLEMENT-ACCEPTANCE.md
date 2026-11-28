@@ -21,9 +21,12 @@
 
 ## 3. 平台侧导出与对账工具
 
-1. 使用 `deploy/sql/shadow-settlement-export.sql` 导出平台账单、收益、充电会话与 OCPP 事务证据。
-2. 使用 `python3 scripts/enterprise-acceptance.py shadow-template` 生成标准化对账模板。
-3. 填入外部电表/财务口径后执行 `python3 scripts/enterprise-acceptance.py shadow-reconcile`，生成 JSON/Markdown/差异 CSV。
+1. 设备维度主数据：先在 `/api/revenue/shadow-device-mappings`（V95 `shadow_device_mapping`）登记
+   外部系统设备编号 → 平台设备的映射，按数据口径（energy/demand/revenue/ocpp）隔离；
+   读走站点守卫，写限 SUPER_ADMIN/admin，active 映射在外部编号与设备两侧唯一，停用保留历史可重建。
+2. 使用 `deploy/sql/shadow-settlement-export.sql` 导出平台账单、收益、充电会话与 OCPP 事务证据。
+3. 使用 `python3 scripts/enterprise-acceptance.py shadow-template` 生成标准化对账模板。
+4. 填入外部电表/财务口径后执行 `python3 scripts/enterprise-acceptance.py shadow-reconcile`，生成 JSON/Markdown/差异 CSV。
 
 ## 4. 对账矩阵
 
