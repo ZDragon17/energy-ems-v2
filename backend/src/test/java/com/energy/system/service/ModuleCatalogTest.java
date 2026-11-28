@@ -23,7 +23,7 @@ class ModuleCatalogTest {
             "/platform", "/strategy/energy-storage", "/energy/analysis", "/revenue/report", "/alert/center",
             "/evcs/dashboard", "/evcs/chargers", "/evcs/storage", "/evcs/revenue",
             "/vpp/signing", "/vpp/dispatch", "/vpp/settlement",
-            "/admin/products", "/asset/sites", "/asset/devices", "/asset/wizard",
+            "/admin/products", "/admin/ocpp", "/asset/sites", "/asset/devices", "/asset/wizard",
             "/admin/users", "/admin/licenses", "/system/roles", "/system/user-sites", "/alert/rules",
             "/asset/tariff", "/org/users", "/org/roles", "/system/white-label", "/admin/operation-logs",
             "/workorders", "/reports", "/admin/dashboard-designer",

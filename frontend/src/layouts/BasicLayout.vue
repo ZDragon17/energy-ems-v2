@@ -408,6 +408,7 @@ const legacyMenuItems = computed<MenuItem[]>(() => {
       { path: 'asset/sites', title: '站点管理' },
       { path: 'asset/devices', title: '设备列表' },
       { path: 'admin/products', title: '产品物模型' },
+      { path: 'admin/ocpp', title: '充电桩(OCPP)' },
       { path: 'asset/wizard', title: '设备接入向导' },
       { path: 'alert/rules', title: '告警规则' },
       { path: 'asset/tariff', title: '电价方案' },
