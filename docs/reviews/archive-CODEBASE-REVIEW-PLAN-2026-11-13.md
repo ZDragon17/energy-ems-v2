@@ -76,7 +76,7 @@
 
 ### R06 / P0（启用 MQTT 前）：认证配置与接入链路一起交付
 
-**证据**：`docker-compose.yml:34` 的 EMQX 未加载认证授权配置；`:55` 的后端未配置 MQTT；`backend/src/main/resources/application.yml:74` 默认关闭 MQTT。已有 `deploy/emqx/emqx-auth.hocon:18`、`:40` 的 authn/authz 样例，但 `docs/platform-ops.md:75` 仍引用旧 `/verify`。
+**证据**：`docker-compose.yml:34` 的 EMQX 未加载认证授权配置；`:55` 的后端未配置 MQTT；`backend/src/main/resources/application.yml:74` 默认关闭 MQTT。已有 `deploy/emqx/emqx-auth.hocon:18`、`:40` 的 authn/authz 样例，但 `docs/operations/platform-ops.md:75` 仍引用旧 `/verify`。
 
 **实施**：提供可选 MQTT profile，明确 broker 地址、平台凭据、设备认证/主题授权和网络边界；统一部署文档。保留默认关闭状态，先用隔离环境验证再部署。
 

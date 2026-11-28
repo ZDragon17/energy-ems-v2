@@ -1,7 +1,7 @@
 # energy-ems-v2 Mapper XML 迁移与收尾增量设计
 
 > 架构师：高见远（Gao） · 团队：software-xml-cleanup
-> 状态：设计定稿，待主理人确认后由工程师实施
+> 状态：已实施。本文保留迁移设计与验收记录；当前 Flyway 基线为 V94。
 > 范围：`backend` + `frontend` + `docs` + 仓库卫生；**不含任何业务源码功能变更**
 
 ---
@@ -275,7 +275,7 @@ __pycache__/
 |---|---|---|
 | 批 1：XML 批 | 19 个 XML + 19 个接口删注解/补 @Param + `application.yml` 的 `mapper-locations` | T01 / T02 / T03 |
 | 批 2：菜单 + E2E 批 | `V93__ocpp_menu_seed.sql` + `page-health.spec.ts` + `ocpp.spec.ts` | T04 |
-| 批 3：文档批 | `README.md`、`docs/ARCHITECTURE-OVERVIEW.md`、`docs/protocol-spi.md`、文档索引 | T05 |
+| 批 3：文档批 | `README.md`、`docs/architecture/ARCHITECTURE-OVERVIEW.md`、`docs/protocol/protocol-spi.md`、文档索引 | T05 |
 | 批 4：特性代码批 / 仓库卫生批 | 在途业务改动、`.gitignore`、清理结果（含 `13-logdiag-2/` 移出）——**须用户确认后**单独成批 | T01（清理部分）/ 主理人统筹 |
 
 > 批 1 与批 2 无相互依赖，可先后提交；批 3 依赖前两批的实测数字；批 4 独立但若改动 README/文档需与批 3 协调避免冲突。
@@ -360,14 +360,14 @@ test.describe('OCPP 管理页菜单可达', () => {
 | `README.md` | `:239` | `486 用例 / 86 类` | `568 用例 / 92 套件（verify 实跑）` |
 | `README.md` | `:240` | `318 用例 / 80 类（含上述 broker 用例）` | `363 用例 / 88 套件（含上述 broker 用例）` |
 | `README.md` | `:241–242` | 前端单测 65 用例 / e2e 46 场景 | **不要直接改成 13**：`13 spec（7 单测 + 6 E2E）` 是**文件数**，65/46 是**用例数**，口径不同。E2E 以 `npx playwright test --list` 实跑为准：**48 场景 / 7 spec 文件**（`ocpp` 1 / `page-health` 41 / `platform` 2 / `login` 1 / `dashboard` 1 / `alert` 1 / `evcs` 1；`page-health` 由 ROUTES 循环展开）；前端单测由 `npm test` 实跑取真实用例数再更新（见 §10） |
-| `README.md` | `:247–259`（深入文档表） | 缺 OCPP / 本次迁移设计 | 补两行：`docs/OCPP-INCREMENTAL-DESIGN.md`（OCPP 2.0.1 CSMS 增量设计）、`docs/MAPPER-XML-MIGRATION-DESIGN.md`（自定义 SQL 的 XML 迁移约定）；可选补根 `QUALITY-GATES.md` |
+| `README.md` | `:247–259`（深入文档表） | 缺 OCPP / 本次迁移设计 | 补两行：`docs/protocol/OCPP-INCREMENTAL-DESIGN.md`（OCPP 2.0.1 CSMS 增量设计）、`docs/architecture/MAPPER-XML-MIGRATION-DESIGN.md`（自定义 SQL 的 XML 迁移约定）；可选补根 `QUALITY-GATES.md` |
 | `README.md` | `:106` | `docs/ # 架构说明/协议 SPI/运维手册/handbook.html` | 加一句"含持久层 XML 迁移约定与 OCPP 增量设计" |
-| `docs/ARCHITECTURE-OVERVIEW.md` | 新增 `3.6` 节（放在 `3.5 测试与质量` 后） | 无持久层章节 | 增补「3.6 持久层：Mapper XML 与 MyBatis-Plus 共存」：58 个 Mapper / 19 个含自定义 SQL（49 条）现由 `resources/mapper/**` 承载；`mapper-locations` 约定；namespace/id 命名；BaseMapper 通用方法由 MP 注入、XML 只放自定义方法；`UPDATE…RETURNING` 用 `<select affectData="true">`；租户拦截器要求 SQL 文本逐字等价 |
-| `docs/ARCHITECTURE-OVERVIEW.md` | `:142–143` | UT 267 / IT 92 | 568 UT / 92 套件 + 363 IT / 88 套件（verify 实跑） |
-| `docs/ARCHITECTURE-OVERVIEW.md` | `:146` | `E2E 6（…充电桩）` | 48 场景 / 7 spec 文件（`page-health` 循环展开），并注明新增 `/admin/ocpp` 菜单可达巡检 |
-| `docs/ARCHITECTURE-OVERVIEW.md` | `3.3 菜单与前端` | 未提 OCPP 菜单 | 补一句：`/admin/ocpp`（充电桩 OCPP）由 V93 补 C 节点并绑 SUPER_ADMIN |
-| `docs/protocol-spi.md` | `:3–4` 状态行 | `M2.1 + M2.2 已实施…DeviceSessionManager/DeviceShadow/OTA 属 M2 后续批次` | 补充现状：V90 双映射版本化、V91/V92 OCPP 2.0.1 CSMS 已落地（独立 WebSocket 接入，非 `ProtocolCodec SPI`） |
-| `docs/protocol-spi.md` | `:142` | `ThingPointMapFacade … 供 MQTT 紧凑上报与后续 OCPP 复用` | 改为准确表述：`供 MQTT 紧凑上报；OCPP 2.0.1 CSMS 走独立 WebSocket 接入（V91/V92），目前不复用该 facade` |
+| `docs/architecture/ARCHITECTURE-OVERVIEW.md` | 新增 `3.6` 节（放在 `3.5 测试与质量` 后） | 无持久层章节 | 增补「3.6 持久层：Mapper XML 与 MyBatis-Plus 共存」：58 个 Mapper / 19 个含自定义 SQL（49 条）现由 `resources/mapper/**` 承载；`mapper-locations` 约定；namespace/id 命名；BaseMapper 通用方法由 MP 注入、XML 只放自定义方法；`UPDATE…RETURNING` 用 `<select affectData="true">`；租户拦截器要求 SQL 文本逐字等价 |
+| `docs/architecture/ARCHITECTURE-OVERVIEW.md` | `:142–143` | UT 267 / IT 92 | 568 UT / 92 套件 + 363 IT / 88 套件（verify 实跑） |
+| `docs/architecture/ARCHITECTURE-OVERVIEW.md` | `:146` | `E2E 6（…充电桩）` | 48 场景 / 7 spec 文件（`page-health` 循环展开），并注明新增 `/admin/ocpp` 菜单可达巡检 |
+| `docs/architecture/ARCHITECTURE-OVERVIEW.md` | `3.3 菜单与前端` | 未提 OCPP 菜单 | 补一句：`/admin/ocpp`（充电桩 OCPP）由 V93 补 C 节点并绑 SUPER_ADMIN |
+| `docs/protocol/protocol-spi.md` | `:3–4` 状态行 | `M2.1 + M2.2 已实施…DeviceSessionManager/DeviceShadow/OTA 属 M2 后续批次` | 补充现状：V90 双映射版本化、V91/V92 OCPP 2.0.1 CSMS 已落地（独立 WebSocket 接入，非 `ProtocolCodec SPI`） |
+| `docs/protocol/protocol-spi.md` | `:142` | `ThingPointMapFacade … 供 MQTT 紧凑上报与后续 OCPP 复用` | 改为准确表述：`供 MQTT 紧凑上报；OCPP 2.0.1 CSMS 走独立 WebSocket 接入（V91/V92），目前不复用该 facade` |
 | 文档索引 | README 深入文档表 | 见上 | 本设计与 OCPP 增量设计入库后，索引同步补齐 |
 
 ---
@@ -423,7 +423,7 @@ test.describe('OCPP 管理页菜单可达', () => {
 
 ### T05 — 文档订正、全量验收与提交清单（P1）
 
-- **源文件**：`README.md`、`docs/ARCHITECTURE-OVERVIEW.md`、`docs/protocol-spi.md`（含 README 文档索引）；产出提交清单交主理人。
+- **源文件**：`README.md`、`docs/architecture/ARCHITECTURE-OVERVIEW.md`、`docs/protocol/protocol-spi.md`（含 README 文档索引）；产出提交清单交主理人。
 - **依赖**：T01、T02、T03、T04
 - **验收**：
   1. 文档数字与门禁实测一致，§7 清单逐条落实；

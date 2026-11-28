@@ -2,7 +2,7 @@
 
 > 对象为桌面走查文件 `energy-ems-walkthrough.html`（292,803 B / 1,886 行 / 26 个 `<h2>`，含第 0 站全景预览和第 1–25 站，共 29 张内联 SVG）
 > 文档最后修改：2026-11-21；对照基准：`energy-ems-v2` 当前 HEAD `39864e1`（README 已到 V93、568 UT / 363 IT）
-> 本文件为**只读分析产出**，未修改目标 HTML，也未修改任何源码。供逐条勾选决策后再动手。
+> 实施状态（2026-11-28）：桌面 HTML 已按本计划更新并入库到 [energy-ems-walkthrough.html](energy-ems-walkthrough.html)；当前基线 `48fc7fa / V94`。本文保留逐项决策依据。
 
 ---
 
@@ -57,7 +57,7 @@
 | **2** | 登录到会话 | **小改** | ① 补设备凭据第二条验证路径：OCPP 握手 `ak_` → `DeviceApiKeyService.verify`（无用户会话、无 TenantContext，与遥测 Key 同一套哈希凭据）；② 测试数字随全量基线刷新 | `backend/.../ocpp/OcppHandshakeInterceptor.java`；`backend/.../iot/auth/DeviceApiKeyService.java` | P2 | ⚪2 张 |
 | **3** | 权限与模块 | **小改** | ① 模块门补 `/api/ocpp/**`（evcs 或 admin）规则；② 菜单树补 V93 种子「充电桩(OCPP)」`/admin/ocpp` 路径与 `OcppChargers.vue`；③ 复核「9 个无显式角色 Controller」名单（OCPP Controller 走模块门 + 设备凭据） | `V93__ocpp_menu_seed.sql:14`；`frontend/src/views/admin/OcppChargers.vue`；`ModuleAccessRules.java:80` | P1 | ⚪2 张 |
 | **4** | 设备接入到遥测落库 | **重写** | ①「5. MQTT 多了哪些环节」整节重构：补 PayloadCompressionUtil 的 gzip/deflate magic 识别 + 压缩炸弹防护、MqttJsonCodec 短码数组 `[[metricCode,value,ts?],...]`、max-packet-bytes 65536 / max-decompressed-bytes 262144、EMQX/K8s configmap 同步、`simulators/mqtt_compact/`；②「1./6. 边界」中原写"物模型版本绑定未实现"已落地：`thing_register_map`/`sunspec_point_map` 版本快照、模板继承、批量导入 API、ThingPointMapFacade 统一读门面、V90 版本化点位、前端 Products.vue；③「跟着代码读的入口」补新类路径；④ 时序图/流程图插入解压与短码解码环节 | `backend/.../iot/protocol/{PayloadCompressionUtil,MqttJsonCodec}.java`；`backend/.../device/thingmodel/ThingPointMapFacade.java`；`V90__thing_model_versioned_points.sql`；`simulators/mqtt_compact/` | **P0** | 🔴2 张 |
-| **5** | 工业协议编解码：字节流怎样变成一帧遥测 | **重写** | ① 标题/meta 从 Modbus+IEC104 改为覆盖 5 类编解码器；②「字布局紧凑排列」不再普适——华为 SUN2000 按**绝对稀疏地址取字**，与旧紧凑 codec 并存，topic 第四段 `frameStart`；③ 新增 SunSpec A/B：A=网关解析 `[ID][L]` 模型链 + 动态 `sunssf`（`simulators/sunspec/`）；B=后端原生 `SunSpecCodec` + `SunSpecModelCatalog` + V89 映射表 + API；④ ProtocolRegistry 路由表更新；⑤ 测试数字刷新（ProtocolSpiIT / Iec104CodecTest 之外新增 SunSpec、华为用例） | `backend/.../protocol/{HuaweiSun2000Codec,SunSpecCodec,SunSpecModelCatalog}.java`；`V89__sunspec_point_map.sql`；`simulators/{huawei_sun2000,sunspec}/`；`docs/PROTOCOL-STANDARDS.md` | **P0** | — |
+| **5** | 工业协议编解码：字节流怎样变成一帧遥测 | **重写** | ① 标题/meta 从 Modbus+IEC104 改为覆盖 5 类编解码器；②「字布局紧凑排列」不再普适——华为 SUN2000 按**绝对稀疏地址取字**，与旧紧凑 codec 并存，topic 第四段 `frameStart`；③ 新增 SunSpec A/B：A=网关解析 `[ID][L]` 模型链 + 动态 `sunssf`（`simulators/sunspec/`）；B=后端原生 `SunSpecCodec` + `SunSpecModelCatalog` + V89 映射表 + API；④ ProtocolRegistry 路由表更新；⑤ 测试数字刷新（ProtocolSpiIT / Iec104CodecTest 之外新增 SunSpec、华为用例） | `backend/.../protocol/{HuaweiSun2000Codec,SunSpecCodec,SunSpecModelCatalog}.java`；`V89__sunspec_point_map.sql`；`simulators/{huawei_sun2000,sunspec}/`；`docs/protocol/PROTOCOL-STANDARDS.md` | **P0** | — |
 | **6** | 遥测到计费与收益 | **小改** | ①「5. 收益日结算」补 OCPP 计费防双计费收敛点：`ChargeSessionService.scan()` 排除 `protocol='ocpp'`、V92 `ocpp_transaction.charge_session_id` 行锁、`OcppBillingBridge.settleFromOcpp`、receipt 幂等；② 强调原功率曲线推断路径对 ocpp 桩不再触发，避免重复计费 | `backend/.../evcs/service/ChargeSessionService.java:70-71`；`backend/.../ocpp/OcppBillingBridge.java`；`V92__ocpp_billing_bridge.sql` | **P1** | ⚪2 张 |
 | **7** | 需量分析：一页只读账单的趋势图 | **保留** | 纯读路径，无新特性触及；无需单独改动 | — | — | — |
 | **8** | 充电会话：**桩不说话，账单从功率曲线里长出来** | **重写** | ① **标题与核心叙事反转**：OCPP 桩会主动上报事务（`TransactionEventHandler`），不再只能靠功率曲线推断；标题改为「功率曲线推断与 OCPP 主动报事务并存」之类；②「1. 会话是推断出来的」拆成两条路径：Modbus/MQTT/SunSpec 桩仍按 2 分钟窗口推断；`protocol='ocpp'` 桩由 OCPP 事务驱动，`scan()` 已排除；③ 补 V91 四表、V92 桥接列、12 入站 Handler（5 完整 + 7 合法应答待扩展）、9 远程命令、Get/SetVariables、128 OCA schema 前置校验、**有意不实现 ProtocolCodec**；④ 计费收敛点见第 6 站与新增 8A 站；⑤ 保留原 OFFLINE_MINUTES 待办与 EvcsPricingIT 实证 | `backend/.../ocpp/handler/TransactionEventHandler.java`；`backend/.../ocpp/OcppBillingBridge.java`；`V91__ocpp_csms.sql`；`V92__ocpp_billing_bridge.sql`；`backend/src/main/resources/ocpp/schemas/2.0.1/`（128 个）；`backend/.../evcs/service/ChargeSessionService.java:70-71` | **P0** | — |
@@ -70,14 +70,14 @@
 | **15** | 能耗分析与指令下发：读的拼图与写的回路 | **小改** | ①「3. 指令下发链」补 OCPP 9 条远程命令（含 Get/SetVariables）为第二条写回路，与 Modbus 编码链并列；② `thing_register_map` 缓存 evict 口径随批量导入 API 更新；③ 测试数字刷新 | `backend/.../ocpp/`（远程命令）；`backend/.../device/thingmodel/ThingPointMapFacade.java` | P2 | — |
 | **16** | 自定义报表：行是指标，列是自然日 | **保留** | 无新特性触及 | — | — | — |
 | **17** | 可视化编辑器：一次图、看板设计器与大屏存的是什么 | **保留** | 无新特性触及 | — | — | — |
-| **18** | 系统怎样"站起来"，依赖缺席时什么还在工作 | **小改** | ① Flyway 目标版本 V77/V80/V82 → V93（迁移段描述同步：V86–V87 计量摄入完整性、V88 策略指纹、V89 SunSpec、V90 物模型版本化、V91–V93 OCPP）；② 条件 Bean 补 OCPP / 压缩短码相关；③ 持久化层补 `mapper-locations: classpath*:/mapper/**/*.xml` 显式配置（19 XML / 49 语句、注解归零）；④ 测试数字刷新 | `README.md:96,171`；`backend/src/main/resources/application.yml:51`；`docs/MAPPER-XML-MIGRATION-DESIGN.md` | P1 | ⚪2 张 |
+| **18** | 系统怎样"站起来"，依赖缺席时什么还在工作 | **小改** | ① Flyway 目标版本 V77/V80/V82 → V93（迁移段描述同步：V86–V87 计量摄入完整性、V88 策略指纹、V89 SunSpec、V90 物模型版本化、V91–V93 OCPP）；② 条件 Bean 补 OCPP / 压缩短码相关；③ 持久化层补 `mapper-locations: classpath*:/mapper/**/*.xml` 显式配置（19 XML / 49 语句、注解归零）；④ 测试数字刷新 | `README.md:96,171`；`backend/src/main/resources/application.yml:51`；`docs/architecture/MAPPER-XML-MIGRATION-DESIGN.md` | P1 | ⚪2 张 |
 | **19** | 一条日志的一生：从请求进来到出不去的是什么 | **小改** | ① 实证数字 `~430 UT + 231 IT` → `568 UT + 363 IT`；② 补 OCPP 日志脱敏：`OcppLogSanitizer` 对 `ak_` 密钥只留后 4 位、握手子协议密钥不回显；③ PLAYBOOK 条数复核（原记 23 条） | `backend/.../ocpp/OcppLogSanitizer.java`；`backend/.../ocpp/config/OcppWebSocketConfig.java:19`；`README.md:240-241` | P0（数字） | — |
 | **20** | 一座工商储站，从客户开通到月度交付 | **小改** | ① 业务交接补 OCPP 桩接入环节（握手凭据、事务上报、计费桥接）；② 菜单/页面路径 `/admin/ocpp`；③ 测试数字刷新；④ 保留 V81 投运签认与收款台账口径 | `V93__ocpp_menu_seed.sql`；`backend/.../ocpp/OcppBillingBridge.java` | P2 | ⚪2 张 |
 | **21** | 把走查变成自己的分析方法 | **小改** | ① 实证数字 `ComputedPointWalkthroughIT 10 例 / 定向回归 37 例` 随全量基线刷新；② 结业自测第 2 题「第 3、5、11 站」→ 指向重写后的第 5 站与新增 5A；第 3 题「第 6、10 站」→ 补第 8A；③ 三层定位法补 OCPP 入口层（WebSocket 握手不在 /api 拦截器链） | `README.md:240-241` | P2 | ⚪2 张 |
-| **22** | 前端基座：从 axios 拦截器到动态菜单 | **小改** | ① 测试基线 `7 spec / Playwright 6 spec` → 前端 65 tests + 48 E2E；② 动态菜单路由补 `/admin/ocpp`；③ 可提及 `frontend/src/api/ocpp.ts` 为新 API 层入口 | `frontend/src/api/ocpp.ts`；`frontend/src/views/admin/OcppChargers.vue`；`docs/PROJECT-COMPLETENESS-AUDIT.md` | P1（数字） | — |
-| **23** | 平台与资产域页面：**admin/ 15 页** + 向导 + 设备详情 | **小改** | ① 标题/meta `15 页` → `16 页`（新增 `OcppChargers.vue`）；② 权限矩阵表补 OCPP 页一行（路由 `/admin/ocpp`、菜单「充电桩(OCPP)」）；③「3. Products.vue 物模型」补版本快照、模板继承、批量导入 API、V90 版本化点位；④ 原「版本绑定前后端都未实现」怪癖仍需保留（V90 是点位版本化，非设备绑定） | `frontend/src/views/admin/OcppChargers.vue`；`V93__ocpp_menu_seed.sql:14`；`V90__thing_model_versioned_points.sql`；`docs/PROJECT-STRUCTURE-AUDIT.md` | **P0**（页数）/ P1（物模型） | — |
-| **24** | 运营域页面：从大屏兜底到收益错标 | **小改** | ① 实证数字 `7 vitest spec + Playwright 6 spec` → 65 tests / 48 E2E；②「5. 前端怪癖与未完成清单」补 OCPP 页已上线；③ 保留 30 共享组件与 18 目录口径（OCPP 页在 admin，不属本目录范围） | `docs/PROJECT-COMPLETENESS-AUDIT.md` | P1 | — |
-| **25** | 横向扩展：双实例下谁在说话 | **小改** | ① 代码基线 `3e998f3` → `39864e1`；② 测试数字 `472/257`、`478/258` → `568/363`；③ 补 OCPP 部署边界：WebSocket 握手无共享订阅语义、OCPP 事务幂等靠 `charge_session_id` 唯一索引 + 行锁；④ Mapper XML 迁移后 claimBatch 的 `<select affectData="true">` dirtySelect 语义对租约认领的影响 | `docs/MAPPER-XML-MIGRATION-DESIGN.md`；`V92__ocpp_billing_bridge.sql:12`；`README.md:240-241` | P1 | — |
+| **22** | 前端基座：从 axios 拦截器到动态菜单 | **小改** | ① 测试基线 `7 spec / Playwright 6 spec` → 前端 65 tests + 48 E2E；② 动态菜单路由补 `/admin/ocpp`；③ 可提及 `frontend/src/api/ocpp.ts` 为新 API 层入口 | `frontend/src/api/ocpp.ts`；`frontend/src/views/admin/OcppChargers.vue`；`docs/reviews/PROJECT-COMPLETENESS-AUDIT.md` | P1（数字） | — |
+| **23** | 平台与资产域页面：**admin/ 15 页** + 向导 + 设备详情 | **小改** | ① 标题/meta `15 页` → `16 页`（新增 `OcppChargers.vue`）；② 权限矩阵表补 OCPP 页一行（路由 `/admin/ocpp`、菜单「充电桩(OCPP)」）；③「3. Products.vue 物模型」补版本快照、模板继承、批量导入 API、V90 版本化点位；④ 原「版本绑定前后端都未实现」怪癖仍需保留（V90 是点位版本化，非设备绑定） | `frontend/src/views/admin/OcppChargers.vue`；`V93__ocpp_menu_seed.sql:14`；`V90__thing_model_versioned_points.sql`；`docs/reviews/PROJECT-STRUCTURE-AUDIT.md` | **P0**（页数）/ P1（物模型） | — |
+| **24** | 运营域页面：从大屏兜底到收益错标 | **小改** | ① 实证数字 `7 vitest spec + Playwright 6 spec` → 65 tests / 48 E2E；②「5. 前端怪癖与未完成清单」补 OCPP 页已上线；③ 保留 30 共享组件与 18 目录口径（OCPP 页在 admin，不属本目录范围） | `docs/reviews/PROJECT-COMPLETENESS-AUDIT.md` | P1 | — |
+| **25** | 横向扩展：双实例下谁在说话 | **小改** | ① 代码基线 `3e998f3` → `39864e1`；② 测试数字 `472/257`、`478/258` → `568/363`；③ 补 OCPP 部署边界：WebSocket 握手无共享订阅语义、OCPP 事务幂等靠 `charge_session_id` 唯一索引 + 行锁；④ Mapper XML 迁移后 claimBatch 的 `<select affectData="true">` dirtySelect 语义对租约认领的影响 | `docs/architecture/MAPPER-XML-MIGRATION-DESIGN.md`；`V92__ocpp_billing_bridge.sql:12`；`README.md:240-241` | P1 | — |
 
 ---
 
@@ -91,7 +91,7 @@
 - **理由**：第 8 站标题已被 OCPP 事实反转，必须有一个专门站点承载新叙事，否则第 8 站重写后会过长且失焦。这是本批演进最大的增量（40 个 Java 类、V91+V92+V93、128 个 OCA schema、前端页与模拟器）。
 - **建议目录**：① 握手：Sec-WebSocket-Protocol 带 `ak_`（不写 query、不回显）；② 12 入站 Handler（5 完整 + 7 合法应答待扩展）；③ 9 远程命令 + Get/SetVariables；④ 128 schema 前置校验；⑤ 计费防双计费收敛点（`scan()` 排除 ocpp、`settleFromOcpp`、receipt 幂等、`charge_session_id` 行锁）；⑥ 有意不实现 ProtocolCodec（与第 5 站编解码器体系的关系）；⑦ 前端页与 `simulators/ocpp_charger/`。
 - **衔接**：承接第 8 站（功率曲线推断）→ 对比第 6 站（收益结算）→ 回指第 3 站（模块门 `/api/ocpp/**`）与第 23 站（菜单页）。
-- **代码证据**：`backend/src/main/java/com/energy/ocpp/`（40 类）、`V91__ocpp_csms.sql`、`V92__ocpp_billing_bridge.sql`、`V93__ocpp_menu_seed.sql`、`docs/OCPP-INCREMENTAL-DESIGN.md`、`simulators/ocpp_charger/`。
+- **代码证据**：`backend/src/main/java/com/energy/ocpp/`（40 类）、`V91__ocpp_csms.sql`、`V92__ocpp_billing_bridge.sql`、`V93__ocpp_menu_seed.sql`、`docs/protocol/OCPP-INCREMENTAL-DESIGN.md`、`simulators/ocpp_charger/`。
 - **SVG**：新增 1 张「OCPP 桩从握手到事务结算」流程图；建议再加 1 张「OCPP 与功率曲线推断的计费收敛」时序图。
 
 ### 3.2 新增 4A 站 · 物模型版本化与 MQTT 流量优化
@@ -109,7 +109,7 @@
 - **理由**：第 5 站重写后仍需覆盖 Modbus/IEC104 基础，SunSpec A/B 与华为绝对稀疏地址是另一套世界观（模型链 + 动态 sunssf vs 紧凑字布局），独立成站更清晰。
 - **建议目录**：① 华为 SUN2000：绝对稀疏地址按字取、与旧紧凑 codec 并存、topic 第四段 `frameStart`、`simulators/huawei_sun2000/`；② SunSpec A：网关解析 `[ID][L]` 模型链 + 动态 `sunssf`、`simulators/sunspec/`；③ SunSpec B：后端原生 `SunSpecCodec` + `SunSpecModelCatalog` + V89 映射表 + API；④ 与 `ProtocolRegistry` 的关系（OCPP 有意不注册 Codec 的对照）。
 - **衔接**：承接第 5 站 → 与新增 4A 站的物模型点位呼应 → 对照新增 8A 站「不实现 ProtocolCodec」。
-- **代码证据**：`backend/.../protocol/{HuaweiSun2000Codec,SunSpecCodec,SunSpecModelCatalog}.java`、`V89__sunspec_point_map.sql`、`simulators/{huawei_sun2000,sunspec}/`、`docs/PROTOCOL-STANDARDS.md`。
+- **代码证据**：`backend/.../protocol/{HuaweiSun2000Codec,SunSpecCodec,SunSpecModelCatalog}.java`、`V89__sunspec_point_map.sql`、`simulators/{huawei_sun2000,sunspec}/`、`docs/protocol/PROTOCOL-STANDARDS.md`。
 - **SVG**：新增 1 张「三种解码路径（紧凑 Modbus / 稀疏华为 / 模型链 SunSpec）」对比图。
 
 ### 3.4 备选（不建议单独成站）

@@ -4,7 +4,7 @@
 > 本报告是 `e03ea20` / `b5d65a0` **之前**的工作区快照，正文以现在时写的结论**只对快照时点成立**，不得据此判断当前仓库状态。此后 4 批提交 `b5d65a0 / 03fcd09 / abb7d2d / 39864e1` 已把相关 P0/P1 **全部闭环**：
 > - P0-1「全部新交付代码未纳入版本控制」、P0-2「临时/调试残留未清理」→ 已入库、残留移出至 `D:\orca-backups\energy-ems-v2\` 并清理；
 > - P1-1「OCPP 前端菜单不可达 + 无 E2E」→ `V93` 补 `/admin/ocpp` C 节点（绑 SUPER_ADMIN）+ 前端 E2E 巡检；
-> - P1-2「README 数字过期（写 V89 / 486·318 / V92）」→ 已订正到 **V93 / 568 UT·92 套件 + 363 IT·88 套件（verify 实跑）**；README 体积 20KB→**21KB**、`docs/ARCHITECTURE-OVERVIEW.md` 11.5KB→**13.8KB**、版本 2026-11-05→2026-11-26 并补 3.6 / 3.7；
+> - P1-2「README 数字过期（写 V89 / 486·318 / V92）」→ 已订正到 **V93 / 568 UT·92 套件 + 363 IT·88 套件（verify 实跑）**；README 体积 20KB→**21KB**、`docs/architecture/ARCHITECTURE-OVERVIEW.md` 11.5KB→**13.8KB**、版本 2026-11-05→2026-11-26 并补 3.6 / 3.7；
 > - 「Mapper XML 0 个」→ 19 份 XML / 49 条语句已落地、Mapper 接口 SQL 注解归零（`03fcd09`）。
 > **§1.1 数字口径订正**：`620 例 / 101 套件` 是把 `surefire-reports` 下 9 个历史残留 `*IT.txt`（合计 52 例）重复计入的错误口径（`568+52=620`、`92+9=101`），**不得再当权威数字**；权威为 **568 UT / 92 套件 + 363 IT / 88 套件（verify 实跑）**，UT 较历史**零增长 / 零回退**，不是「净增约 52 例」。
 > **分数**：本报告 `7.5 / 10` 仅适用于快照时点。
@@ -91,10 +91,10 @@
 | 文档 | 覆盖情况 | 问题 |
 |---|---|---|
 | `README.md`（21KB） | 技术栈/架构图/快速起步/API/门禁表/FAQ 齐全 | **已订正（2026-11-26）**：原 `:239-240`「UT 486/86 类、IT 318/80 类」、`:97`「86+ UT/530+、80+ IT」、`:96`「Flyway 至 V89」已订正到 **V93 / 568 UT·92 套件 + 363 IT·88 套件（verify 实跑）**；快照所述「实测 620/363、迁移至 V92」为错误口径（见顶部补记）。 |
-| `docs/ARCHITECTURE-OVERVIEW.md` | 13.8KB，版本 2026-11-26（基线 39864e1），已补 3.6 持久层 / 3.7 设备接入协议链路 | 相对 `PROTOCOL-STANDARDS` 偏概括的细节已由 3.7 四条链路补齐 |
-| `docs/PROTOCOL-STANDARDS.md` | 17KB，协议关键词命中 51 处，含 OCPP 章节与多实例会话亲和限制 | 完整 |
-| `docs/protocol-spi.md` | 8.5KB，命中 20 处 | 完整 |
-| `docs/OCPP-INCREMENTAL-DESIGN.md` | 56KB，含 T01–T05、12 入站 + 9 远程命令诚实清单、§13 待明确 9 项、会话亲和限制 | 完整；但 §13 第 4 项（sys_menu 补录）与实际缺失形成呼应 |
+| `docs/architecture/ARCHITECTURE-OVERVIEW.md` | 13.8KB，版本 2026-11-26（基线 39864e1），已补 3.6 持久层 / 3.7 设备接入协议链路 | 相对 `PROTOCOL-STANDARDS` 偏概括的细节已由 3.7 四条链路补齐 |
+| `docs/protocol/PROTOCOL-STANDARDS.md` | 17KB，协议关键词命中 51 处，含 OCPP 章节与多实例会话亲和限制 | 完整 |
+| `docs/protocol/protocol-spi.md` | 8.5KB，命中 20 处 | 完整 |
+| `docs/protocol/OCPP-INCREMENTAL-DESIGN.md` | 56KB，含 T01–T05、12 入站 + 9 远程命令诚实清单、§13 待明确 9 项、会话亲和限制 | 完整；但 §13 第 4 项（sys_menu 补录）与实际缺失形成呼应 |
 | `QUALITY-GATES.md` / `TECH-DEBT.md` / `TECH-DEBT-ARCHIVE.md` | 五红线不变量、停止条件、债项全量账本 | 完整；`TECH-DEBT.md` 顶部"更新时间 2026-11-03"落后于最近批次内容 |
 | 各实现报告 / walkthrough | 覆盖公式引擎/工单/站点业务/启动运行/日志诊断等使用路径 | 齐全 |
 

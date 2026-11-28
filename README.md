@@ -104,7 +104,7 @@ energy-ems-v2/
 │   ├── nginx.conf              # 公网入口（CSP/SSE 透传/actuator 404）
 │   └── sql/                    # bootstrap-admin.sql.example（生产首管受控模板）
 ├── k8s/                        # K8s 清单（namespace/stateful/deploy/configmap/secret 全套）
-├── docs/                       # 架构说明/协议 SPI/运维手册/handbook.html（完整手册：上手+架构；含持久层 XML 迁移约定与 OCPP 增量设计）
+├── docs/                       # 分区文档：architecture / protocol / operations / product / walkthrough / reviews / archive
 ├── docker-compose.yml          # PG/Redis/EMQX/Kafka/admin/web 一键起（--profile monitoring 加监控）
 ├── .env.example                # 凭据模板（复制为 .env 填写）
 └── TECH-DEBT.md                # 技术债账本（含证据与核验时间）
@@ -216,7 +216,7 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 | `/vpp/signing` | VPP 签约/结算 | `/oneline-view` | 一次图运行态 |
 | `/bigscreen/designer` | 大屏设计器 | `/admin/licenses` | 模块授权 |
 
-> 小白学习：双击打开 **[docs/handbook.html](docs/handbook.html)**（无需联网，三标签：快速上手 / 架构图解 / 架构地图）。
+> 小白学习：双击打开 **[docs/archive/handbook.html](docs/archive/handbook.html)**（无需联网，三标签：快速上手 / 架构图解 / 架构地图）。
 
 ## 🔐 安全模型
 
@@ -251,18 +251,21 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 
 | 文档 | 内容 |
 |---|---|
-| [docs/handbook.html](docs/handbook.html) | **完整手册（单文件，三标签）**：🚀 快速上手 19 步 · 🗺️ 架构图解（分层总览/主链路 6 站/五条旁支 SVG）· 📚 架构地图（目录定义/设计决策/新人第一周） |
-| [docs/ARCHITECTURE-OVERVIEW.md](docs/ARCHITECTURE-OVERVIEW.md) | 架构总览 |
-| [docs/platform-ops.md](docs/platform-ops.md) | 运维手册（部署清单/积木授权运营） |
-| [docs/PRODUCTION-LOGGING.md](docs/PRODUCTION-LOGGING.md) | 生产日志：报障 traceId、请求/后台任务关联、文件留存与进程崩溃取证 |
-| [docs/HORIZONTAL-SCALE.md](docs/HORIZONTAL-SCALE.md) | 双实例配置、V73 升级、工单投递排障与验收 |
-| [docs/protocol-spi.md](docs/protocol-spi.md) | 设备协议 SPI 扩展指南 |
-| [docs/timescale-design.md](docs/timescale-design.md) | TimescaleDB 超表/压缩/保留设计 |
-| [docs/PROTOCOL-STANDARDS.md](docs/PROTOCOL-STANDARDS.md) | 协议标准与接入口径 |
-| [docs/OCPP-INCREMENTAL-DESIGN.md](docs/OCPP-INCREMENTAL-DESIGN.md) | OCPP 2.0.1 CSMS 增量设计 |
-| [docs/MAPPER-XML-MIGRATION-DESIGN.md](docs/MAPPER-XML-MIGRATION-DESIGN.md) | 自定义 SQL 的 Mapper XML 迁移约定（19 XML / 49 条语句；含 `UPDATE…RETURNING` 的 `affectData` 处理） |
-| [docs/PROJECT-COMPLETENESS-AUDIT.md](docs/PROJECT-COMPLETENESS-AUDIT.md) | 项目完整性审计 |
-| [docs/PROJECT-STRUCTURE-AUDIT.md](docs/PROJECT-STRUCTURE-AUDIT.md) | 项目结构审计 |
+| [docs/README.md](docs/README.md) | **文档索引**：权威入口、目录分区与维护规则 |
+| [docs/RELEASE-STATUS.md](docs/RELEASE-STATUS.md) | **当前发布状态**：CI 证据、上线边界与剩余风险 |
+| [docs/product/PRODUCT-CAPABILITY-MATRIX.md](docs/product/PRODUCT-CAPABILITY-MATRIX.md) | **产品能力矩阵**：能力口径、自动化证据与生产边界 |
+| [docs/architecture/ARCHITECTURE-OVERVIEW.md](docs/architecture/ARCHITECTURE-OVERVIEW.md) | 架构总览 |
+| [docs/operations/platform-ops.md](docs/operations/platform-ops.md) | 运维手册（部署清单/积木授权运营） |
+| [docs/operations/PRODUCTION-LOGGING.md](docs/operations/PRODUCTION-LOGGING.md) | 生产日志：报障 traceId、请求/后台任务关联、文件留存与进程崩溃取证 |
+| [docs/operations/HORIZONTAL-SCALE.md](docs/operations/HORIZONTAL-SCALE.md) | 双实例配置、V73 升级、工单投递排障与验收 |
+| [docs/protocol/protocol-spi.md](docs/protocol/protocol-spi.md) | 设备协议 SPI 扩展指南 |
+| [docs/architecture/timescale-design.md](docs/architecture/timescale-design.md) | TimescaleDB 超表/压缩/保留设计 |
+| [docs/protocol/PROTOCOL-STANDARDS.md](docs/protocol/PROTOCOL-STANDARDS.md) | 协议标准与接入口径 |
+| [docs/protocol/OCPP-INCREMENTAL-DESIGN.md](docs/protocol/OCPP-INCREMENTAL-DESIGN.md) | OCPP 2.0.1 CSMS 增量设计 |
+| [docs/walkthrough/energy-ems-walkthrough.html](docs/walkthrough/energy-ems-walkthrough.html) | 完整走查单页（V94 基线，已入库脱敏） |
+| [docs/architecture/MAPPER-XML-MIGRATION-DESIGN.md](docs/architecture/MAPPER-XML-MIGRATION-DESIGN.md) | 自定义 SQL 的 Mapper XML 迁移约定（19 XML / 49 条语句；含 `UPDATE…RETURNING` 的 `affectData` 处理） |
+| [docs/reviews/PROJECT-COMPLETENESS-AUDIT.md](docs/reviews/PROJECT-COMPLETENESS-AUDIT.md) | 项目完整性审计（历史快照） |
+| [docs/reviews/PROJECT-STRUCTURE-AUDIT.md](docs/reviews/PROJECT-STRUCTURE-AUDIT.md) | 项目结构审计（历史快照） |
 | [TECH-DEBT.md](TECH-DEBT.md) | 技术债账本（每项含推迟理由/决策时点/证据） |
 | [k8s/README.md](k8s/README.md) | Kubernetes 部署说明 |
 

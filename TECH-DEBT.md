@@ -165,7 +165,7 @@
 
 ### 公式引擎 / 启动运行 / 综合推演走查（2026-11-17，第 11～13 站）
 
-讲义见 `docs/FORMULA-ENGINE-WALKTHROUGH.md`、`docs/STARTUP-RUNTIME-WALKTHROUGH.md`、`docs/PROJECT-LEARNING-CAPSTONE.md`。本轮只加测试与文档，**未改生产代码**。`ComputedPointWalkthroughIT`（10 例）用随机租户、真实 HTTP 与嵌入 PG，覆盖跨设备聚合、缺数三态、day 折叠、非法输入、引用语义、四层门、改公式重算、源缺数故障恢复、启动旗标与 Flyway 失败切片。测试环境为普通 PG 物化视图分支，未实测 Timescale、真实 Redis 断连、Kafka、容器部署。
+讲义见 `docs/walkthrough/FORMULA-ENGINE-WALKTHROUGH.md`、`docs/walkthrough/STARTUP-RUNTIME-WALKTHROUGH.md`、`docs/archive/PROJECT-LEARNING-CAPSTONE.md`。本轮只加测试与文档，**未改生产代码**。`ComputedPointWalkthroughIT`（10 例）用随机租户、真实 HTTP 与嵌入 PG，覆盖跨设备聚合、缺数三态、day 折叠、非法输入、引用语义、四层门、改公式重算、源缺数故障恢复、启动旗标与 Flyway 失败切片。测试环境为普通 PG 物化视图分支，未实测 Timescale、真实 Redis 断连、Kafka、容器部署。
 
 | 项 | 当前边界与影响 | 后续处理 |
 |---|---|---|
@@ -183,7 +183,7 @@
 
 ### 工单内部机制学习走查（2026-11-17，第 10 站）
 
-源码与实验见 `docs/WORKORDER-INTERNALS-WALKTHROUGH.md`。`WorkOrderInternalsIT` 九例覆盖状态与身份校验、租户与站点、告警转单和验收、事务提交与回滚、两次开工请求竞争及改派与提交并发。该套件关闭总线，通知断言覆盖提交后的 `workOrderChanged` 调用。Kafka 扇出和浏览器业务路径分别有独立验证。
+源码与实验见 `docs/walkthrough/WORKORDER-INTERNALS-WALKTHROUGH.md`。`WorkOrderInternalsIT` 九例覆盖状态与身份校验、租户与站点、告警转单和验收、事务提交与回滚、两次开工请求竞争及改派与提交并发。该套件关闭总线，通知断言覆盖提交后的 `workOrderChanged` 调用。Kafka 扇出和浏览器业务路径分别有独立验证。
 
 已验证并修复：手工建单可保存不存在/他租户 assigneeId，而派单接口会拒绝。`doCreate` 对非空处理人复用 `assign` 既有存在性与租户校验，服务器上下文提供租户；null 仍允许待分配，保留原空租户兼容判定。红验不存在处理人创建预期400实际200；修复后非法输入不写主单/事件。
 
@@ -200,14 +200,14 @@
 
 ### 同客户同站的业务交接走查（2026-11-17，第 9 站）
 
-主线为平台开通客户→客户改密建站→设备与电价配置→Key 上报→人员站点绑定→策略记录→告警转单与恢复→月度算账及两类导出。操作与证据见 `docs/SITE-BUSINESS-WALKTHROUGH.md`。`SiteBusinessJourneyIT` 使用一次性平台身份和随机客户，客户及资产/运营操作走真实 HTTP；历史整月遥测为 SQL 合成，显式冲刷与聚合刷新消除调度等待，不能当作硬件/部署验收。
+主线为平台开通客户→客户改密建站→设备与电价配置→Key 上报→人员站点绑定→策略记录→告警转单与恢复→月度算账及两类导出。操作与证据见 `docs/walkthrough/SITE-BUSINESS-WALKTHROUGH.md`。`SiteBusinessJourneyIT` 使用一次性平台身份和随机客户，客户及资产/运营操作走真实 HTTP；历史整月遥测为 SQL 合成，显式冲刷与聚合刷新消除调度等待，不能当作硬件/部署验收。
 
 已验证并修复：`SiteServiceImpl.saveOrUpdate` 将省略的 status 无条件置 1，编辑名称会意外启用停用站。现仅创建时缺省为 1，更新省略时保留原状态，显式传 1 才启用。回归覆盖停用编辑保持 0、显式启用，以及主线新站默认启用。修复前该例红验 `expected: <0> but was: <1>`。
 
 | 项 | 当前边界与影响 | 后续处理 |
 |---|---|---|
 | 站点状态缺取值域校验（既有边界，复审源码核对） | `SiteSaveReq.status` 无 0/1 约束，`SiteServiceImpl.saveOrUpdate` 对显式状态原样赋值；本次只修省略状态意外启用，未扩展状态枚举规则 | 后续收口创建/更新状态为 0/1 并覆盖非法值；省略字段保留规则已有 HTTP 回归守护 |
-| ~~建档、就绪与投运之间缺验收交接~~ **部分已还（2026-11-20 首站批次）** | 投运签认已落地：`POST /api/dashboard/site-readiness/signoffs`（V81 site_commissioning，append-only，simulation/field 双轨 + 64位配置指纹 + 证据引用 + PCS 计量语义枚举，field 要求 PCS=incremental）。指纹随站点/设备/产品/寄存器/费率/告警规则/渠道更新时间变化，前端就绪抽屉按模式分列并提示「配置已变化，待复核」。备份恢复与回退演练见 `docs/platform-ops.md` 与 `deploy/verify-db-archive.ps1` | 残余：`DeviceWizard.vue` 仍显示“接入成功”（Key 签发失败不阻断）；签认是人工记录，不自动核验现场硬件证明；readiness 的 warn 级检查未收紧 |
+| ~~建档、就绪与投运之间缺验收交接~~ **部分已还（2026-11-20 首站批次）** | 投运签认已落地：`POST /api/dashboard/site-readiness/signoffs`（V81 site_commissioning，append-only，simulation/field 双轨 + 64位配置指纹 + 证据引用 + PCS 计量语义枚举，field 要求 PCS=incremental）。指纹随站点/设备/产品/寄存器/费率/告警规则/渠道更新时间变化，前端就绪抽屉按模式分列并提示「配置已变化，待复核」。备份恢复与回退演练见 `docs/operations/platform-ops.md` 与 `deploy/verify-db-archive.ps1` | 残余：`DeviceWizard.vue` 仍显示“接入成功”（Key 签发失败不阻断）；签认是人工记录，不自动核验现场硬件证明；readiness 的 warn 级检查未收紧 |
 | ~~普通工单处理人无法提交处理结果~~ **已还（首站批次）** | `WorkOrderService.transition` 按来源状态和动作校验。start/resolve 仅当前处理人可执行，管理员也须受派，更新同时校验 `assignee_id`。close/cancel/reopen 仅管理员。`WriteEndpointGuardTest` 收录 transition 的服务层授权例外，真实 HTTP 与并发集成测试覆盖该边界 | 派单和建单由管理员执行，独立调度角色按跨站协作需求评估 |
 | ~~工单状态不强制恢复验收~~ **已还（2026-11-20 首站批次）** | close 升级为验收门：行锁串行化下要求验收说明、验收人 ≠ 末次 resolve 提交人；关联告警须同租户同站点、已 recovered 且遥测核验恢复（recover_reason=value，恢复时间不早于触发）。timeout/manual/合并恢复返回 409，须先 reopen，再安排返工或填写原因 cancel。open/processing 直接关闭已移除，closed 仅剩验收关闭与取消关单两路 | 残余：恢复遥测新鲜度阈值（如持续 N 分钟）与"验收人已读处理说明"未做；`SiteBusinessJourneyIT` 已覆盖 value 恢复主例 |
 | ~~派单完整性与告警转单幂等~~ **部分已还（2026-11-20 首站批次）** | 处理人可见站点校验已补：创建指定处理人与改派均验 VisibleSitesProvider，越站 400「处理人无该站点权限」（冻结门 m00312：管理员可见 ≠ 处理人可见） | 残余：from-alert 转单仍不去重（active/recovered 重复转单各建新单）、启用/能力校验未做；同一告警防重转单需产品定规则 |
@@ -356,7 +356,7 @@
 | F2 | V77 发前续租同时校验 token 与租约未过期（`AND claimed_until > now()`），过期持有者续租 0 行即停 | OutboxRelay 续租 SQL |
 | F3 | V74 冲突分支终止条件钉死：ON CONFLICT 0 行→回查**恰一次**，回查空或已 recovered=他实例已建+已恢复→只记日志终止，**绝不沿用任何创建侧副作用**（SSE/webhook/计数） | NotifyNode |
 | F4 | 生产迁移收敛：CREATE UNIQUE INDEX 前 `DROP INDEX IF EXISTS`（清 CONCURRENTLY 失败残留的 INVALID 同名索引）+ `CREATE UNIQUE INDEX IF NOT EXISTS`；手册明确 Flyway 与手工索引**不并存**（生产禁扫 classpath 迁移或先删 V74/V75 再手工） | §9 手册 + V74/V75 SQL |
-| F5 | 双实例放行清单补 MQTT 层：两实例实际订阅 client-id 必须唯一（`mqtt.client-id-suffix` 逐实例配置，默认空=单实例）；bus client-id 唯一不覆盖 MQTT 通道 | docs/HORIZONTAL-SCALE.md + 启动自检 |
+| F5 | 双实例放行清单补 MQTT 层：两实例实际订阅 client-id 必须唯一（`mqtt.client-id-suffix` 逐实例配置，默认空=单实例）；bus client-id 唯一不覆盖 MQTT 通道 | docs/operations/HORIZONTAL-SCALE.md + 启动自检 |
 | F6 | 模拟器 MQTT 模式（mqttPublish=true 经真实 topic 回环）列入双实例**不放行**范围：模拟器自发帧被入站链标 mqtt 来源，跨实例会自写 600s 让位标记；单实例+HTTP 直发模式不受影响 | §7 部署清单 + 让位 IT 用 HTTP 路径验证 |
 | F7 | §8 验收分层化：结算前已落库遥测 / 已持久化告警 / 已确认 Kafka 事件 / 目标 HTTP 收件分别给通过标准；webhook 组切换须**订阅就绪（assignment 回调）后**才置 latest 起点切流；「告警不丢、重复≤2」改为按层断言 | §8 + OutboxRelay/AlertWebhook IT |
 | F8 | 文档口径两处：DedupNode 实际口径=ruleId 非空才查、deviceId 为 null 时省略设备谓词（仍按整条规则抑制）；缓存陈旧上界以**最后一次陈旧回填**为 TTL 起点，不承诺提交后墙钟上界 | §1 V74 注记 + §5 表注 |
@@ -371,7 +371,7 @@
 | 设备级全序列化（开单/结算/遥测提交共享边界） | 门②要求的方向=SERIALIZABLE 或设备级 advisory lock 包住读窗+读数+费用输入；本批以「结算证据原子复验+扫描器 advisory lock」达到业务等价，未做全序列化 | 出现跨日结算金额争议（end_kwh 读取与新帧交错）时，把 finish() 整体搬进设备级 advisory lock 事务 |
 | 策略评估指纹唯一性（「查最近一次→插入」非原子） | 多实例下输入变化后的首次评估各实例各落一条重复行（输入未变的后续运行按指纹跳过）；单实例零影响 | 双实例部署且策略评估历史出现重复行时，给评估插入加唯一索引或前置 LeaseLock（与 alert-timeout 同口径） |
 
-> 以上残余在 docs/HORIZONTAL-SCALE.md 部署文档「残余限制」节同步登记。
+> 以上残余在 docs/operations/HORIZONTAL-SCALE.md 部署文档「残余限制」节同步登记。
 
 **2026-11-25 收口批次**（用户授权"补齐前三项"含并发改造，5 处逐一收口，均有并发回归测试 + 部署门禁守护；上表保留作为历史根因记录）：
 
@@ -436,7 +436,7 @@
 | 账单确认与收款 | V79 新增 `bill_payment`。月单按 `generated → confirmed → paid` 更新。单据行锁串行化收款、汇总与状态变更，非空流水号同账单唯一。原登记人当日可删除未登记发票号的流水，系统按余款重算状态。入口为 `/api/billing/monthly/{id}/confirm` 和其 `/payments` 子路径 | `BillPaymentIT` 7 例，覆盖并发收款、重复流水、状态与删除限制 |
 | 命令回执 | `MQTT_COMMAND_ACK_ENABLED` 默认关闭。启用后，平台订阅 `energy/+/command/ack`，设备 ACL 限自身 SN。`CommandResponder` 与独立 Paho 模拟代理可在隔离 broker 上以指定模拟 SN 联调，`prod` profile 禁用代理 | 本机 MQTT broker 上 `SimulatorCommandBrokerIT` 观察到实际下发、回执、`success` 与 `ack_time`。`EmqxAuthServiceTest` 验证授权回调边界 |
 | VPP 结算来源 | V80 增加 `baseline_source`。存量与首结记录 `reported`，更正继承原单，预留 `metered` 值 | `VppSigningContractIT` 验证来源标记随首结与更正保留 |
-| 操作说明 | 横向扩展手册补通道开关与权限，业务交接手册和桌面走查补月单确认、通知、回执及 VPP 来源 | [部署手册](docs/HORIZONTAL-SCALE.md)、[业务交接](docs/SITE-BUSINESS-WALKTHROUGH.md) |
+| 操作说明 | 横向扩展手册补通道开关与权限，业务交接手册和桌面走查补月单确认、通知、回执及 VPP 来源 | [部署手册](docs/operations/HORIZONTAL-SCALE.md)、[业务交接](docs/walkthrough/SITE-BUSINESS-WALKTHROUGH.md) |
 
 **后续对接**
 

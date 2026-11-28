@@ -8,7 +8,7 @@
 | 复审类型 | 正式复审（只读静态审查 + 门禁实跑 + 需求/交付符合性核对 + 负责人交叉复核） |
 | 复审基线 | `b5d65a0^..39864e1`，HEAD `39864e1`，分支 `codex/system-closure-20261106` |
 | 基线规模 | 325 个文件，+31,447 / -292 行 |
-| 工作区状态 | `?? .workbuddy/`、`?? docs/WALKTHROUGH-UPDATE-PLAN.md`；`ahead 4`（**未 push**） |
+| 工作区状态 | `?? .workbuddy/`、`?? docs/walkthrough/WALKTHROUGH-UPDATE-PLAN.md`；`ahead 4`（**未 push**） |
 | 项目外交付物 | 桌面走查文件 `energy-ems-walkthrough.html`（351,655 B / 2,184 行） |
 | 复审团队 | 架构 `reviewer-arch`、实现 `reviewer-impl`、测试证据 `reviewer-qa`、需求交付 `reviewer-req`；团队负责人交叉复核 |
 | **总体结论** | **不通过**（代码 Blocker 1 项 + 交付阻断 1 项；四路去重合并后 **Major 12 项** + Minor/Nit 若干；另有疑似风险 9 条待验证，其中 R-02 已由实跑日志部分验证） |
@@ -74,7 +74,7 @@
 ### 2.2 需用户决策的事项（复审不代为执行）
 
 1. 是否 `git push` 这 4 批提交（`ahead 4`）。
-2. 是否补交 `docs/WALKTHROUGH-UPDATE-PLAN.md`（未入库，走查文档改动缺少可追溯依据）。
+2. 是否补交 `docs/walkthrough/WALKTHROUGH-UPDATE-PLAN.md`（未入库，走查文档改动缺少可追溯依据）。
 3. 是否在 `.gitignore` 增加 `.workbuddy/`（当前 `git check-ignore` 判定**未被忽略**）；本次实跑临时产物 `frontend/dist-review-verify/` 已由复审收尾清理，若后续仍用该 outDir 建议一并忽略。
 4. 是否按第七章顺序修复；复审阶段未改动任何源码。
 
@@ -103,10 +103,10 @@
 | M-01 | 幂等占位在 dispatch 异常 / complete 失败时不清理，同 messageId 重试被卡 | `OcppWebSocketEndpoint.java:152-174`；`OcppMessageReceiptMapper.xml:17-24` `ON CONFLICT DO NOTHING` 占位行 `response_json=NULL`；`OcppProperties.java:32` `receiptRetentionDays=7` | 与 172 行注释「允许桩用同一 messageId 重试真正的成功路径」直接矛盾，重试必走 `waitForCached` 超时→`duplicate in progress`，最长卡到 7 天清理。建议错误帧删除占位或标记 FAILED 并允许重占，补 IT |
 | M-02 | 防双计费缺数据库兜底；账期锁与行锁不构成同一互斥域 | `V92__ocpp_billing_bridge.sql:9-13` 只加列 + 普通索引；`V75__charge_session_cas.sql:10-13` 唯一索引仅约束 `status='charging'`；`ChargeSessionService.java:317` 直接 `insert`；`OcppBillingBridge.java:64` `isLocked` 无锁只读、`BillingPeriodService.java:153-160` 仅 exists 查询，与 71 行 `selectForUpdate` 不同锁 | 多实例 / 崩溃恢复 / 账期在检查后落锁的 TOCTOU 窗口下，防重完全依赖应用层事务。建议加 `(tenant_id, charge_point_id, transaction_id)` 唯一约束或 `charge_session` 侧唯一键；账期检查纳入同一行锁事务或改为 DB 约束（**架构路细化**：崩溃恢复与多实例**不构成**双计费——`settle()` 的 `@Transactional` 保证 `insert + markBridged` 原子、`selectForUpdate` 是跨实例 DB 行锁；真实缺口是账期 TOCTOU，以及 DB 无兜底时数据修复/行重建/桩换 `transactionId` 重发会重复插入且拦不住）。**另：走查 HTML 多处把 V92 普通索引写成「唯一索引」，并据此声称跨实例幂等仍依赖唯一索引 + 行锁，属于对不存在兜底的错误陈述（见 M-10）** |
 | M-03 | 物模型版本快照 `MAX(version_no)` 并发覆盖 + 事务内缓存失效 | `ThingRegisterMapMapper.xml:9,17`、`SunSpecPointMapMapper.xml:9,17`；`ThingModelService` 发布路径在事务内 evict 短码缓存 | 并发发布可写同版本号导致新旧点位混用；缓存失效早于事务提交会读到旧映射并缓存，最长约 5 分钟不生效。建议版本号用序列/DB 唯一约束、发布提交后再失效缓存 |
-| M-04 | Mapper XML 迁移夹带未声明语义变更 | `WorkOrderOutboxMapper.xml:44-49` `renewLease` 租约 30s→60s，并新增 `assertLeaseValid`；迁移设计文档未记录 | 迁移应是"等价搬迁"，夹带行为变更使逐字等价审计失去意义。建议在 `docs/MAPPER-XML-MIGRATION-DESIGN.md` 显式登记变更、理由与回归用例；另 `StrategyEvaluationMapper` 在 `b5d65a0` 时为空接口，中间提交编译不自洽 |
-| M-05 | 两份审计文档停留在提交前结论，与现代码自相矛盾 | `docs/PROJECT-STRUCTURE-AUDIT.md`、`docs/PROJECT-COMPLETENESS-AUDIT.md` 中仍写"缺 OCPP 菜单 / 缺 XML / 未提交"等提交前状态 | 交接者按文档会得出错误结论。建议以本次复审基线重写结论段或标注"历史快照 + 后续提交已修复" |
+| M-04 | Mapper XML 迁移夹带未声明语义变更 | `WorkOrderOutboxMapper.xml:44-49` `renewLease` 租约 30s→60s，并新增 `assertLeaseValid`；迁移设计文档未记录 | 迁移应是"等价搬迁"，夹带行为变更使逐字等价审计失去意义。建议在 `docs/architecture/MAPPER-XML-MIGRATION-DESIGN.md` 显式登记变更、理由与回归用例；另 `StrategyEvaluationMapper` 在 `b5d65a0` 时为空接口，中间提交编译不自洽 |
+| M-05 | 两份审计文档停留在提交前结论，与现代码自相矛盾 | `docs/reviews/PROJECT-STRUCTURE-AUDIT.md`、`docs/reviews/PROJECT-COMPLETENESS-AUDIT.md` 中仍写"缺 OCPP 菜单 / 缺 XML / 未提交"等提交前状态 | 交接者按文档会得出错误结论。建议以本次复审基线重写结论段或标注"历史快照 + 后续提交已修复" |
 | M-06 | 质量门禁/测试数字口径互相冲突 | `QUALITY-GATES.md`、`README.md`、完整性审计、走查 HTML 中并列出现 430/231、472/257、478/258、568/363、486/318、620/101 等多套数字 | 需按"实跑 UT/IT 实测值 + 历史快照分节"统一，并写明 620/101 系 IT 报告目录重复计入、486/318 系误记 |
-| M-07 | 架构与模块文档版本过期、缺本批新增模块 | `docs/ARCHITECTURE-OVERVIEW.md`、`README.md` 仍为 OCPP/物模型/MQTT 压缩落地前的结构描述 | 补齐 `com.energy.ocpp`、`thingmodel`、压缩编解码、V89~V93 迁移与菜单种子 |
+| M-07 | 架构与模块文档版本过期、缺本批新增模块 | `docs/architecture/ARCHITECTURE-OVERVIEW.md`、`README.md` 仍为 OCPP/物模型/MQTT 压缩落地前的结构描述 | 补齐 `com.energy.ocpp`、`thingmodel`、压缩编解码、V89~V93 迁移与菜单种子 |
 | M-08 | 128 个 Schema 的校验链路缺自动化证据（负责人独立复核 + QA 补证） | `OcppDispatcherIT.java:89` `schemaValidator = mock(...)`；全 `backend/src/test/java` 仅该 IT 引用 `validateRequest`，无 `loadSchemas()` / `validateRequest()` 独立单测；`OcppDispatcherIT:264-277` 唯一负向用例由 `doThrowSchema` mock 触发；`OcppMessageTest:224` 自认不含字段类型 | 实跑日志已证 `128 definitions` ×15（运行时加载成立），但校验正确性与失败路径零自动化。建议补真实资源加载 + 非法字段→CALLERROR 单测 |
 | M-09 | 审计文档中部分结论与真实证据不符（**第六章实跑已校准**） | `PROJECT-COMPLETENESS-AUDIT.md:15,20,81,130,137` 620/101 与「净增约 52 例」、仍写 README 486/86 与 V92；`README.md:259-262`、`QUALITY-GATES.md:19-20`「92 UT/88 IT 套件，本轮 9 新」与 Q2 结论互斥 | 实测 568/92 + 363/88、V93；620/101 = 9 个残留 `*IT.txt` 报告重复计入；未实跑项改写"未验证" |
 | M-10 | 桌面走查 HTML 把 `V92` 的普通部分索引误写为「唯一索引」，且「口径诚实」段落以此为前提给出防重强度结论 | `energy-ems-walkthrough.html:877,879,1025,1027,1053,1070,1077` 共 7 处；对照 `V92__ocpp_billing_bridge.sql:11` 为 `CREATE INDEX`（非 UNIQUE），`V75` 唯一索引仅约束 `status='charging'` | 属于**误导性陈述**：读者会以为 DB 层有兜底，实际没有。需全部改为"普通部分索引 + 行锁 + CAS 回填"，并同步修正"跨实例幂等仍依赖唯一索引"的前提，或先按 M-02 真正补上唯一约束 |
@@ -116,7 +116,7 @@
 ### 3.3 Minor / Nit（四路合并摘要，不逐条展开）
 
 - **代码**：`TransactionEventHandler.guardSeqNo`（103-110 行）用 `ConcurrentHashMap.put` 无条件覆盖导致倒退后不再告警，且 Map 无界、重启丢失、多实例不共享（Minor）；`OcppTransactionMapper.xml:15-19` `upsertStarted` 的 `ON CONFLICT DO UPDATE SET status='Started'` 可让乱序 Started 把已 Ended 事务状态倒退（Minor）；`ChargeSessionService.java:317` 附近 `stop_reason` 按 16 字符硬截断（Minor）；`OcppTransactionMapper.xml:35` 注释"计费桥接留 T04"已过时（Nit）；MQTT 短码畸形帧 / 未知 metricCode 的边界处理（Minor）；`updateEnded`/`refreshHeartbeat` 等 UPDATE 依赖行级过滤器追加租户条件，需实跑确认（Minor）。
-- **文档/交付**：`docs/WALKTHROUGH-UPDATE-PLAN.md` 未入库（Minor）；`.gitignore` 无 `.workbuddy/` 规则，`git check-ignore` 判定未忽略（Minor）；走查 HTML 第 66 行已声明「凡标注历史口径/历史批次的数字均为当时快照」，但仍有多套历史测试数字并存、部分站点未标注基准（Minor）；`stop8a` 与最新提交号呼应不足（Minor）；V92「唯一索引」误写因影响防重强度判断已升级为 **M-10（Major）**；桌面走查 HTML 与备份文件属项目外资产，缺交付约定（Nit）。
+- **文档/交付**：`docs/walkthrough/WALKTHROUGH-UPDATE-PLAN.md` 未入库（Minor）；`.gitignore` 无 `.workbuddy/` 规则，`git check-ignore` 判定未忽略（Minor）；走查 HTML 第 66 行已声明「凡标注历史口径/历史批次的数字均为当时快照」，但仍有多套历史测试数字并存、部分站点未标注基准（Minor）；`stop8a` 与最新提交号呼应不足（Minor）；V92「唯一索引」误写因影响防重强度判断已升级为 **M-10（Major）**；桌面走查 HTML 与备份文件属项目外资产，缺交付约定（Nit）。
 - **架构（最终全量清单，17 条：0 Blocker / 3 Major / 8 Minor / 6 Nit，有条件通过）**：3 个 Major 中 2 个并入 M-11/M-12、1 个与 M-02 合并补强。值得点名的 Minor：① **claimBatch 文档归因错误**——`ARCHITECTURE-OVERVIEW.md:157` 与迁移设计 §2.3 声称「`affectData` 即 dirtySelect，决定认领写入提交」，但 `WorkOrderOutboxRelay.java:62` 用 `TransactionTemplate.execute(...)` 显式事务提交；`<select affectData>` 的真正必要性是承载 `UPDATE … RETURNING` 结果集并保持拦截器分派不变，代码逐字等价无害，需订正文档；② `OcppWebSocketEndpoint.java:74` 用 `payload.length()`（UTF-16 字符数）校验 `max-frame-bytes`，多字节 UTF-8 帧实际可达约 3× 上限；③ `OcppReceiptService.purgeExpired` 有配置/方法/XML 却**无 `@Scheduled` 挂接**，7 天保留未落地、回执表只增不删（与 M-01 的占位卡死直接相关）；④ OCPP 控制器直注 3 个 Mapper、根包 18 类平铺，ArchUnit 未覆盖 controller→mapper 规则；⑤ 两份 PROJECT-*AUDIT.md 为 `e03ea20` 时点快照（与 M-05 重叠）、迁移夹带（M-04）、zlib magic 仅认 4 种 FLG（实现路 F-10）、事务内 evict 缓存窗口（M-03）。6 条 Nit 含文档仍用 `@Select/@Update` 前缀描述 XML 元素、`OcppHandshakeInterceptor:65` 把日志脱敏函数用于业务查询键、`reject()` 真实状态码未起容器验证、`setAllowedOriginPatterns("*")`、无上下文时 `bind()` 跳过跨租户校验（当前不构成实际越权）、`V90` 依赖 `conname LIKE` 删旧唯一约束。`TenantRowFilterInterceptor` 对 `UPDATE…RETURNING` 的 MP 内部行为仍未实跑验证。
 
 ### 3.4 已撤销的误报（重要，避免误修）
@@ -146,7 +146,7 @@
 | ③ 物模型（一类设备一次配置） | **部分完成** | `V90__thing_model_versioned_points.sql`、`thing_register_map` / `sunspec_point_map`、版本快照 / 模板继承 / 批量导入、`ThingPointMapFacade`、产品级 API | M-03 版本快照并发与缓存窗口；模板继承与批量导入缺回归用例 |
 | 华为 SUN2000 点位 / Modbus 真实帧 | 完成 | `simulators/huawei_sun2000/`、`HuaweiSun2000Codec`、`frameStart` 与 topic 第四段 | 真实硬件联调仍未进行（用户此前要求"真实设备等等再说"） |
 | SunSpec A（模型链 + 动态 SF）/ B（模型自发现） | 完成 | `SunSpecCodec` / `SunSpecModelCatalog` / `V89` / `simulators/sunspec/` | 极端 SF 值待补测 |
-| 国际协议协会 / 标准调研 | 完成 | `docs/PROTOCOL-STANDARDS.md`、`docs/protocol-spi.md` | — |
+| 国际协议协会 / 标准调研 | 完成 | `docs/protocol/PROTOCOL-STANDARDS.md`、`docs/protocol/protocol-spi.md` | — |
 | 灾备 / P95 / 竞态 | 完成（文档口径需统一） | 相关测试与 `QUALITY-GATES.md` | M-06 数字口径冲突 |
 | 真实 e2e | **部分完成** | `frontend/e2e/ocpp.spec.ts`、`page-health.spec.ts`、历史真实模拟器联调（Boot→Heartbeat→Status→远程 Start→MeterValues→TransactionEvent Ended）；本次 `playwright test --list` = 48 tests in 7 files | OCPP 用例仅导航/可见性断言；**完整 e2e 本次未实跑**（8081 未启动、真实 PG 污染风险）；见 6.3 |
 | 桌面走查 HTML 深度更新 | 完成（3 处表述偏差） | 351,655 B / 2,184 行 / 29 h2 / 33 SVG / 新增 3 站 | 见 3.3 Minor |
@@ -191,7 +191,7 @@
 | 打包 | `repackage` 执行；jar 116,636,451 B，mtime 仍 11-25（可复现构建固定时间戳），非失败 | 3717-3718 行 |
 | OCPP Schema 运行时加载 | `OCPP 2.0.1 schemas loaded: 128 definitions` 在 startup 日志出现 **15 次**，唯一值 N=128 | 生产组件在真实 Spring 上下文确实加载 128 定义；但校验正确性见 6.4 |
 
-**数字口径裁决（可复现）**：`surefire-reports` 共 101 个 `.txt`，本次实跑生成 92 个（全 `*Test.txt`），另 9 个 `*IT.txt` 为历史残留——`DemandSaveBaselineIT(4)`、`MqttCompactInboundIT(1)`、`SunSpecSpiIT(2)`、`TelemetryIngestIntegrityIT(2)`、`ThingModelIT(3)`、`ThingModelVersioningIT(5)`、`OcppBillingBridgeIT(5)`、`OcppDispatcherIT(18)`、`OcppHandshakeIT(12)`，合计 52 例。`568+52=620`、`92+9=101` → 精确证明 `docs/PROJECT-COMPLETENESS-AUDIT.md:15,20,81,130,137` 把 620/101 当 UT 实测并得出「净增约 52 例」是**把 9 个 IT 套件报告重复计入**；`README.md` 的 568/92 + 363/88 与实跑一致。更早的 430/231、472/257、478/258 与本次实跑均不符，不予采信；486/318 无对应来源。
+**数字口径裁决（可复现）**：`surefire-reports` 共 101 个 `.txt`，本次实跑生成 92 个（全 `*Test.txt`），另 9 个 `*IT.txt` 为历史残留——`DemandSaveBaselineIT(4)`、`MqttCompactInboundIT(1)`、`SunSpecSpiIT(2)`、`TelemetryIngestIntegrityIT(2)`、`ThingModelIT(3)`、`ThingModelVersioningIT(5)`、`OcppBillingBridgeIT(5)`、`OcppDispatcherIT(18)`、`OcppHandshakeIT(12)`，合计 52 例。`568+52=620`、`92+9=101` → 精确证明 `docs/reviews/PROJECT-COMPLETENESS-AUDIT.md:15,20,81,130,137` 把 620/101 当 UT 实测并得出「净增约 52 例」是**把 9 个 IT 套件报告重复计入**；`README.md` 的 568/92 + 363/88 与实跑一致。更早的 430/231、472/257、478/258 与本次实跑均不符，不予采信；486/318 无对应来源。
 
 > **一个不能忽略的信号**：本批新增 OCPP 全链路、MQTT 压缩、物模型、19 份 XML 迁移，但 UT/IT 相对历史**零增长 / 零回退**。门禁全绿不等于新增功能被验证，这与 6.4 的覆盖缺口互为印证。
 
@@ -292,7 +292,7 @@ Q-1~Q-4 分别与 M-08、M-08、M-04、M-06/M-07 重叠，合并计入第三章�
 - 4 批本地提交：`b5d65a0`(281 文件) / `03fcd09`(35) / `abb7d2d`(3) / `39864e1`(6)，合计 325 文件；`git status -sb` 显示 `ahead 4`，**均未 push**。
 - 残留已移至 `D:\orca-backups\energy-ems-v2\`：`13-logdiag-2/`(130M)、`.orca-tmp/`、`pycache-scripts/`、`pycache-sunspec/`。
 - 项目外交付物为桌面走查文件 `energy-ems-walkthrough.html`，原始备份文件为 `energy-ems-walkthrough.original-20261125.html`。
-- 工作区未跟踪：`.workbuddy/`、`docs/WALKTHROUGH-UPDATE-PLAN.md`，以及本复审报告 `docs/FORMAL-CODE-REVIEW-2026-11-26.md`（**本次新增，未提交**）。
+- 工作区未跟踪：`.workbuddy/`、`docs/walkthrough/WALKTHROUGH-UPDATE-PLAN.md`，以及本复审报告 `docs/reviews/FORMAL-CODE-REVIEW-2026-11-26.md`（**本次新增，未提交**）。
 
 ### 8.4 关键命令
 

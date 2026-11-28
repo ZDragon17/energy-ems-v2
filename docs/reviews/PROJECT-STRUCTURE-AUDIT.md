@@ -93,14 +93,14 @@ energy-ems-v2/
 
 4. **跨协议数据落地统一收敛**
    - OCPP 未另起遥测通道：`ocpp/OcppMeteringMapper.java:3-6` 与 `ocpp/handler/MeterValuesHandler.java:5` 均复用 `device.service.TelemetryService` / `TelemetryReportRequest`；计费侧 `OcppBillingBridge.java:3-4` 复用 `BillingPeriodService` + `ChargeSessionService` 计价口径。
-   - OCPP 不实现 ProtocolCodec 有明确书面理由：`docs/OCPP-INCREMENTAL-DESIGN.md:25` ——"长连接 WebSocket 与'编解码短帧'模型不同，直接在 ocpp 包内闭环"。因此四链路的形态差异是**有意设计**，不是各自为政。
+   - OCPP 不实现 ProtocolCodec 有明确书面理由：`docs/protocol/OCPP-INCREMENTAL-DESIGN.md:25` ——"长连接 WebSocket 与'编解码短帧'模型不同，直接在 ocpp 包内闭环"。因此四链路的形态差异是**有意设计**，不是各自为政。
 
 5. **前端后台页面风格高度一致，无孤立组件**
    - `views/admin/` 16 页中 PageContainer 15 页、ProTable 13 页、FormDrawer 12 页；新增 `OcppChargers.vue` 完全沿用既有模式（PageContainer + ProTable + StatusTag）。
    - 对 77 个 `.vue` 逐一做反向引用扫描：**未发现孤立组件**。
 
 6. **迁移命名规范，缺号有据**
-   - 90 个文件统一 `V{n}__snake_case.sql`；缺号仅 V61、V76。`docs/HORIZONTAL-SCALE-PLAN.md:11` 说明 V76 因"合法同刻样本会被合并"而延后，`README.md:170` 明确标注 V76 为空号 —— 属于有意预留，不是遗漏。
+   - 90 个文件统一 `V{n}__snake_case.sql`；缺号仅 V61、V76。`docs/operations/HORIZONTAL-SCALE-PLAN.md:11` 说明 V76 因"合法同刻样本会被合并"而延后，`README.md:170` 明确标注 V76 为空号 —— 属于有意预留，不是遗漏。
 
 ### 2.2 问题（详见第五节问题清单）
 
@@ -128,7 +128,7 @@ energy-ems-v2/
 | **配置块** | `energy.telemetry`（application.yml:107） | `energy.telemetry` + `energy.billing.demand` | **顶层 `mqtt:`**（application.yml:203-218） | `energy.ocpp`（application.yml:83-99） |
 | **模拟器** | `simulators/huawei_sun2000/`（3 py，真实寄存器表） | `simulators/sunspec/`（4 py + 4 model json） | `simulators/mqtt_compact/`（1 py，dry-run 零依赖） | `simulators/ocpp_charger/`（py + README + requirements + self-test） |
 | **测试** | `ModbusRtuCodecTest` / `RealDeviceModbusFrameTest` / `ProtocolSpiIT` | `SunSpecCodecTest` / `SunSpecSpiIT` / `src/test/resources/sunspec/test-frames.txt` | `MqttCompactFrameTest` / `PayloadCompressionUtilTest` / `MqttCompactInboundIT` | `OcppMessageTest` / `OcppDispatcherIT` / `OcppHandshakeIT` / `OcppBillingBridgeIT` |
-| **主文档** | `docs/PROTOCOL-STANDARDS.md` §1-3、§5 + `docs/protocol-spi.md`（旧） | `PROTOCOL-STANDARDS.md` §6（A）/ §7（B） | 仅模拟器 docstring，主文档未覆盖 | `OCPP-INCREMENTAL-DESIGN.md`（56KB，最新且详尽）+ `PROTOCOL-STANDARDS.md` §8 |
+| **主文档** | `docs/protocol/PROTOCOL-STANDARDS.md` §1-3、§5 + `docs/protocol/protocol-spi.md`（旧） | `PROTOCOL-STANDARDS.md` §6（A）/ §7（B） | 仅模拟器 docstring，主文档未覆盖 | `OCPP-INCREMENTAL-DESIGN.md`（56KB，最新且详尽）+ `PROTOCOL-STANDARDS.md` §8 |
 
 ### 3.2 一致性判断
 
@@ -175,8 +175,8 @@ energy-ems-v2/
 **P1-01　主干文档滞后于代码，架构视图失真**
 - 证据：
   - `README.md:96,170` 仍写 "Flyway 至 V89 / 执行 V1→V89"，实际已有 V90（物模型版本化点位）、V91（OCPP CSMS 四表）、V92（OCPP 计费桥接）；`README.md:239-240` 写 UT 486 / IT 318，与历史全量门禁 568 / 363 不符。
-  - `docs/ARCHITECTURE-OVERVIEW.md`（版本 2026-11-05）全文检索 `OCPP|SunSpec|短码|压缩` 仅命中"激活码短码""TimescaleDB 压缩"两处，**未覆盖任何新增协议链路**，且 README 文档索引（`:252-258`）未收录 `PROTOCOL-STANDARDS.md`、`OCPP-INCREMENTAL-DESIGN.md`、`adr/`。
-  - `docs/protocol-spi.md:3,12-15,48-57` 仍以 M2.1/M2.2 为现状，仅描述 2 个 codec、并称旧 `ProtocolDecoder` 仍在；实际已有 5 个 codec，旧 SPI 全库仅剩注释引用（`ProtocolCodec.java:12-15`、`MqttJsonCodec.java:27`），类已删除。
+  - `docs/architecture/ARCHITECTURE-OVERVIEW.md`（版本 2026-11-05）全文检索 `OCPP|SunSpec|短码|压缩` 仅命中"激活码短码""TimescaleDB 压缩"两处，**未覆盖任何新增协议链路**，且 README 文档索引（`:252-258`）未收录 `PROTOCOL-STANDARDS.md`、`OCPP-INCREMENTAL-DESIGN.md`、`adr/`。
+  - `docs/protocol/protocol-spi.md:3,12-15,48-57` 仍以 M2.1/M2.2 为现状，仅描述 2 个 codec、并称旧 `ProtocolDecoder` 仍在；实际已有 5 个 codec，旧 SPI 全库仅剩注释引用（`ProtocolCodec.java:12-15`、`MqttJsonCodec.java:27`），类已删除。
   - `simulators/sunspec/gateway.py:3-4` 注释称"后端零改动，若验证通过再考虑方案 B"，而方案 B `SunSpecCodec` 已实现并有 IT。
 - 影响：按文档理解系统的人会画出错误的架构图；审计/交接成本上升；旧 SPI 描述会误导扩展者。
 - 建议动作：以 `PROTOCOL-STANDARDS.md`（2026-11-25，含 §6/§7/§8）为协议现状事实源，更新 README 版本/数量与文档索引；在 ARCHITECTURE-OVERVIEW 增补"协议接入"一节；清理 ProtocolCodec / MqttJsonCodec / sunspec gateway 的过时注释；为 protocol-spi.md 标注"历史设计（M2.1）"并链接新文档。
@@ -207,7 +207,7 @@ energy-ems-v2/
 ### P2（一般 · 工程整洁与长期维护）
 
 **P2-01　模拟器/脚本结构不统一，构建产物与空目录残留**
-- 证据：`simulators/ocpp_charger/` 有 README + requirements.txt + `--self-test`，其余三个仅靠 docstring，`mqtt_compact/` 单文件；`simulators/sunspec/__pycache__/`（3 个 pyc）与 `scripts/__pycache__/`（3 个 pyc）留存，`.gitignore` 无 `__pycache__/` 或 `*.pyc` 规则；`com/energy/iot/ota/mapper`、`com/energy/iot/shadow/mapper`、`backend/archunit_store/` 为空目录（且 `docs/protocol-spi.md:4` 仍把 Shadow/OTA 写作"后续批次"）。
+- 证据：`simulators/ocpp_charger/` 有 README + requirements.txt + `--self-test`，其余三个仅靠 docstring，`mqtt_compact/` 单文件；`simulators/sunspec/__pycache__/`（3 个 pyc）与 `scripts/__pycache__/`（3 个 pyc）留存，`.gitignore` 无 `__pycache__/` 或 `*.pyc` 规则；`com/energy/iot/ota/mapper`、`com/energy/iot/shadow/mapper`、`backend/archunit_store/` 为空目录（且 `docs/protocol/protocol-spi.md:4` 仍把 Shadow/OTA 写作"后续批次"）。
 - 影响：复现步骤不统一；空目录暗示未完成能力，易被误读为已交付。
 - 建议动作：为 4 个模拟器统一 `README.md + requirements.txt + --self-test` 三件套；gitignore 补 `__pycache__/` 与 `*.pyc`；删除空包与空目录，或在其内放置明确的 `package-info.java` 说明状态。
 
@@ -222,7 +222,7 @@ energy-ems-v2/
 - 建议动作：按域（device/energy/billing/admin/ocpp…）分组 api；把共享 DTO 抽到 `src/types/`；该问题不影响当前构建，可随前端迭代渐进处理。
 
 **P2-04　文档命名与组织易混淆**
-- 证据：`docs/HORIZONTAL-SCALE.md`（部署手册）与 `docs/HORIZONTAL-SCALE-PLAN.md`（v4.1 批次计划）命名相近但职责不同（后者 :3 明确引用前者，实际不重复）；docs 根混排 `PLAN-*`（3 篇）、`archive-*`、`adr/`（6 篇）、`capacity/`（1 篇）、`handbook.html`；`backend/docs/revenue-reconciliation.md` 与 `docs/` 分离；`README.md:252-258` 文档索引不完整。
+- 证据：`docs/operations/HORIZONTAL-SCALE.md`（部署手册）与 `docs/operations/HORIZONTAL-SCALE-PLAN.md`（v4.1 批次计划）命名相近但职责不同（后者 :3 明确引用前者，实际不重复）；docs 根混排 `PLAN-*`（3 篇）、`archive-*`、`adr/`（6 篇）、`capacity/`（1 篇）、`handbook.html`；`backend/docs/revenue-reconciliation.md` 与 `docs/` 分离；`README.md:252-258` 文档索引不完整。
 - 影响：检索成本，无功能风险。
 - 建议动作：建立 `docs/adr/`、`docs/plans/`、`docs/archive/`、`docs/capacity/` 四类固定子目录并补全索引；`backend/docs/` 单篇迁入主 docs 或说明其就近原因。
 

@@ -3,6 +3,7 @@
 > 依据：docs/review-platform-batch-2026-11-03.md 的对比结论 + 用户批准的六期计划（2026-11-04）。
 > 纪律：每期 `mvn -o verify` 全绿 + 运行时验证 + E2E + Kimi K3 异构复审；测试只增不减；不提交不推送。
 > 状态：**期 1-3 已完成并验证**；期 4-6 待实施。
+> 当前状态：本文是历史路线账本；当前能力与上线边界见 [PRODUCT-CAPABILITY-MATRIX.md](PRODUCT-CAPABILITY-MATRIX.md) 和 [../RELEASE-STATUS.md](../RELEASE-STATUS.md)。
 
 ## 期 1 基建：动态路由 + 请求去重 + SSE 实时推送 ✅
 

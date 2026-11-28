@@ -1,5 +1,7 @@
 # OCPP 2.0.1 完整接入增量系统设计（Gao / 架构师）
 
+> 实施状态（2026-11-28 更新）：本文原始设计已由 V91–V94 落地。V94 新增防双计费数据库兜底、计费补偿、回执清理、Authorize fail-closed 和控制器角色收敛。后续口径以 [PROTOCOL-STANDARDS.md](PROTOCOL-STANDARDS.md) 与 [../RELEASE-STATUS.md](../RELEASE-STATUS.md) 为准；本文保留设计依据和取舍。
+
 > 项目：`D:\orcaworkspaces\energy-ems-v2`（Spring Boot 4.1.3 + MyBatis-Plus 3.5.16 + Sa-Token 1.45 + PostgreSQL/Flyway）
 > 范围：OCPP 2.0.1 ed3，核心 + 远程命令 + 配置 + 安全。物模型、MQTT 两项已完成并全量回归通过，本文只做 OCPP 增量。
 > 原则：**不引入第三方 OCPP 库、不另起炉灶**，复用已落地的 `com.energy.ocpp` 三件套与 V91 四表，复用设备/遥测/计费/物模型的现有链路。
@@ -115,7 +117,7 @@ REST 管理端 ──> OcppCommandController / OcppAdminController
 | `backend/src/main/resources/application.yml` | 追加 `energy.ocpp.*` 配置块 |
 | `backend/src/main/java/com/energy/evcs/service/ChargeSessionService.java` | ① `scan()` 查询追加 `AND d.protocol <> 'ocpp'`；② 新增 `public void settleFromOcpp(...)` 复用 `pricingAt` 计价口径（私有 `finish` 不动） |
 | `frontend/src/router/index.ts` | 新增 `admin/ocpp` 路由，`meta: { module:'admin', title:'充电桩(OCPP)', roles:['admin'] }` |
-| `docs/PROTOCOL-STANDARDS.md` | 追加 OCPP 章节与多实例会话亲和限制 |
+| `docs/protocol/PROTOCOL-STANDARDS.md` | 追加 OCPP 章节与多实例会话亲和限制 |
 
 ---
 
@@ -243,7 +245,7 @@ public JsonNode dispatch(OcppContext ctx, String action, JsonNode payload) {
 | `BootNotification` | ✅ | `chargingStation.serialNumber` 与 device.sn 校验；`reason` 记录；回 `{status:"Accepted",currentTime,interval=ocpp.heartbeat-interval-sec}`；重复 Boot 仅刷新 `last_boot_at` | upsert `ocpp_charge_point(vendor,model,serial_number,firmware_version,boot_status,last_boot_at)`；刷新 `device_instance.status` |
 | `Heartbeat` | ✅ | 回 `{currentTime}`（UTC ISO 8601） | `device_instance.refreshHeartbeat(sn, now)` + `ocpp_charge_point.heartbeat_at` |
 | `StatusNotification` | ✅ | `connectorId`≥1；`connectorStatus/errorCode` 落状态；`transactionId` 关联当前事务 | upsert `ocpp_connector(status,error_code,current_transaction_id)` |
-| `Authorize` | 🟡 | 按 `ocpp.authorize-accept-all`（默认 true）回 `{idTokenInfo:{status:"Accepted"}}`；false 时按可配置白名单匹配，未配置白名单 → `Invalid` | 仅审计日志 + receipt；**RFID/IdToken 绑定表是待扩展项** |
+| `Authorize` | 🟡 | 生产默认 `authorize-accept-all=false`；开启时按 `accepted-id-tokens` 白名单匹配，未命中 → `Invalid` | 仅审计日志 + receipt；RFID/IdToken 绑定表仍为待扩展项 |
 | `TransactionEvent` | ✅ | `eventType=Started` 建事务行；`Updated` 刷新 kWh/状态；`Ended` 调 `OcppBillingBridge.settle()`；`seqNo` 单调校验（倒退记告警不回滚）；回 `{idTokenInfo:{status:"Accepted"}}` | upsert `ocpp_transaction(status/started_at/ended_at/start_kwh/end_kwh/energy_kwh/stop_reason)`；Ended 唯一一次生成 `charge_session` |
 | `MeterValues` | ✅ | 逐 `sampledValue`：`OcppMeteringMapper` 得 metric + 单位换算（Wh→kWh ÷1000，应用 `unitOfMeasure.multiplier`）；构造 `TelemetryReportRequest(sn,metric,value,ts)` → `telemetryService.report(req)`；未知 measurand 丢弃并计数 | 走现有 `device_telemetry` + Redis 实时状态；**不触发 ChargeSessionService.scan() 的 OCPP 设备会话**（见 §8.4） |
 | `DataTransfer` | 🟡 | `vendorId` 路由：已知 vendor 记录 payload 摘要；未知 → `{status:"Rejected"}` | 审计日志 + receipt；厂商私有业务解析待扩展 |
@@ -426,7 +428,7 @@ classDiagram
 
 | 类 | 方法 |
 |---|---|
-| `OcppReceiptService` | `JsonNode findCached(Long tenantId, String cpId, String msgId)`；`boolean reserve(Long tenantId, String cpId, String msgId, String action)`（INSERT ON CONFLICT DO NOTHING）；`void complete(Long tenantId, String cpId, String msgId, JsonNode responsePayload)`；`void purgeExpired(int days)`（可选定时） |
+| `OcppReceiptService` | 查缓存/占位/完成回执；失败占位会释放，桩可用同一 messageId 重试；`OcppReceiptPurgeJob` 按保留期清理 |
 | `OcppDeviceBindingService` | `OcppContext resolveForHandshake(String cpId, DeviceApiKey key)`（内部 set TenantContext，失败抛 403）；`void bind(String cpId, Long deviceId)`；`void unbind(String cpId)`；`List<OcppChargePoint> page(...)` |
 | `OcppRemoteCommandService` | `JsonNode send(Long deviceId, String action, JsonNode payload, Duration timeout)`：先 `resolveOnline(deviceId)` → `ctx` → `msgId=UUID.randomUUID().toString()` → `registry.await(msgId)` → `session.sendMessage(new TextMessage(OcppMessage.call(...)))` → `future.get` → `finally removePending`。统一异常 → `Result.fail` |
 | `OcppMeteringMapper` | `List<TelemetryReportRequest> map(OcppContext ctx, JsonNode meterValueArray)`；内部 `BigDecimal normalize(BigDecimal v, String unit, Integer multiplier)` |
@@ -439,7 +441,7 @@ classDiagram
 |---|---|---|
 | `ocpp_charge_point` | `OcppChargePoint` | BootNotification（vendor/model/serial/firmware/last_boot/boot_status）、Heartbeat（heartbeat_at）、绑定 API（device_id/site_id） |
 | `ocpp_connector` | `OcppConnector` | StatusNotification（status/error_code/current_transaction_id） |
-| `ocpp_transaction` | `OcppTransaction` | TransactionEvent Started/Updated/Ended；**V92 新增 `charge_session_id`** 记录桥接生成的 charge_session 主键（幂等标志） |
+| `ocpp_transaction` | `OcppTransaction` | TransactionEvent Started/Updated/Ended；V92 记录桥接会话主键；V94 增加 `billing_attempts` 供补偿限次 |
 | `ocpp_message_receipt` | `OcppMessageReceipt` | `OcppReceiptService.reserve/complete`；`response_json` 存**响应 payload**（不是整帧），回放时用 `OcppMessage.callResult(id, cached)` 重建 |
 
 V92 SQL：
@@ -588,7 +590,7 @@ sequenceDiagram
 | 握手失败 | 任何失败路径 `TenantContext.clear()`；禁止用未校验 key 的租户查库 |
 | 每条消息 | endpoint 从 session attributes 的 `OcppContext` 恢复 set；**finally clear**（WebSocket 线程会复用，不清会串租户） |
 | 站点守卫 | 入站：设备绑定站点来自握手时 DB 快照，不接受消息内携带的 siteId；出站 REST：`TenantContext.requireSiteVisible(device.siteId)`（null/0 一律拒绝） |
-| 管理 API | 沿用 `@SaCheckRole({SUPER_ADMIN,admin}, mode=OR)` + `DeviceInstanceService.getById` 的现有归属校验 |
+| 管理 API | 管理与命令控制器均为 `@SaCheckRole("SUPER_ADMIN")`；平台面菜单/API 暴露与角色门收敛 |
 
 ### 8.3 安全
 
@@ -608,7 +610,7 @@ sequenceDiagram
 1. **入站隔离**：`ChargeSessionService.scan()` 的 SQL 追加 `AND d.protocol <> 'ocpp'`。OCPP 桩**不参与遥测推断会话**（对现有 modbus/mqtt/sunspec 设备零影响，回归安全）。
 2. **事务权威**：OCPP 桩的充电会话以 `ocpp_transaction` 为权威：`Started` 记 start，`Updated` 推进 kWh，`Ended` 结算。
 3. **复用计价口径，不复制计费逻辑**：`OcppBillingBridge` 调新增的 `ChargeSessionService.settleFromOcpp(...)`，内部复用现有 `pricingAt(siteId, date)`（电费/服务费单价），写一条 `charge_session(status='finished')`，供现有账单/收益报表读取（**并存于 `ocpp_transaction`，不是两套计费**）。
-4. **幂等双保险**：`ocpp_message_receipt` 防重复 Ended 帧；`ocpp_transaction.charge_session_id`（V92）为空才桥接，`SELECT ... FOR UPDATE` 内回填，防止并发/重放双写。
+4. **幂等三重**：`ocpp_message_receipt` 防重复 Ended 帧；`ocpp_transaction.charge_session_id`（V92）为空才桥接；`charge_session.ocpp_transaction_id`（V94）唯一部分索引做数据库兜底。缺日初读数或表码倒退时 fail-closed。
 5. **账期锁**：入账前 `BillingPeriodService.isLocked(siteId, endAt)`，locked 则事务仍记 Ended 但拒绝入账 + 告警（与现有"补算防写"同口径）。
 6. **MeterValues 遥测用途**：照常写 `device_telemetry`（实时状态、能耗看板可用），但**不作为 OCPP 桩的结算输入**；`chargeKwh` 若上报，`scan()` 已排除该设备，不会误开会话。
 
@@ -725,7 +727,7 @@ sequenceDiagram
   - `frontend/src/views/admin/OcppChargers.vue`
   - `frontend/src/router/index.ts`
   - `simulators/ocpp_charger/charger.py` + `requirements.txt` + `README.md`
-  - `docs/PROTOCOL-STANDARDS.md`（追加 OCPP 章节）
+  - `docs/protocol/PROTOCOL-STANDARDS.md`（追加 OCPP 章节）
 - **验收点**
   1. 管理端可完成"绑定 → 签发 Key → 发远程启动命令 → 查看事务/回执"闭环；
   2. 模拟器跑通 Boot→Heartbeat→Status→Transaction(Started/Updated/Ended)→MeterValues，`--replay-msg-id` 命中幂等、`--reject-call-error` 走异常路径；

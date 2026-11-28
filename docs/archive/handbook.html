@@ -547,9 +547,9 @@ energy-ems-v2/
   <h3>想深入？按这个顺序读</h3>
   <ol>
     <li>根目录 <code class="inline">README.md</code> —— 全景图</li>
-    <li><code class="inline">docs/ARCHITECTURE-OVERVIEW.md</code> —— 架构细节</li>
-    <li><code class="inline">docs/protocol-spi.md</code> —— 想接新协议的设备看这里</li>
-    <li><code class="inline">docs/platform-ops.md</code> —— 运维/上线清单</li>
+    <li><code class="inline">docs/architecture/ARCHITECTURE-OVERVIEW.md</code> —— 架构细节</li>
+    <li><code class="inline">docs/protocol/protocol-spi.md</code> —— 想接新协议的设备看这里</li>
+    <li><code class="inline">docs/operations/platform-ops.md</code> —— 运维/上线清单</li>
     <li><code class="inline">TECH-DEBT.md</code> —— 已知取舍（避免「这为什么没做」式惊讶）</li>
   </ol>
 
@@ -707,7 +707,7 @@ MANAGEMENT_EXPOSE=health,info,metrics,prometheus
     </tr>
   </table>
 
-  <div class="danger"><b>上生产前必查清单</b>在 <code class="inline">docs/platform-ops.md</code>：数据库账号非 owner、V13 索引生产改 CONCURRENTLY、nginx 安全头抽验、备份任务 + 首次恢复演练、告警路由接 Alertmanager。逐项打勾再放流量。</div>
+  <div class="danger"><b>上生产前必查清单</b>在 <code class="inline">docs/operations/platform-ops.md</code>：数据库账号非 owner、V13 索引生产改 CONCURRENTLY、nginx 安全头抽验、备份任务 + 首次恢复演练、告警路由接 Alertmanager。逐项打勾再放流量。</div>
 </section>
 
 <!-- ==================== S18 改代码循环 ==================== -->
@@ -1138,7 +1138,7 @@ MANAGEMENT_EXPOSE=health,info,metrics,prometheus
 
   <p>扫描命令（可自行复核）：<code>grep -rh "import com.energy." src/main/java/com/energy/&lt;域&gt; --include=*.java | grep -v "com.energy.&lt;域&gt;" | sort | uniq -c</code></p>
 
-  <div class="tip"><b>延伸阅读</b>：<a href="#" onclick="showTab('map');return false">架构地图标签</a>（目录定义详解 + 设计决策 6 条 + 新人第一周路径）· <a href="#" onclick="showTab('start');return false">快速上手标签</a>（19 步）· <code>docs/ARCHITECTURE-OVERVIEW.md</code>（文字版架构）。</div>
+  <div class="tip"><b>延伸阅读</b>：<a href="#" onclick="showTab('map');return false">架构地图标签</a>（目录定义详解 + 设计决策 6 条 + 新人第一周路径）· <a href="#" onclick="showTab('start');return false">快速上手标签</a>（19 步）· <code>docs/architecture/ARCHITECTURE-OVERVIEW.md</code>（文字版架构）。</div>
 </section>
 </div>
 <div class="tab" id="tab-map">
@@ -1221,7 +1221,7 @@ MANAGEMENT_EXPOSE=health,info,metrics,prometheus
       <td>发现「这为什么没做」先查这里——多半是有意推迟不是遗漏</td>
     </tr>
     <tr>
-      <td><code>README.md</code> / <code>docs/handbook.html</code></td>
+      <td><code>README.md</code> / <code>docs/archive/handbook.html</code></td>
       <td>项目门面 + 小白教程</td>
       <td>能力变化时同步更新（口径：文档描述必须与实态一致）</td>
     </tr>

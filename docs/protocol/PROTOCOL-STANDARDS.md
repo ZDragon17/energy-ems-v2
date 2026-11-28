@@ -210,10 +210,11 @@ python gateway.py --embedded --sn SUNSPEC-SIM-001 --api-key <key> \
 - **防双计费唯一收敛点**：`ChargeSessionService.scan()` 已排除 `protocol='ocpp'` 设备，
   OCPP 桩的会话以 `ocpp_transaction` 为权威；Ended 只经 `OcppBillingBridge.settle()` 入账，
   内部先查账期锁（locked 只记告警不入账），再对事务行 `SELECT … FOR UPDATE`，
-  以 V92 新增的 `charge_session_id` 做幂等；最终复用 `pricingAt()` 计价口径写一条
+  以 V92 新增的 `charge_session_id` 做应用层幂等，V94 再以 `charge_session.ocpp_transaction_id`
+  唯一部分索引做数据库兜底；`OcppBillingCompensationJob` 重放 Ended 未入账事务，补偿上限 5 次。缺日初读数或表码倒退时 fail-closed。最终复用 `pricingAt()` 计价口径写一条
   `charge_session(finished)`，与既有账单/收益报表共用，不是两套计费。
 - MeterValues 照常写遥测供实时状态与能耗看板使用，但不作为 OCPP 桩的结算输入。
-- 管理 API 统一 `Result{code,data,message}`，`@SaCheckRole({SUPER_ADMIN,admin})` + `requireSiteVisible`；
+- 管理 API 统一 `Result{code,data,message}`，管理/命令控制器已收敛为 `@SaCheckRole("SUPER_ADMIN")`；
   回执查询只返回响应摘要 hash，密钥明文只在签发/轮换时一次性展示。
 
 ### 8.4 已知限制
@@ -227,8 +228,14 @@ python gateway.py --embedded --sn SUNSPEC-SIM-001 --api-key <key> \
 
 ### 8.5 前端菜单接线说明
 
-静态路由已加 `admin/ocpp`（`name=AdminOcppChargers`，`meta={module:'admin',title:'充电桩(OCPP)',icon:'ChargingStation',roles:['admin']}`）。
-若当前部署的侧边菜单由后端 `sys_menu` 表驱动，还需按 `admin/products` 的写法补一条菜单记录
-（主键/排序由 DB 序列与现有菜单树决定，本阶段不改 DB）：`path=admin/ocpp`、
-`name=AdminOcppChargers`、`title=充电桩(OCPP)`、`icon=ChargingStation`、
-`module=admin`、`roles=admin`，父节点与 `admin/products` 同级。否则静态路由可达但菜单不显示。
+静态路由已加 `admin/ocpp`；V94 已把该路径登记到 `ModuleCatalog` admin 模块，`/admin/ocpp` 页面与 OCPP 管理/命令 API 均仅 `SUPER_ADMIN` 可达。
+V93 已补 `sys_menu` C 节点并绑定 `SUPER_ADMIN`；V94 再把路径登记到 ModuleCatalog，菜单树、路由守卫与 API 角色门一致。
+
+
+### 8.6 V94 实施收敛（2026-11-28）
+
+- 防双计费：charge_session.ocpp_transaction_id 与 tenant_id 组成唯一部分索引；应用层事务、行锁、回执幂等之外，数据库再兜底同一 OCPP 事务只能生成一条结算会话。
+- 补偿：OcppBillingCompensationJob 扫描 Ended 且未入账的事务，按租户上下文重放唯一入账出口；billing_attempts 达到 5 后退出自动扫描，需人工核对账期或站点数据。
+- 计量完整性：缺少日初读数或结束读数低于日初时，不入账并保留事务供人工核对；不允许把结束累计表码误算为本次电量。
+- 回执治理：OcppReceiptPurgeJob 按配置清理过期回执，失败占位会被释放，桩可用同一 messageId 重试。
+- 权限：OCPP 管理/命令 API 只允许 SUPER_ADMIN；前端 /admin/ocpp 仍在平台面，模块目录与菜单种子已收敛。

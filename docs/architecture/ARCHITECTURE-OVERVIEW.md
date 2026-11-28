@@ -80,7 +80,7 @@
 
 ### 2.3 迁移与数据健康
 
-- Flyway V1 → V93，每个迁移带影响范围与回滚语句（V93 补 `/admin/ocpp` 菜单 C 节点并绑 SUPER_ADMIN）
+- Flyway V1 → V94，每个迁移带影响范围与回滚语句（V93 补 `/admin/ocpp` 菜单；V94 收敛模块目录、防双计费唯一索引、计费补偿与回执清理）
 - V45 顺带修复存量隐患：**种子迁移手工指定 id 未推进 BIGSERIAL 序列**（新库首次自动 insert 即撞主键 500），setval 校准 sys_role / sys_user / sys_menu 三表
 - **V86/V87 计量摄入完整性（Phase 1）**：`uk_telemetry_frame(device_sn, metric, time, value)` 唯一索引保证重发帧幂等（同刻同指标不同读数是合法语义，故键含 value；507 重试不双倍计费）；`telemetry_drop_log(site_id, drop_date, dropped)` 按站点计日持久化丢弃帧，封账时 `BillingPeriodService.lockMonth` 查该表，当月有丢弃即拒绝封账。遥测入口 `offerWithStatus()` 三态返回，队列满对 HTTP 回 507、对模拟器吞掉重算——消除了"声称可溯源却静默丢帧"的断裂。
 - **V88 策略指纹唯一性 + 5 处双实例竞态收口（企业级加固批次）**：V88 `uk_strategy_eval_fingerprint(strategy_id, input_fingerprint)` 部分唯一索引 + `insertIdempotent(ON CONFLICT DO NOTHING)` 防双实例重复评估。`ChargeSettlementSnapshotIT` 实证 READ COMMITTED 的 EPQ 不重查 NOT EXISTS 子查询——等锁期间提交的新帧会让旧实现误结算（updated=1，有资损方向）；结算/告警恢复改为拿行锁后用独立连接新快照复查最近帧，看到新帧即跳过。outbox 发送前 `assertLeaseValid` 复验租约；模拟器帧带 `_src=sim` 避免 MQTT 回环自让位。收口机制由部署门禁第 9 节始终校验，防代码回退。
@@ -115,9 +115,9 @@ common（汇点模块）
 
 ### 3.3 菜单与前端
 
-- **ModuleCatalog 单一注册表**：16 积木的 menuPaths / menuPrefixes / apiPatterns / tier 唯一来源；moduleOf 段边界匹配（/system 不吞 /system-foo）
+- **ModuleCatalog 单一注册表**：16 积木的 menuPaths / menuPrefixes / apiPatterns / tier 唯一来源；`/admin/ocpp` 已登记到 admin 模块；moduleOf 段边界匹配（/system 不吞 /system-foo）
 - 菜单裁剪：`visibleMenuPaths = 租户模块天花板（过滤 expires_at）∩ 角色菜单 − 平台管理面前缀（/admin、/system、/wizard、/platform 非超管剔除）`
-- `/admin/ocpp`（充电桩 OCPP）由 V93 补 C 节点（parent_id=5、sort=15）并绑 `role_id=1`（SUPER_ADMIN）；前端路由早已存在，缺菜单时守卫按 `menuPaths` 裁剪页面
+- `/admin/ocpp`（充电桩 OCPP）由 V93 补 C 节点并绑 `role_id=1`（SUPER_ADMIN）；V94 将该路径登记到 ModuleCatalog admin 模块，管理/命令 API 也显式 `@SaCheckRole("SUPER_ADMIN")`，页面可见、模块门与角色门收敛
 - 双向防漂移测试：种子路径 → 注册表（ModuleCatalogTest / ModulePathRegistryTest）+ 规则引用模块码 → 注册表（referencedModules 反向断言）
 - 前端（Vue3 + Element Plus）：
   - 路由守卫四查：token → modules → menuPaths → roles / superOnly
@@ -157,14 +157,14 @@ common（汇点模块）
 - **特殊写法**：`UPDATE … RETURNING`（outbox `claimBatch`）必须用 `<select resultType="java.util.Map" affectData="true" flushCache="true" useCache="false">` —— 其真正必要性：① `<update>` 语义返回影响行数 `int`，无法承载 `UPDATE … RETURNING` 的结果集；② `SqlCommandType.SELECT` 让租户拦截器走 `beforeQuery`，改成 `<update>` 会变成 `beforePrepare`，SQL 改写注入点变化。**认领写入的提交不由 `affectData` 决定**：`WorkOrderOutboxRelay.java:62` 用 `TransactionTemplate.execute(status -> outboxMapper.claimBatch(token))` 显式开启并提交事务，`affectData`（MyBatis 的 dirtySelect 标记）只关系该 `<select>` 的分派与结果集承载，并非「决定认领写入在 SqlSession 关闭时提交」的开关。该 XML 写法与迁移前注解版逐字等价、无害，仅需订正上述论证。`useGeneratedKeys` 的 `keyProperty="r.id"` / `"e.id"` 前缀保留。
 - **租户隔离约定**：`TenantRowFilterInterceptor` 用 JSqlParser 改写 SQL，XML 中的 SQL 文本必须与迁移前注解逐字等价（别名、谓词顺序、PG 方言 `FOR UPDATE SKIP LOCKED` / `interval` / `power()` / `LEAST()` / `ON CONFLICT` 全部原样保留）；`<` / `<=` 等整段用 CDATA 包裹；`<select>` / `<update>` 元素类型与注解类型一致，保证注入点不变。
 
-### 3.7 设备接入协议链路（V89~V93 增量，2026-11-26 补记）
+### 3.7 设备接入协议链路（V89~V94 增量，2026-11-28 更新）
 
-四条链路共用 `device.decoder.TelemetryFrame` → `TelemetryService.report` 数据落地，以及 `V86` 重发帧幂等键 / `V87` 遥测丢弃日志；OCPP 走独立 WebSocket 长连接，**不实现** `ProtocolCodec` SPI（书面理由见 `docs/OCPP-INCREMENTAL-DESIGN.md:25`：长连接与「编解码短帧」模型不同）。以下按真实代码逐条列实现文件与已知边界。
+四条链路共用 `device.decoder.TelemetryFrame` → `TelemetryService.report` 数据落地，以及 `V86` 重发帧幂等键 / `V87` 遥测丢弃日志；OCPP 走独立 WebSocket 长连接，**不实现** `ProtocolCodec` SPI（书面理由见 `docs/protocol/OCPP-INCREMENTAL-DESIGN.md:25`：长连接与「编解码短帧」模型不同）。以下按真实代码逐条列实现文件与已知边界。
 
 **① OCPP 2.0.1 CSMS（独立接入）**
-- 实现：`com.energy.ocpp`（40 类）；`OcppSchemaValidator.java:25-65` 从 `ocpp/schemas/2.0.1/*.json` 加载 128 个官方 schema；`OcppWebSocketEndpoint.java:63-104` 端点 `/ocpp/{cpId}`；`OcppHandshakeInterceptor.java:29-39` 由 `Sec-WebSocket-Protocol` 取 `ak_` 密钥 + 子协议 `ocpp2.0.1` 校验；`OcppDispatcher` 按 action 分派 12 入站 handler / 9 远程命令；`OcppBillingBridge.java:48-92` 计费桥接；落库 `V91`(四表) / `V92`(幂等列) / `V93`(菜单)。
+- 实现：`com.energy.ocpp`（42 类）；`OcppSchemaValidator` 从 `ocpp/schemas/2.0.1/*.json` 加载 128 个官方 schema；`OcppWebSocketEndpoint` 端点 `/ocpp/{cpId}`；`OcppHandshakeInterceptor` 由 `Sec-WebSocket-Protocol` 取 `ak_` 密钥 + 子协议 `ocpp2.0.1` 校验；`OcppDispatcher` 按 action 分派 12 入站 handler / 9 远程命令；`OcppBillingBridge` 计费桥接。落库 V91（四表）、V92（桥接列）、V93（菜单）、V94（防双计费唯一索引、补偿尝试数）。`OcppBillingCompensationJob` 重放 Ended 未入账事务，`OcppReceiptPurgeJob` 清理过期回执。
 - 机制：握手先 setTenantId 再查库、每消息 restoreContext / finally clear；schema 未加载拒启动、未知 Action 拒、字段不合规抛 400（`OcppSchemaValidator.java:58-60,80-90`）；帧上限 `energy.ocpp.max-frame-bytes:65536`（`application.yml:88`）。
-- 已知边界：`OcppWebSocketEndpoint.java:74` 用 `payload.length()`（UTF-16 字符数）校验 `max-frame-bytes`，多字节 UTF-8 帧实际可达约 3× 上限；128 schema 运行时加载有 startup 日志 ×15 证据，但 `$ref` 解析 / 非法字段拒绝零自动化（校验器在 IT 被 mock）；`OcppReceiptService.purgeExpired` 无 `@Scheduled` 挂接；仅入站校验、出站 schema 未做；R-01 `transactionId` vs `id` 官方命名待核定（复审报告 §3.5）。
+- 当前边界：帧上限按 UTF-8 字节数校验；schema 加载、非法字段、未知 action、计费失败清占位、补偿重放、过期回执清理均有自动化或 CI 覆盖。仍保留：出站 schema 校验未做、OCPP 真实桩联调未验收、`OcppSessionRegistry` 只持有本实例连接，多实例需连接亲和或外部路由；补偿达到 5 次后需人工处理。
 
 **② SunSpec A/B 与华为 SUN2000 编解码**
 - 实现：`iot/protocol/SunSpecCodec.java`、`SunSpecModelCatalog.java:19-21,53`、`HuaweiSun2000Codec.java:31,48,113`、`DeviceContext.java:11-24`、`V89__sunspec_point_map.sql`。

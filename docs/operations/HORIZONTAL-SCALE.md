@@ -23,7 +23,7 @@
 
 ## 从 V73 升级
 
-1. 在相同 PostgreSQL 或 TimescaleDB 版本的预发库演练。核对 `flyway_schema_history` 已至 V73，以及 `alert_record`、`charge_session` 的表量和停写预算。迁移采用 Flyway 事务内建索引，建索引会锁写。
+1. 在相同 PostgreSQL 或 TimescaleDB 版本的预发库演练。核对 `flyway_schema_history` 已至 V94，以及 `alert_record`、`charge_session`、`ocpp_transaction` 和 `ocpp_message_receipt` 的表量与停写预算。迁移采用 Flyway 事务内建索引，建索引会锁写。
 2. 停止接入和后台写入，等已入队的遥测落库后下线旧应用。保留一致的数据库备份并验证可恢复。应用旧版写路径无法可靠处理新增唯一约束，切换时统一升级写入实例。
 3. 核对重复充电会话。查询返回行时，由运营按遥测和账单确认各会话的归属与结算口径，完成受控更正后再迁移。V75 遇到重复 `charging` 会话时事务回滚并保留原行，便于核对。
 
@@ -103,3 +103,9 @@ GROUP BY publish_state;
 - **已收口**｜模拟器 MQTT 回环自让位：模拟器发布帧带 `_src=sim`，入站处理器据此走 `reportFromSimulator` 源，不给自己写 600s 让位标记（`TelemetryInboundHandlerTest` 正反双例验证）。
 - **仍为架构边界（非竞态）**｜MQTT QoS1 重投与 Kafka 超时后直写的晚到副本可能重复落库：协议级事件身份是端到端去重的前提，at-least-once 已声明。Outbox 持久化边界到 Kafka 确认后的崩溃窗口；broker 耐久性取决于复制因子和 `min.insync.replicas`；告警 webhook 尽力通知可失败/重复。
 - **仍为单点**｜单节点 PostgreSQL、Redis、Kafka 是基础设施单点，横向扩展需按 PLAN 启动条件拆库。IEC104 多入口会话序号状态要求单一 MQTT 入口实例（该组合不在双实例放行范围，见 §7）。
+
+### OCPP 双实例边界（V94）
+
+- OCPP WebSocket 长连接没有共享订阅语义；`OcppSessionRegistry` 只持有本实例连接。远程命令需由持有连接的实例发出，当前跨实例命令路由未验收。
+- V94 已给 `charge_session.ocpp_transaction_id` 建唯一部分索引，并用应用层事务、行锁和回执幂等收敛重放。数据库兜底不替代连接亲和。
+- `OcppBillingCompensationJob` 在多实例下可能并发扫描同一未入账事务；行锁与唯一索引保证最终一条会话，但重复扫描会增加连接压力。生产多实例前应确认调度租约或按实例分片。

@@ -1,6 +1,6 @@
 # M4 平台化运维手册
 
-> 状态：M4 完成（本机可验证部分全落地，生产设施项标注部署条件）。
+> 状态：M4 完成，当前发布状态见 [../RELEASE-STATUS.md](../RELEASE-STATUS.md)。本手册覆盖平台部署与备份；OCPP 运营边界见下方 V94 节。
 
 ## 隔离三层纵深（M4.1）
 
@@ -32,7 +32,7 @@
 
 `deploy/backup-rotation.ps1`（Windows 计划任务）与 `k8s/db-backup-cronjob.yaml`（k8s CronJob）都生成 PostgreSQL **custom-format**（`-Fc`）备份，检查归档目录并轮转 30 天。生产凭据通过 `PGPASSWORD` / Secret 提供，按目标环境配置备份计划。
 
-**本地备份 ≠ 灾备**：备份落 PVC（单节点）在节点/机房故障时会与系统一起丢失。第二故障域由 `k8s/db-backup-offsite-cronjob.yaml`（02:45，本地备份之后独立执行）推到 S3 兼容对象存储（MinIO/AWS S3/COS），附 SHA-256 清单，异地保留 90 天（长于本地 30 天）。凭据 `OFFSITE_S3_*` 从 Secret 注入，`.env.example` 留空即关闭异地链（单机房演示形态）。`deploy/replicate-backup.sh` 提供可插拔后端（local 挂载点 / s3 命令注入）与 `--self-test`（CI 每次跑，验证复制→校验→篡改检出→过期清理），生产环境须按 `docs/platform-ops.md` 配好对象存储后开启异地 Job。
+**本地备份 ≠ 灾备**：备份落 PVC（单节点）在节点/机房故障时会与系统一起丢失。第二故障域由 `k8s/db-backup-offsite-cronjob.yaml`（02:45，本地备份之后独立执行）推到 S3 兼容对象存储（MinIO/AWS S3/COS），附 SHA-256 清单，异地保留 90 天（长于本地 30 天）。凭据 `OFFSITE_S3_*` 从 Secret 注入，`.env.example` 留空即关闭异地链（单机房演示形态）。`deploy/replicate-backup.sh` 提供可插拔后端（local 挂载点 / s3 命令注入）与 `--self-test`（CI 每次跑，验证复制→校验→篡改检出→过期清理），生产环境须按 `docs/operations/platform-ops.md` 配好对象存储后开启异地 Job。
 
 **异地副本必须验证可恢复，不是文件存在即可**：季度演练时把异地副本拉回本地，用同样的 `verify-db-archive.sh` 走隔离集群恢复 + `restore-check.sql` 断言（2026-11-25 实测：从异地副本恢复 flyway=73、5 项断言全过、28 秒）。
 
@@ -144,3 +144,11 @@
 4. **签名密钥**：生产必须配置 `energy.license.secret`（≥32 字符，不足启动 fail-fast；`openssl rand -base64 32` 生成）。未配置=启动随机，重启后未激活的码作废（已激活落库不受影响）。
 5. **到期提醒**：平台概览「授权到期提醒」含 30 天内到期与已过期未续的行（已过期标红）；到期租户 API 立即 403（文案区分未开通/已过期请续费），菜单同步隐藏。
 6. **授权定位如实声明**：商业软保护（防误用/续费对账），非防破解边界——私有化客户拿得到 DB。
+
+## OCPP 运营边界（V94）
+
+- 网关：Compose 与 K8s Web 网关已转发 `/ocpp/` WebSocket。生产入口必须配置受信证书并强制 WSS；设备侧需验证握手、心跳与重连。
+- 权限：`/admin/ocpp` 与 OCPP 管理/命令 API 仅 `SUPER_ADMIN`。模块目录、菜单种子和角色门已收敛。
+- 数据：V94 为 `charge_session.ocpp_transaction_id` 建唯一部分索引，并为 OCPP 补偿增加尝试数；升级演练需覆盖 V91→V94。
+- 备份：OCPP 事务、回执与充电会话包含计费证据，备份恢复断言应覆盖月单、收款和 OCPP 结算一致性。
+- 多实例：OCPP 长连接不做共享订阅；远程命令必须路由到持有连接的实例。当前未验收跨实例命令路由。

@@ -32,7 +32,7 @@ POST /api/tenants
 
 **完成证据：** 新客户能以自己的 token 访问授权模块。平台 token 创建的站点归平台自身租户，所以后续必须切换客户身份。
 
-依据：[客户创建事务](../backend/src/main/java/com/energy/system/service/TenantService.java)、[开通请求](../backend/src/main/java/com/energy/system/dto/CreateTenantReq.java)、[登录与改密](../backend/src/main/java/com/energy/system/service/impl/AuthServiceImpl.java)。
+依据：[客户创建事务]](../../backend/src/main/java/com/energy/system/service/TenantService.java)、[开通请求]](../../backend/src/main/java/com/energy/system/dto/CreateTenantReq.java)、[登录与改密]](../../backend/src/main/java/com/energy/system/service/impl/AuthServiceImpl.java)。
 
 ## 3. 客户管理员交给实施人员：资产齐备且知道如何上报
 
@@ -119,10 +119,10 @@ energy:
 
 ## 7. 证据入口与后续建设顺序
 
-- 可执行证据：[SiteBusinessJourneyIT](../backend/src/test/java/com/energy/integration/SiteBusinessJourneyIT.java)，在同一租户、同一站点内贯穿接口，核对拒绝边界和金额。
-- 设备接入与身份：[建档向导](../frontend/src/views/wizard/DeviceWizard.vue)、[上报服务](../backend/src/main/java/com/energy/device/service/TelemetryService.java)、[缓冲落库](../backend/src/main/java/com/energy/device/service/TelemetryBuffer.java)。
-- 投运检查：[就绪度](../backend/src/main/java/com/energy/dashboard/service/SiteReadinessService.java)；工单交接：[接口权限](../backend/src/main/java/com/energy/workorder/WorkOrderController.java)、[工单状态与派单](../backend/src/main/java/com/energy/workorder/WorkOrderService.java)。
-- 月度交付：[成本月单](../backend/src/main/java/com/energy/billing/service/BillMonthlyService.java)、[运行报表](../backend/src/main/java/com/energy/report/ReportService.java)、[收益页面](../frontend/src/views/revenue/Report.vue)。
-- 完整缺口及定位：[TECH-DEBT 第9站](../TECH-DEBT.md)；回归日志位于 `backend/target/stop9-final-regression.log`，6 类 24 例通过，属于定向回归。
+- 可执行证据：[SiteBusinessJourneyIT]](../../backend/src/test/java/com/energy/integration/SiteBusinessJourneyIT.java)，在同一租户、同一站点内贯穿接口，核对拒绝边界和金额。
+- 设备接入与身份：[建档向导]](../../frontend/src/views/wizard/DeviceWizard.vue)、[上报服务]](../../backend/src/main/java/com/energy/device/service/TelemetryService.java)、[缓冲落库]](../../backend/src/main/java/com/energy/device/service/TelemetryBuffer.java)。
+- 投运检查：[就绪度]](../../backend/src/main/java/com/energy/dashboard/service/SiteReadinessService.java)；工单交接：[接口权限]](../../backend/src/main/java/com/energy/workorder/WorkOrderController.java)、[工单状态与派单]](../../backend/src/main/java/com/energy/workorder/WorkOrderService.java)。
+- 月度交付：[成本月单]](../../backend/src/main/java/com/energy/billing/service/BillMonthlyService.java)、[运行报表]](../../backend/src/main/java/com/energy/report/ReportService.java)、[收益页面]](../../frontend/src/views/revenue/Report.vue)。
+- 完整缺口及定位：[TECH-DEBT 第9站]](../../TECH-DEBT.md)；回归日志位于 `backend/target/stop9-final-regression.log`，6 类 24 例通过，属于定向回归。
 
 后续实施记录投运签字与故障恢复证据，并向实际设备联调策略执行及回执。财务交接需明确客户签认人、到账核对人和发票凭据来源，再将核对结果录入收款台账。
