@@ -90,7 +90,10 @@ public class PayloadCompressionUtil {
             if (b0 == 0x1F && b1 == 0x8B) {
                 return Encoding.GZIP;
             }
-            if (b0 == 0x78 && (b1 == 0x01 || b1 == 0x5E || b1 == 0x9C || b1 == 0xDA)) {
+            // 复审 3.3：按 zlib 规范 CMF/FLG 校验，而非只认 4 种 FLG 取值——
+            // CM=8（低 4 位）、CINFO<=7（高 4 位，窗口≤32K）、(CMF<<8|FLG)%31==0（FCHECK）。
+            // 漏判合法 zlib 流会 fail-closed 丢弃，属兼容性问题。
+            if ((b0 & 0x0F) == 0x08 && (b0 >>> 4) <= 7 && ((b0 << 8) | b1) % 31 == 0) {
                 return Encoding.DEFLATE;
             }
         }

@@ -68,6 +68,9 @@ public class ChargeSession {
     /** normal / offline / manual */
     private String stopReason;
 
+    /** V94：来源 OCPP 事务主键（ocpp_transaction.id）；非空时与 tenant_id 组成唯一部分索引，DB 防双计费兜底。 */
+    private Long ocppTransactionId;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

@@ -44,6 +44,7 @@ logs/
 
 # 工具会话临时目录 / Python 缓存（不入库）
 .orca-tmp/
+.workbuddy/
 __pycache__/
 *.pyc
 # 历史日志诊断快照（130M，含内嵌 .git；移出仓库后仍保留忽略以防回流）

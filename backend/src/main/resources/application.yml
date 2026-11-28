@@ -94,11 +94,17 @@ energy:
     command-timeout-ms: 10000
     # ocpp_message_receipt 幂等回执保留天数
     receipt-retention-days: 7
-    # Authorize 默认放行（审计留痕）；关闭后仅白名单 IdToken 放行
-    authorize-accept-all: true
+    # Authorize 生产 fail-closed（复审 M-12）：默认 false，绝不无条件下发接受任意 IdToken。
+    # 关闭后仅 accepted-id-tokens 白名单 IdToken 放行，其余回 Invalid（OCPP 2.0.1 语义）。
+    # 本地/联调需要 accept-all 时由环境变量 OCPP_AUTHORIZE_ACCEPT_ALL=true 显式开启，不写死字面量。
+    authorize-accept-all: ${OCPP_AUTHORIZE_ACCEPT_ALL:false}
     accepted-id-tokens: []
     # DataTransfer 已知厂商白名单（默认空=一律 Rejected，不假装支持私有协议）
     known-vendors: []
+    # 计费漏单补偿自动调度开关（B-01）：默认 true；测试可用 properties 关闭自动调度后手动调用 compensate()
+    compensation-enabled: ${OCPP_BILLING_COMPENSATION_ENABLED:true}
+    # 幂等回执过期清理自动调度开关（M-01）：默认 true；测试可用 properties 关闭自动调度
+    receipt-purge-enabled: ${OCPP_RECEIPT_PURGE_ENABLED:true}
   # 设备离线阈值：超过 N 个采集周期未上报判离线
   offline-cycle: 3
   # 设备实时状态缓存秒数（60s 覆盖典型 5-30s 上报周期，避免详情页刷新即过期）

@@ -70,11 +70,22 @@ public class MqttJsonCodec implements ProtocolCodec {
         try {
             List<Object> nodes = parse(payload);
             List<TelemetryFrame> frames = new ArrayList<>();
+            int skipped = 0;
             for (Object node : nodes) {
-                TelemetryFrame frame = toFrame(node, ctx);
-                if (frame != null) {
-                    frames.add(frame);
+                try {
+                    TelemetryFrame frame = toFrame(node, ctx);
+                    if (frame != null) {
+                        frames.add(frame);
+                    }
+                } catch (RuntimeException e) {
+                    // 复审 F-05：单帧畸形（如 value 非数值触发 NumberFormatException）只跳过该帧
+                    // 并计数，绝不因一帧异常把整批报文一起丢弃（其余帧仍尽力解码）。
+                    skipped++;
+                    log.warn("mqtt frame skipped: sn={} cause={}", ctx.sn(), e.getClass().getSimpleName());
                 }
+            }
+            if (skipped > 0) {
+                log.warn("mqtt decode skipped {} malformed frame(s): sn={}", skipped, ctx.sn());
             }
             return frames;
         } catch (BusinessException e) {

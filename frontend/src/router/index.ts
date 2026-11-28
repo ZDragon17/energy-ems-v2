@@ -160,10 +160,12 @@ const routes: RouteRecordRaw[] = [
       },
       {
         // OCPP 2.0.1 充电桩：绑定 / 密钥 / 远程命令 / 事务与回执
+        // 复审 M-11：V93 菜单仅绑 role_id=1，平台面对非超管剔除 /admin/ 前缀；后端 API 亦
+        // 收敛为仅 SUPER_ADMIN，故加 superOnly 让「可见菜单 = 可调用 API = 平台超管」一致。
         path: 'admin/ocpp',
         name: 'AdminOcppChargers',
         component: () => import('@/views/admin/OcppChargers.vue'),
-        meta: { module: 'admin', title: '充电桩(OCPP)', icon: 'ChargingStation', roles: ['admin'], keepAlive: true }
+        meta: { module: 'admin', title: '充电桩(OCPP)', icon: 'ChargingStation', roles: ['admin'], superOnly: true, keepAlive: true }
       },
       {
         // 产品目录上游维度（V65）：设备类型 + 厂商品牌共享目录维护面（写仅超管）

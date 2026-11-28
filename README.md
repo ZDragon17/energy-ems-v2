@@ -93,7 +93,7 @@ energy-ems-v2/
 │   │   ├── application.yml         # 公共配置（MQTT 默认关、监控默认只露 health）
 │   │   ├── application-dev.yml     # dev：模拟器开、API 文档开
 │   │   ├── application-prod.yml    # prod：模拟器关、文档禁、V73 生产基线守卫
-│   │   ├── db/migration/           # Flyway 至 V93（V4 演示池 / V73 生产基线 / V74–V77 横向扩展 / V79–V85 业务闭环 / V86–V87 计量摄入完整性 / V88 策略指纹唯一性 / V89 SunSpec 点位映射 / V90 物模型版本化点位 / V91–V92 OCPP CSMS / V93 OCPP 菜单；V76 空号保留）
+│   │   ├── db/migration/           # Flyway 至 V94（V73 生产基线 / V79–V85 业务闭环 / V86–V87 计量摄入 / V89–V90 点位与物模型 / V91–V94 OCPP CSMS）
 │   │   └── mapper/                 # 自定义 SQL 的 XML（19 个 Mapper / 49 条语句；BaseMapper 通用方法仍由 MP 注入）
 │   └── src/test/                   # 92 UT 套件/568 例 + 88 IT 套件/363 例（实跑口径；Zonky 内嵌 PG）
 ├── frontend/                   # Vue3 管理后台（44 页面，vitest + Playwright e2e）
@@ -168,7 +168,7 @@ npm install
 npm run dev:h5                              # http://localhost:5174
 ```
 
-**首次启动** Flyway 自动执行 V1→V93，V76 保留为空号：
+**首次启动** Flyway 自动执行至 V94：
 - dev/演示库写入超管 `admin / admin123`（BCrypt，登录后请改）+ 4 个产品物模型 + 深圳分时电价方案 + **V4 演示数据池**（3 站点/12 设备/近 7 天遥测曲线/账单/告警/VPP 全套）
 - **prod 库自动守卫**（V73）：停用默认凭据超管、精确清除演示数据——首管管理员走 `deploy/sql/bootstrap-admin.sql.example` 受控流程
 

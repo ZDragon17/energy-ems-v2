@@ -94,6 +94,24 @@ public class OcppReceiptService {
     }
 
     /**
+     * 释放未完成的幂等占位（复审 M-01）：dispatch 异常 / complete 失败时必须删除 PENDING 行，
+     * 否则同 messageId 重放会长期命中「占位存在但 response_json 永为 NULL」而卡到 7 天 purge。
+     * 只删 {@code response_json IS NULL} 的行，绝不删除已完成回执（保护幂等重放）。
+     *
+     * @param tenantId 租户ID
+     * @param cpId     桩编号
+     * @param msgId    messageId
+     */
+    public void deleteReservation(Long tenantId, String cpId, String msgId) {
+        mapper.deleteReservation(tenantId, cpId, msgId);
+    }
+
+    /** 以会话上下文释放未完成占位（端点主用法）。 */
+    public void deleteReservation(OcppContext ctx, String msgId) {
+        deleteReservation(ctx.tenantId(), ctx.chargePointId(), msgId);
+    }
+
+    /**
      * 清理过期回执。
      *
      * @param days 保留天数，≤0 时不执行

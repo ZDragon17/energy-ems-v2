@@ -6,6 +6,8 @@ import org.apache.ibatis.annotations.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 
 /**
  * OCPP 事务 Mapper（V91 + V92: ocpp_transaction）。
@@ -52,4 +54,16 @@ public interface OcppTransactionMapper extends BaseMapper<OcppTransaction> {
     /** Ended 时取起始读数以计算本次电量（租户条件由行级过滤器追加）。 */
     BigDecimal selectStartKwh(@Param("chargePointId") String chargePointId,
                               @Param("transactionId") String transactionId);
+
+    /**
+     * 复审 B-01 补偿扫描：Ended 且 charge_session_id 仍为 NULL、尝试次数未达阈值的事务，
+     * 带 LIMIT 跨租户读取；尝试次数少的（新记录）优先。结果含 device_sn（联 device_instance）
+     * 供重放构造 OcppContext。调度线程无租户上下文，行级过滤器旁路=全租户扫描
+     * （与 WorkOrderOutboxRelay 同惯例）。
+     */
+    List<Map<String, Object>> selectPendingBilling(@Param("limit") int limit,
+                                                   @Param("maxAttempts") int maxAttempts);
+
+    /** 补偿尝试次数 +1：按主键 + tenant_id 精确更新（带 tenant_id 防跨租户误更新）。 */
+    int incrementBillingAttempts(@Param("id") Long id, @Param("tenantId") Long tenantId);
 }

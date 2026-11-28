@@ -31,12 +31,18 @@ public class OcppProperties {
     /** 幂等回执保留天数。 */
     private int receiptRetentionDays = 7;
 
-    /** Authorize 是否默认放行（仅审计，不代表完成 IdToken 绑定）。 */
-    private boolean authorizeAcceptAll = true;
+    /** Authorize 是否默认放行（复审 M-12：默认 fail-closed；仅审计，不代表完成 IdToken 绑定）。 */
+    private boolean authorizeAcceptAll = false;
 
     /** {@code authorize-accept-all=false} 时放行的 IdToken 白名单；未配置则一律 Invalid。 */
     private List<String> acceptedIdTokens = new ArrayList<>();
 
     /** DataTransfer 已知厂商白名单；未配置则一律 Rejected，不猜测厂商私有语义。 */
     private List<String> knownVendors = new ArrayList<>();
+
+    /** 计费漏单补偿自动调度开关（默认开）；测试可用 properties 关闭后台自动扫描后手动调用 compensate()。 */
+    private boolean compensationEnabled = true;
+
+    /** 幂等回执过期清理自动调度开关（默认开）；测试可用 properties 关闭后台自动清理。 */
+    private boolean receiptPurgeEnabled = true;
 }

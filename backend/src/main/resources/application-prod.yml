@@ -41,6 +41,11 @@ management:
 energy:
   simulator:
     enabled: false
+  ocpp:
+    # 复审 M-12：生产强制 fail-closed，绝不接受任意 IdToken。
+    # 仅 accepted-id-tokens 白名单（可由部署注入 energy.ocpp.accepted-id-tokens）命中才回
+    # Accepted，其余回 Invalid；与 OcppProperties 默认 false、application.yml 占位符一致。
+    authorize-accept-all: false
 
 logging:
   level:

@@ -12,6 +12,7 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 /**
@@ -30,7 +31,7 @@ public class OcppWebSocketEndpoint extends TextWebSocketHandler {
     private static final long CACHE_POLL_INTERVAL_MS = 100L;
     private static final String REASON_FRAME_TOO_LARGE = "frame too large";
     private static final String REASON_INVALID_FRAME = "invalid frame";
-    private static final String REASON_DUPLICATE_IN_PROGRESS = "duplicate in progress";
+    private static final String REASON_RETRYABLE_PENDING = "temporary busy, retry later with same messageId";
 
     private final OcppProperties properties;
     private final OcppSchemaValidator schemaValidator;
@@ -71,7 +72,8 @@ public class OcppWebSocketEndpoint extends TextWebSocketHandler {
         String messageId = "";
         try {
             String payload = message.getPayload();
-            if (payload == null || payload.length() > properties.getMaxFrameBytes()) {
+            // 复审 3.3：按 UTF-8 字节数校验（payload.length() 是 UTF-16 字符数，多字节帧可达约 3× 上限）
+            if (payload == null || payload.getBytes(StandardCharsets.UTF_8).length > properties.getMaxFrameBytes()) {
                 sendError(session, messageId, OcppErrorMapper.FORMAT_ERROR, REASON_FRAME_TOO_LARGE);
                 closeQuietly(session, new CloseStatus(CLOSE_MESSAGE_TOO_BIG, REASON_FRAME_TOO_LARGE));
                 return;
@@ -152,7 +154,12 @@ public class OcppWebSocketEndpoint extends TextWebSocketHandler {
         if (!receiptService.reserve(ctx, messageId, msg.action())) {
             JsonNode waited = waitForCached(ctx, messageId);
             if (waited == null) {
-                sendError(session, messageId, OcppErrorMapper.INTERNAL_ERROR, REASON_DUPLICATE_IN_PROGRESS);
+                // 复审 M-01/B-01：占位仍是 PENDING，不能保证对方会完成；回可重试 CALLERROR，
+                // 让桩稍后用同一 messageId 重发（对方完成则命中缓存重放，对方失败清占位则重新 dispatch），
+                // 而非终态「duplicate in progress」拒绝。
+                log.warn("event=ocpp.call.pending cp={} msg={} action={}",
+                        OcppLogSanitizer.cpId(ctx.chargePointId()), messageId, msg.action());
+                sendError(session, messageId, OcppErrorMapper.INTERNAL_ERROR, REASON_RETRYABLE_PENDING);
                 return;
             }
             sendResult(session, messageId, waited);
@@ -165,11 +172,21 @@ public class OcppWebSocketEndpoint extends TextWebSocketHandler {
             receiptService.complete(ctx.tenantId(), ctx.chargePointId(), messageId, payload);
             sendResult(session, messageId, payload);
         } catch (Exception e) {
+            // 复审 B-01/M-01：dispatch 异常（含计费失败）或 complete 失败都必须释放占位，
+            // 否则 response_json 永为 NULL、桩同 messageId 重试会被 waitForCached 卡住直到 7 天 purge。
+            // 只删 PENDING 占位，绝不删已完成回执；清理失败不掩盖原始异常。
+            try {
+                receiptService.deleteReservation(ctx.tenantId(), ctx.chargePointId(), messageId);
+            } catch (Exception cleanup) {
+                log.warn("event=ocpp.receipt.cleanup.failed cp={} msg={} cause={}",
+                        OcppLogSanitizer.cpId(ctx.chargePointId()), messageId,
+                        cleanup.getClass().getSimpleName());
+            }
             OcppErrorMapper.MappedError mapped = OcppErrorMapper.map(e);
             log.warn("event=ocpp.call.failed cp={} msg={} action={} code={} reason={}",
                     OcppLogSanitizer.cpId(ctx.chargePointId()), messageId, msg.action(),
                     mapped.code(), OcppLogSanitizer.excerpt(mapped.description(), 200));
-            // 错误帧不写 response_json：允许桩用同一 messageId 重试真正的成功路径
+            // 计费失败不再写成功 CALLRESULT：回 CALLERROR 且不缓存成功回执
             sendError(session, messageId, mapped.code(), mapped.description());
         }
     }
@@ -177,9 +194,12 @@ public class OcppWebSocketEndpoint extends TextWebSocketHandler {
     /**
      * 幂等占位冲突方轮询缓存：最多 3 次 × 100ms，拿不到绝不执行第二次副作用。
      *
+     * <p>复审 M-01：超时不回终态拒绝，由端点回「可重试」CALLERROR（InternalError），
+     * 桩稍后用同一 messageId 重发——对方完成则命中缓存重放，对方失败清占位则重新 dispatch。</p>
+     *
      * @param ctx     会话上下文
      * @param messageId messageId
-     * @return 缓存响应 payload；超时返回 null
+     * @return 缓存响应 payload；超时返回 null（交由端点回可重试错误）
      */
     private JsonNode waitForCached(OcppContext ctx, String messageId) {
         for (int i = 0; i < CACHE_POLL_TIMES; i++) {

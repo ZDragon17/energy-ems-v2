@@ -71,19 +71,27 @@ public class TransactionEventHandler implements OcppRequestHandler {
             }
             case "Ended" -> {
                 BigDecimal delta = deltaKwh(ctx.chargePointId(), transactionId, meterKwh);
-                transactionMapper.updateEnded(ctx.chargePointId(), transactionId, eventTime,
+                int updated = transactionMapper.updateEnded(ctx.chargePointId(), transactionId, eventTime,
                         meterKwh, delta, OcppRequestHandler.text(transactionInfo, "stoppedReason"));
+                if (updated == 0) {
+                    throw new BusinessException(409, "OCPP 交易尚无 Started 记录，请重试结束事件");
+                }
 
                 // 唯一计费出口：账期锁与 charge_session_id 幂等在 bridge 内收敛。
-                // 入账失败不阻断 OCPP 应答——事务已记 Ended，重放由 receipt/幂等标志兜底。
+                // 复审 B-01：计费失败绝不能吞掉后仍回 Accepted——异常向上传播，端点据此回
+                // CALLERROR、清幂等占位，桩可用同一 messageId 重放；事务已落 Ended 且
+                // charge_session_id 仍为 NULL，由 OcppBillingCompensationJob 定时扫描补偿重放。
                 try {
-                    billingBridge.settle(ctx, transactionId, meterKwh,
+                    billingBridge.settle(ctx, transactionId, null,
                             OcppRequestHandler.text(transactionInfo, "stoppedReason"), eventTime);
                 } catch (RuntimeException e) {
                     log.error("event=ocpp.billing.failed cp={} tx={} cause={}",
                             OcppLogSanitizer.cpId(ctx.chargePointId()), transactionId,
                             e.getClass().getSimpleName(), e);
+                    throw e;
                 }
+                // 事务结束即清理 seqNo 守卫，避免实例内 Map 无界增长
+                lastSeqNo.remove(seqKey(ctx, transactionId));
             }
             default -> throw new BusinessException(400, "不支持的 eventType: " + eventType);
         }
@@ -99,24 +107,31 @@ public class TransactionEventHandler implements OcppRequestHandler {
         return response;
     }
 
-    /** seqNo 倒退记告警、不回滚数据。 */
+    /** seqNo 倒退记告警、只维护已见最大值，不回滚数据。 */
     private void guardSeqNo(OcppContext ctx, String transactionId, int seqNo) {
-        String key = ctx.tenantId() + "|" + ctx.chargePointId() + "|" + transactionId;
-        Integer previous = lastSeqNo.put(key, seqNo);
+        String key = seqKey(ctx, transactionId);
+        Integer previous = lastSeqNo.get(key);
         if (previous != null && seqNo < previous) {
             log.warn("event=ocpp.transaction.seq.regression cp={} tx={} prev={} now={}",
                     OcppLogSanitizer.cpId(ctx.chargePointId()),
                     OcppLogSanitizer.excerpt(transactionId, 36), previous, seqNo);
         }
+        // put 会把已见最大值拉低，导致后续倒退不再告警；merge(Math::max) 只升不降
+        lastSeqNo.merge(key, seqNo, Math::max);
     }
 
-    /** 本次会话电量 = 结束累计读数 - 起始累计读数；缺起始读数时回落到累计读数本身。 */
+    private String seqKey(OcppContext ctx, String transactionId) {
+        return ctx.tenantId() + "|" + ctx.chargePointId() + "|" + transactionId;
+    }
+
+    /** 只有两端完整且累计表码未倒退时才有可用的差值。 */
     private BigDecimal deltaKwh(String chargePointId, String transactionId, BigDecimal endKwh) {
         if (endKwh == null) {
             return null;
         }
         BigDecimal startKwh = transactionMapper.selectStartKwh(chargePointId, transactionId);
-        return startKwh == null ? endKwh : endKwh.subtract(startKwh);
+        return startKwh == null || startKwh.signum() < 0 || endKwh.compareTo(startKwh) < 0
+                ? null : endKwh.subtract(startKwh);
     }
 
     /** 从 meterValue 中提取 Energy.Active.Import.Register 累计读数（kWh）。 */

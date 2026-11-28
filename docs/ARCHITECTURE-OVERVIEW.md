@@ -1,6 +1,6 @@
 # 源枢能源管理平台（energy-ems-v2）架构总览
 
-> 版本：2026-11-05 · 基于双角色后台分离 / 积木化授权 / 资产自助划界后的终态
+> 版本：2026-11-26（基线 39864e1） · 基于双角色后台分离 / 积木化授权 / 资产自助划界后的终态
 > 技术栈：Spring Boot 4.1.3 · JDK21 · PostgreSQL/TimescaleDB · MyBatis-Plus · Sa-Token · Flyway · Vue 3 + Element Plus · ArchUnit 模块无环冻结
 
 ---
@@ -150,12 +150,36 @@ common（汇点模块）
 
 ### 3.6 持久层：Mapper XML 与 MyBatis-Plus 共存
 
-- **规模**：58 个 Mapper 中 19 个含自定义 SQL（共 49 条语句：@Select 20 / @Update 17 / @Insert 11 / @Delete 1），其余约 39 个纯 `BaseMapper` 接口无需 XML。
+- **规模**：58 个 Mapper 中 19 个含自定义 SQL（共 49 条语句：`<select>` 20 / `<update>` 17 / `<insert>` 11 / `<delete>` 1），其余约 39 个纯 `BaseMapper` 接口无需 XML。
 - **配置**：`application.yml` 显式声明 `mybatis-plus.mapper-locations: classpath*:/mapper/**/*.xml`；全部自定义 SQL 只在 `backend/src/main/resources/mapper/<模块>/` 下维护，Mapper 接口的 SQL 注解已归零（避免重复 MappedStatement 导致启动失败）。
 - **命名**：XML 文件名 = 接口简单名 + `.xml`，目录与 `com.energy.<模块>` 分包同构；`namespace` = 接口全限定名；语句 `id` = 接口方法名；方法签名与全部 `@Param` 不变。
 - **职责边界**：`BaseMapper` 的通用方法由 MP 的 `SqlInjector` 运行时注入，XML **只写自定义方法**，id 不与通用方法同名；`@MapperScan("com.**.mapper")` 保持不变，XML 靠 namespace 绑定接口。
-- **特殊写法**：`UPDATE … RETURNING`（outbox `claimBatch`）必须用 `<select resultType="java.util.Map" affectData="true" flushCache="true" useCache="false">` —— `affectData` 即 dirtySelect，决定认领写入在 SqlSession 关闭时提交；`<update>` 会改变租户拦截器分派且无法承载 RETURNING 结果集。`useGeneratedKeys` 的 `keyProperty="r.id"` / `"e.id"` 前缀保留。
+- **特殊写法**：`UPDATE … RETURNING`（outbox `claimBatch`）必须用 `<select resultType="java.util.Map" affectData="true" flushCache="true" useCache="false">` —— 其真正必要性：① `<update>` 语义返回影响行数 `int`，无法承载 `UPDATE … RETURNING` 的结果集；② `SqlCommandType.SELECT` 让租户拦截器走 `beforeQuery`，改成 `<update>` 会变成 `beforePrepare`，SQL 改写注入点变化。**认领写入的提交不由 `affectData` 决定**：`WorkOrderOutboxRelay.java:62` 用 `TransactionTemplate.execute(status -> outboxMapper.claimBatch(token))` 显式开启并提交事务，`affectData`（MyBatis 的 dirtySelect 标记）只关系该 `<select>` 的分派与结果集承载，并非「决定认领写入在 SqlSession 关闭时提交」的开关。该 XML 写法与迁移前注解版逐字等价、无害，仅需订正上述论证。`useGeneratedKeys` 的 `keyProperty="r.id"` / `"e.id"` 前缀保留。
 - **租户隔离约定**：`TenantRowFilterInterceptor` 用 JSqlParser 改写 SQL，XML 中的 SQL 文本必须与迁移前注解逐字等价（别名、谓词顺序、PG 方言 `FOR UPDATE SKIP LOCKED` / `interval` / `power()` / `LEAST()` / `ON CONFLICT` 全部原样保留）；`<` / `<=` 等整段用 CDATA 包裹；`<select>` / `<update>` 元素类型与注解类型一致，保证注入点不变。
+
+### 3.7 设备接入协议链路（V89~V93 增量，2026-11-26 补记）
+
+四条链路共用 `device.decoder.TelemetryFrame` → `TelemetryService.report` 数据落地，以及 `V86` 重发帧幂等键 / `V87` 遥测丢弃日志；OCPP 走独立 WebSocket 长连接，**不实现** `ProtocolCodec` SPI（书面理由见 `docs/OCPP-INCREMENTAL-DESIGN.md:25`：长连接与「编解码短帧」模型不同）。以下按真实代码逐条列实现文件与已知边界。
+
+**① OCPP 2.0.1 CSMS（独立接入）**
+- 实现：`com.energy.ocpp`（40 类）；`OcppSchemaValidator.java:25-65` 从 `ocpp/schemas/2.0.1/*.json` 加载 128 个官方 schema；`OcppWebSocketEndpoint.java:63-104` 端点 `/ocpp/{cpId}`；`OcppHandshakeInterceptor.java:29-39` 由 `Sec-WebSocket-Protocol` 取 `ak_` 密钥 + 子协议 `ocpp2.0.1` 校验；`OcppDispatcher` 按 action 分派 12 入站 handler / 9 远程命令；`OcppBillingBridge.java:48-92` 计费桥接；落库 `V91`(四表) / `V92`(幂等列) / `V93`(菜单)。
+- 机制：握手先 setTenantId 再查库、每消息 restoreContext / finally clear；schema 未加载拒启动、未知 Action 拒、字段不合规抛 400（`OcppSchemaValidator.java:58-60,80-90`）；帧上限 `energy.ocpp.max-frame-bytes:65536`（`application.yml:88`）。
+- 已知边界：`OcppWebSocketEndpoint.java:74` 用 `payload.length()`（UTF-16 字符数）校验 `max-frame-bytes`，多字节 UTF-8 帧实际可达约 3× 上限；128 schema 运行时加载有 startup 日志 ×15 证据，但 `$ref` 解析 / 非法字段拒绝零自动化（校验器在 IT 被 mock）；`OcppReceiptService.purgeExpired` 无 `@Scheduled` 挂接；仅入站校验、出站 schema 未做；R-01 `transactionId` vs `id` 官方命名待核定（复审报告 §3.5）。
+
+**② SunSpec A/B 与华为 SUN2000 编解码**
+- 实现：`iot/protocol/SunSpecCodec.java`、`SunSpecModelCatalog.java:19-21,53`、`HuaweiSun2000Codec.java:31,48,113`、`DeviceContext.java:11-24`、`V89__sunspec_point_map.sql`。
+- 机制：按官方 `[ID][L]` 模型链自发现、未知模型按 L 跳过、`0xFFFF` End Model 终止（`SunSpecCodec.java:121-174`）；运行时 `sunssf` 动态 SF 换算、`SF ∉ [-10,10]` 拒绝（`:153-166`）；RTU 帧不含起始地址，必须由 topic 第四段 `frameStart` 携带，缺失即 fail-closed（`:103-107`）；产品→metric 映射优先 `SunSpecPointMapCache`、回落内置 `BUILTIN`。
+- 已知边界：`SunSpecCodec.java:213-218` 显式拒绝下行 encode；model JSON 后端 / 模拟器逐字节双份、华为 12 点寄存器表 Java / Python 各一份，无跨语言一致性测试；极端 SF 值待补测。
+
+**③ MQTT gzip/deflate 压缩 + 短码数组 + 字段裁剪**
+- 实现：`iot/protocol/PayloadCompressionUtil.java`、`MqttJsonCodec.java:103-160`、`iot/mqtt/TelemetryInboundHandler.java:92-94,213`、`ThingPointMapFacade.java:20-24,78`、`V90`。
+- 机制：topic 第五段 `gz/def` 或 magic byte（gzip `1f8b` / zlib `78xx`）识别编码（`PayloadCompressionUtil.java:76-98`）；两级硬上限 `mqtt.max-packet-bytes:65536`（压缩前）/ `mqtt.max-decompressed-bytes:262144`（解压后），流式到限即 413、解压失败 fail-closed（`application.yml:217-219`；`PayloadCompressionUtil.java:42-61`）；紧凑帧 `[[code,value,ts?],…]` 只传短码 / 值 / 时间，字段名被裁掉，云端按产品短码表还原 metric（`MqttJsonCodec.java:105-107,137-160`）。
+- 已知边界：`PayloadCompressionUtil.java:93` zlib magic 仅认 4 种 FLG（0x01/0x5E/0x9C/0xDA）；畸形帧 / 未知 metricCode 丢弃（fail-closed）；上限在多段帧下的行为待实跑；短码服务不可用时紧凑上报 fail-closed、普通 JSON 帧不受影响（`MqttJsonCodec.java:40-48`）。
+
+**④ 物模型版本化点位 / 模板继承 / 批量导入 / Facade**
+- 实现：`V90__thing_model_versioned_points.sql`；`device/thingmodel/ThingModelService.java:27-28`（发布即快照、删除属性视为不兼容需 force）；`SunSpecPointMapService.java:62,87,105-106`（写当前生效版本 / 派生复制映射并重置 `version_no=1` / 发布同事务复制新版本快照）；`ThingRegisterMapMapper.xml` / `SunSpecPointMapMapper.xml` 取 `MAX(version_no)`；`ThingPointMapFacade.java:20-24,55,78,141`（短码→metric 统一门面、发布后失效缓存）；产品级 API + `frontend/src/views/admin/Products.vue` 一键导入。
+- 机制：两套点位映射 `thing_register_map` / `sunspec_point_map` 加 `version_no`，唯一键升级为 `(product, version, 点位)`；`product_template` 加 `parent_id` / `source_version_no` 支持同类设备派生；短码取最新发布快照的 `property.code`，未定义 code 回退 metric。
+- 已知边界：M-03 `MAX(version_no)` 并发发布可写同版本号、发布事务内 evict 缓存有旧映射回读窗口；模板继承与批量导入缺回归用例（复审报告 §4 ③）；两表在 `TenantRowFilterInterceptor.SHARED_CATALOG` 按平台共享目录不追加 tenant_id（架构弱点，R-03）。
 
 ---
 

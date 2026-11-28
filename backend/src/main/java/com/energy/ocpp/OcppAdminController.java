@@ -1,7 +1,6 @@
 package com.energy.ocpp;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
-import cn.dev33.satoken.annotation.SaMode;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
@@ -34,11 +33,13 @@ import java.util.Map;
 /**
  * OCPP 管理 API：绑定 / 桩列表 / Key 管理 / 回执与事务查询。
  *
- * <p>全部 admin 守卫；明文 Key 只在签发/轮换响应中出现一次，回执 payload 只展示摘要。</p>
+ * <p>全部仅平台超管（SUPER_ADMIN）守卫：V93 菜单 /admin/ocpp 只绑 role_id=1，
+ * 平台面对非超管一律剔除 /admin/ 前缀，收敛后「可见菜单 = 可调用 API = 平台超管」一致（复审 M-11）。
+ * 明文 Key 只在签发/轮换响应中出现一次，回执 payload 只展示摘要。</p>
  */
 @RestController
 @RequestMapping("/api/ocpp")
-@SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+@SaCheckRole("SUPER_ADMIN")
 @RequiredArgsConstructor
 public class OcppAdminController {
 

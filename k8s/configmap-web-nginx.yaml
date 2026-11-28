@@ -60,6 +60,15 @@ data:
             client_max_body_size 2m;
         }
 
+        location /ocpp/ {
+            proxy_pass http://energy-admin:8080;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_read_timeout 180s;
+        }
+
         # 管理端点（actuator）不对外：监控走集群内网直连后端端口，公网侧一律 404
         # （与 deploy/nginx.conf 的 location /actuator 同源）
         location /actuator {

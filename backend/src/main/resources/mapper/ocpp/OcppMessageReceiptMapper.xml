@@ -35,6 +35,18 @@
         ]]>
     </update>
 
+    <!-- 复审 M-01：dispatch 异常 / complete 失败时释放未完成占位，允许桩用同一 messageId 重试。
+         只删 response_json IS NULL 的 PENDING 行，完成回执不受影响。 -->
+    <delete id="deleteReservation">
+        <![CDATA[
+        DELETE FROM ocpp_message_receipt
+        WHERE tenant_id = #{tenantId}
+          AND charge_point_id = #{chargePointId}
+          AND message_id = #{messageId}
+          AND response_json IS NULL
+        ]]>
+    </delete>
+
     <!-- 清理过期回执（调度线程调用，无 TenantContext 时行级过滤器旁路=全租户清理）。 -->
     <delete id="purgeExpired">
         <![CDATA[

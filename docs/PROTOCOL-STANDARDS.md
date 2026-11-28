@@ -176,6 +176,7 @@ python gateway.py --embedded --sn SUNSPEC-SIM-001 --api-key <key> \
 ### 8.1 传输与握手鉴权
 
 - 端点：`ws(s)://<host>/ocpp/{chargePointId}`，WebSocket 子协议只协商 `ocpp2.0.1`。
+- Compose 与 K8s 的 Web 网关转发 `/ocpp/` WebSocket。生产在入口配置受信证书和 WSS，并从设备侧检验握手、心跳和重连。
 - 设备密钥通过握手请求头 `Sec-WebSocket-Protocol: ocpp2.0.1, ak_xxxxxxxx` 传递；
   服务端筛出 `ak_` 项交给 `DeviceApiKeyService.verify`，日志只留 `ak_****后4位`。
 - 状态码：缺子协议 400、无效/过期密钥或多密钥 401（带 `WWW-Authenticate`）、

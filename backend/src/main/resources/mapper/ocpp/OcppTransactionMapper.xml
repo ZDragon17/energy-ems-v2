@@ -13,9 +13,9 @@
             (#{tenantId}, #{siteId}, #{deviceId}, #{chargePointId}, #{connectorId},
              #{transactionId}, #{idToken}, 'Started', #{startedAt}, #{startKwh}, now(), now())
         ON CONFLICT (tenant_id, charge_point_id, transaction_id) DO UPDATE SET
-            status = 'Started',
             started_at = COALESCE(ocpp_transaction.started_at, EXCLUDED.started_at),
-            id_token = COALESCE(EXCLUDED.id_token, ocpp_transaction.id_token),
+            start_kwh = COALESCE(ocpp_transaction.start_kwh, EXCLUDED.start_kwh),
+            id_token = COALESCE(ocpp_transaction.id_token, EXCLUDED.id_token),
             update_time = now()
         ]]>
     </insert>
@@ -29,6 +29,7 @@
             energy_kwh = COALESCE(#{energyKwh}, energy_kwh),
             update_time = now()
         WHERE charge_point_id = #{chargePointId} AND transaction_id = #{transactionId}
+          AND status <> 'Ended'
         ]]>
     </update>
 
@@ -37,10 +38,10 @@
         <![CDATA[
         UPDATE ocpp_transaction SET
             status = 'Ended',
-            ended_at = #{endedAt},
-            end_kwh = COALESCE(#{endKwh}, end_kwh),
-            energy_kwh = COALESCE(#{energyKwh}, energy_kwh),
-            stop_reason = #{stopReason},
+            ended_at = COALESCE(ended_at, #{endedAt}),
+            end_kwh = CASE WHEN status = 'Ended' THEN COALESCE(end_kwh, #{endKwh}) ELSE #{endKwh} END,
+            energy_kwh = CASE WHEN status = 'Ended' THEN COALESCE(energy_kwh, #{energyKwh}) ELSE #{energyKwh} END,
+            stop_reason = COALESCE(stop_reason, #{stopReason}),
             update_time = now()
         WHERE charge_point_id = #{chargePointId} AND transaction_id = #{transactionId}
         ]]>
@@ -73,5 +74,33 @@
         WHERE charge_point_id = #{chargePointId} AND transaction_id = #{transactionId}
         ]]>
     </select>
+
+    <!-- 复审 B-01 补偿：扫描 Ended 且 charge_session_id 仍为 NULL、尝试次数未达阈值的事务（带 LIMIT），
+         调度线程无 TenantContext → 行级过滤器旁路=全租户扫描；LEFT JOIN 取 sn 供重放上下文。
+         尝试次数少的（新记录）优先，避免账期锁定等终态记录占满配额、饿死后续事务。 -->
+    <select id="selectPendingBilling" resultType="java.util.Map">
+        <![CDATA[
+        SELECT t.id, t.tenant_id, t.site_id, t.device_id, t.charge_point_id,
+               t.connector_id, t.transaction_id, t.status, t.started_at, t.ended_at,
+               t.start_kwh, t.end_kwh, t.energy_kwh, t.stop_reason,
+               t.charge_session_id, t.billing_attempts, d.sn AS device_sn
+        FROM ocpp_transaction t
+        LEFT JOIN device_instance d ON d.id = t.device_id
+        WHERE t.status = 'Ended' AND t.charge_session_id IS NULL
+          AND t.billing_attempts < #{maxAttempts}
+        ORDER BY t.billing_attempts ASC, t.id ASC
+        LIMIT #{limit}
+        ]]>
+    </select>
+
+    <!-- 补偿尝试次数 +1：按主键 + tenant_id 精确更新（调度线程已 clear 上下文，SQL 自带租户条件）。
+         成功记录已被 markBridged 回填，下一轮被 charge_session_id IS NULL 过滤，+1 无害；
+         账期锁定等被跳过的记录递增到阈值后不再被 selectPendingBilling 扫到，避免饿死后续事务。 -->
+    <update id="incrementBillingAttempts">
+        <![CDATA[
+        UPDATE ocpp_transaction SET billing_attempts = billing_attempts + 1, update_time = now()
+        WHERE id = #{id} AND tenant_id = #{tenantId}
+        ]]>
+    </update>
 
 </mapper>

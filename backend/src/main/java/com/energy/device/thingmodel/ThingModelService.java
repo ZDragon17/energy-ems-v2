@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -150,8 +152,19 @@ public class ThingModelService {
         product.setThingModelJson(modelJson);
         product.setUpdateTime(LocalDateTime.now());
         productTemplateMapper.updateById(product);
-        // 短码表随版本发布失效（同事务提交后生效）
-        thingPointMapFacade.evict(productId);
+        // 复审 3.3 / M-03：短码缓存改为提交后失效——事务内 evict 会让并发读在提交前
+        // reload 到旧映射并缓存，最长 TTL(5min) 内新短码不生效。
+        // 无同步上下文（非事务直调）时退化为立即失效，避免 registerSynchronization 抛异常。
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    thingPointMapFacade.evict(productId);
+                }
+            });
+        } else {
+            thingPointMapFacade.evict(productId);
+        }
         log.info("thing model published: product={}, version={}, compat={}",
                 productId, version.getVersionNo(), compatNote == null ? "兼容" : compatNote);
         return version;

@@ -27,6 +27,10 @@ public interface OcppMessageReceiptMapper extends BaseMapper<OcppMessageReceipt>
     int complete(@Param("tenantId") Long tenantId, @Param("chargePointId") String chargePointId,
                  @Param("messageId") String messageId, @Param("responseJson") String responseJson);
 
+    /** 复审 M-01：释放未完成占位（只删 response_json IS NULL 的 PENDING 行）。 */
+    int deleteReservation(@Param("tenantId") Long tenantId, @Param("chargePointId") String chargePointId,
+                          @Param("messageId") String messageId);
+
     /** 清理过期回执（调度线程调用，无 TenantContext 时行级过滤器旁路=全租户清理）。 */
     int purgeExpired(@Param("days") int days);
 }

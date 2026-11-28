@@ -1,5 +1,15 @@
 # 项目完整性审查报告（energy-ems-v2）
 
+> **历史快照补记（2026-11-26 · 基线 39864e1）**
+> 本报告是 `e03ea20` / `b5d65a0` **之前**的工作区快照，正文以现在时写的结论**只对快照时点成立**，不得据此判断当前仓库状态。此后 4 批提交 `b5d65a0 / 03fcd09 / abb7d2d / 39864e1` 已把相关 P0/P1 **全部闭环**：
+> - P0-1「全部新交付代码未纳入版本控制」、P0-2「临时/调试残留未清理」→ 已入库、残留移出至 `D:\orca-backups\energy-ems-v2\` 并清理；
+> - P1-1「OCPP 前端菜单不可达 + 无 E2E」→ `V93` 补 `/admin/ocpp` C 节点（绑 SUPER_ADMIN）+ 前端 E2E 巡检；
+> - P1-2「README 数字过期（写 V89 / 486·318 / V92）」→ 已订正到 **V93 / 568 UT·92 套件 + 363 IT·88 套件（verify 实跑）**；README 体积 20KB→**21KB**、`docs/ARCHITECTURE-OVERVIEW.md` 11.5KB→**13.8KB**、版本 2026-11-05→2026-11-26 并补 3.6 / 3.7；
+> - 「Mapper XML 0 个」→ 19 份 XML / 49 条语句已落地、Mapper 接口 SQL 注解归零（`03fcd09`）。
+> **§1.1 数字口径订正**：`620 例 / 101 套件` 是把 `surefire-reports` 下 9 个历史残留 `*IT.txt`（合计 52 例）重复计入的错误口径（`568+52=620`、`92+9=101`），**不得再当权威数字**；权威为 **568 UT / 92 套件 + 363 IT / 88 套件（verify 实跑）**，UT 较历史**零增长 / 零回退**，不是「净增约 52 例」。
+> **分数**：本报告 `7.5 / 10` 仅适用于快照时点。
+> **P2 未闭环项保留**：正文第四节 P2-1~P2-9（OCPP KI 关闭证据、7 Handler 深度业务、出站 schema 校验 + 错误帧回执缓存 + purgeExpired 挂接、设备实例绑定版本、多实例会话亲和、ModuleAccessRules 宽兜底、周期性调度单实例假设、前端物模型编辑器细节、依赖/安全债、数据级多租户隔离）仍按账本受控延期，**不要一并勾掉**。
+
 > 审查人：严过关（Yan）· QA 工程师　|　审查方式：只读核对（未改任何业务源码）　|　日期：2026-11-25
 > 门禁命令：`cd backend && /d/Soft/apache-maven-3.9.5/bin/mvn -o verify`（历史已通过，本次未重跑全量）；`cd frontend && npm run build`（本次实测执行）
 > 证据原则：所有结论附具体路径与数字；不虚报 PASS，不为凑问题编造。
@@ -8,16 +18,18 @@
 
 ## 一、完整性总览
 
-### 1.1 测试数量（以 target 实测报告 + 源码注解双口径）
+### 1.1 测试数量（历史快照口径，已按 2026-11-26 实跑订正）
+
+> **订正（2026-11-26，见顶部补记）**：下表快照里的 `620 例 / 101 套件` 是**错误口径**——把 `surefire-reports` 下 9 个历史残留 `*IT.txt`（合计 52 例）重复计入了 UT 聚合（`568+52=620`、`92+9=101`）。权威数字以 `mvn -o verify` 实跑为准：**568 UT / 92 套件 + 363 IT / 88 套件**，UT 较历史**零增长 / 零回退**。下表保留快照原值（加删除线）仅供追溯，**不得再当权威数字**。
 
 | 口径 | UT（`surefire`） | IT（`failsafe`） | 合计 | 失败/错误 |
 |---|---|---|---|---|
-| 上次 `verify` 实测报告（XML 聚合，报告时间 2026-11-25 14:22） | **620 例 / 101 套件** | **363 例 / 88 套件** | **983** | 0 失败 / 0 错误（UT 1 skip、IT 2 skip） |
+| 上次 `verify` 实测报告（XML 聚合，报告时间 2026-11-25 14:22） | ~~620 例 / 101 套件~~ → **568 例 / 92 套件** | **363 例 / 88 套件** | ~~983~~ → **931** | 0 失败 / 0 错误（UT 1 skip、IT 2 skip） |
 | 源码注解静态统计（`backend/src/test/java`，183 个 java 文件） | 92 类 / 541 例 | 88 类 / 364 例 | 179 类 / 905 例 | — |
 | 历史基线（最近的 OCPP 交付） | 568 | 363 | 931 | 全绿 |
 | 更早基线（物模型+MQTT / 华为接入） | 538 / 529 | 322 / 320 | 860 / 849 | 全绿 |
 
-注解统计：`@Test`=899、`@ParameterizedTest`=6（`@ValueSource`×4、`@CsvSource`×2）。报告例数（983）高于注解数（905）源于参数化展开（`@ValueSource`/`@CsvSource` 多值各计多例），属正常差异；IT 报告 363 vs 注解 364 为 1 例 skip 归集差异。**结论：UT 较历史基线净增约 52 例，IT 稳定在 363，无测试回退。**
+注解统计：`@Test`=899、`@ParameterizedTest`=6（`@ValueSource`×4、`@CsvSource`×2）。快照报告例数（983）高于注解数（905）源于参数化展开（`@ValueSource`/`@CsvSource` 多值各计多例）叠加 9 个残留 `*IT.txt` 重复计入，属口径污染；IT 报告 363 vs 注解 364 为 1 例 skip 归集差异。**结论（订正）：UT 较历史基线零增长、IT 稳定在 363，无测试回退；原「净增约 52 例」是把残留 IT 报告重复计入的错误结论，已撤销。**
 
 ### 1.2 模块覆盖矩阵（源码注解口径，`com.energy.<module>`）
 
@@ -78,8 +90,8 @@
 
 | 文档 | 覆盖情况 | 问题 |
 |---|---|---|
-| `README.md`（20KB） | 技术栈/架构图/快速起步/API/门禁表/FAQ 齐全 | **数字过期**：`:239-240` 仍写「UT 486/86 类、IT 318/80 类」，`:97` 写「86+ UT/530+、80+ IT」、`:96` 写「Flyway 至 V89」；实测为 620/363、迁移至 V92。**用户按 README 核对会对不上。** |
-| `docs/ARCHITECTURE-OVERVIEW.md` | 11.5KB，5 条链路关键词命中 7 处 | 相对 `PROTOCOL-STANDARDS` 偏概括，OCPP/SunSpecB 细节少 |
+| `README.md`（21KB） | 技术栈/架构图/快速起步/API/门禁表/FAQ 齐全 | **已订正（2026-11-26）**：原 `:239-240`「UT 486/86 类、IT 318/80 类」、`:97`「86+ UT/530+、80+ IT」、`:96`「Flyway 至 V89」已订正到 **V93 / 568 UT·92 套件 + 363 IT·88 套件（verify 实跑）**；快照所述「实测 620/363、迁移至 V92」为错误口径（见顶部补记）。 |
+| `docs/ARCHITECTURE-OVERVIEW.md` | 13.8KB，版本 2026-11-26（基线 39864e1），已补 3.6 持久层 / 3.7 设备接入协议链路 | 相对 `PROTOCOL-STANDARDS` 偏概括的细节已由 3.7 四条链路补齐 |
 | `docs/PROTOCOL-STANDARDS.md` | 17KB，协议关键词命中 51 处，含 OCPP 章节与多实例会话亲和限制 | 完整 |
 | `docs/protocol-spi.md` | 8.5KB，命中 20 处 | 完整 |
 | `docs/OCPP-INCREMENTAL-DESIGN.md` | 56KB，含 T01–T05、12 入站 + 9 远程命令诚实清单、§13 待明确 9 项、会话亲和限制 | 完整；但 §13 第 4 项（sys_menu 补录）与实际缺失形成呼应 |
@@ -100,7 +112,7 @@
 ### P1（影响功能闭环或可信度，近期修复）
 
 - **P1-1　OCPP 前端菜单不可达 + 无 E2E。** 菜单为后端 `sys_menu` 驱动动态路由（`frontend/src/router/index.ts:325-376`、`SysMenuServiceImpl.visibleMenuPaths`）。`frontend/src/router/index.ts:162-166` 已静态注册 `admin/ocpp`，meta 含 `module:'admin'`；守卫 `canAccess`（`:394-418`）在 `menuPathsReady` 且非 bigscreen 时要求路径在 `menuPaths` 内。但迁移中 **只有 `V20__menu_seed.sql:38` 的 `/admin/products`，无任何 `/admin/ocpp` 的 sys_menu 行**（`grep -ri ocpp migrations/*.sql` 仅命中 V91/V92 建表脚本）。非超管 admin 即使被授予 admin 角色，因菜单路径不在下发集合，侧栏不显示且直连被拦。设计文档 §13 第 4 项已预警此项。**修复：补一条 sys_menu C 记录（或 V93 迁移）+ 1 条 OCPP 页面 E2E。**
-- **P1-2　README 数字过期（用户可感知）。** `:239-240`、`:97`、`:96` 的 UT/IT/迁移版本与实测（620/363、V92）不符，建议随 P0-1 提交同步订正。
+- **P1-2　README 数字过期（用户可感知）。** `:239-240`、`:97`、`:96` 的 UT/IT/迁移版本与实测不符，建议随 P0-1 提交同步订正。**已于 4 批提交中订正到 V93 / 568 UT·92 套件 + 363 IT·88 套件（verify 实跑）；括号内「620/363、V92」为错误口径，见顶部补记。**
 
 ### P2（已知限制/技术债，按账本受控延期）
 
@@ -120,21 +132,21 @@
 
 ## 五、完整性结论
 
-**SCORE: 7.5 / 10**
+**SCORE: 7.5 / 10**（仅适用于上述快照时点；当前状态见顶部「历史快照补记（2026-11-26）」）
 
 **一句话判断**：功能与测试层面五条链路实质闭环、门禁全绿、测试较历史基线还有增长，工程完成度高；但"交付物几乎全部未提交版本库 + OCPP 前端菜单不可达 + README 数字过期"三处完整性硬伤，使当前工作区处于"磁盘上完成、仓库/CI 层面未完成"的状态，不能判为完全交付。
 
 **最该补的三件事**：
 1. **立即提交五条链路全部新增源码、迁移 V86–V92、模拟器、脚本、文档与测试**（`git add` 后核实 HEAD 含 `backend/src/main/java/com/energy/ocpp/`），并清理 `.orca-tmp/`、`13-logdiag-2/`、`__pycache__` 等调试残留——消除 P0-1/P0-2 的"交付不可恢复"风险。
 2. **补 OCPP 页面 `sys_menu` 记录 + 1 条前端 E2E**，闭合 P1-1：让非超管 admin 真正能从侧栏到达「充电桩(OCPP)」页，并纳入 `frontend/e2e/` 回归。
-3. **订正 README 过期数字**（620 UT / 363 IT / Flyway V92）并补一份 OCPP 5 项 Known Issues 关闭记录——恢复文档与实测的一致性(KI 关闭证据可追溯)。
+3. **订正 README 过期数字**（已订正到 568 UT / 92 套件 + 363 IT / 88 套件 / Flyway V93；快照原写 620 UT / 363 IT / V92 为错误口径）并补一份 OCPP 5 项 Known Issues 关闭记录——恢复文档与实测的一致性(KI 关闭证据可追溯；**该 KI 关闭记录仍属 P2 未闭环，见顶部补记**)。
 
 ---
 
 ### 附：审查命令与证据索引
 
 - 测试清单：`find backend/src/test -name "*.java"`（183 文件）；注解统计 `@Test` 899 / `@ParameterizedTest` 6。
-- 实测报告：`backend/target/surefire-reports/TEST-*.xml`（101 套件/620 例）、`backend/target/failsafe-reports/TEST-*.xml`（88 套件/363 例）。
+- 实测报告（快照口径，已订正）：`backend/target/surefire-reports/TEST-*.xml` 快照记 101 套件/620 例，含 9 个历史残留 `*IT.txt` 重复计入，订正为 **92 套件/568 例**；`backend/target/failsafe-reports/TEST-*.xml`（88 套件/363 例，与实跑一致）。
 - 门禁：`python scripts/check-deploy-config.py`(29/29)、`python scripts/check-capacity-config.py`(7/7)、`cd frontend && npm run build`(PASS)。
 - 配置：`deploy/emqx/emqx.conf`、`k8s/configmap-emqx.yaml`、`backend/src/main/resources/application.yml:212-216`。
 - 覆盖守卫：`backend/src/main/java/com/energy/common/config/ModuleAccessRules.java`、`ModuleCoverageValidator.java`。

@@ -11,11 +11,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 /**
- * Authorize（🟡 合法应答 + 审计）：默认 accept-all；关闭后按白名单匹配，未配置则 Invalid。
+ * Authorize（🟡 合法应答 + 审计）：默认 fail-closed（复审 M-12）。
  *
- * <p>不声称完成 RFID/IdToken 绑定——该表是待扩展项。业务拒绝走 CALLRESULT
- * 的 {@code status=Invalid}，不是 CALLERROR。</p>
+ * <p>未开启 accept-all 时只认 accepted-id-tokens 白名单，白名单为空/未配置一律 Invalid；
+ * 命中白名单才 Accepted。不声称完成 RFID/IdToken 绑定——该表是待扩展项。业务拒绝走
+ * CALLRESULT 的 {@code status=Invalid}（OCPP 2.0.1 IdTokenInfo.status 语义），不是 CALLERROR，
+ * 且日志对 IdToken 脱敏（excerpt 8）、绝不打印 ak_ 密钥。</p>
  */
 @Slf4j
 @Component
@@ -36,8 +40,14 @@ public class AuthorizeHandler implements OcppRequestHandler {
         String status = "Invalid";
         if (properties.isAuthorizeAcceptAll()) {
             status = "Accepted";
-        } else if (idToken != null && properties.getAcceptedIdTokens().contains(idToken)) {
-            status = "Accepted";
+        } else {
+            // 复审 M-12：未开启 accept-all 时只认白名单；白名单为空/未配置一律 Invalid（fail-closed），
+            // 命中白名单才 Accepted，符合 OCPP 2.0.1 语义（业务拒绝走 CALLRESULT，不是 CALLERROR）。
+            List<String> whitelist = properties.getAcceptedIdTokens();
+            if (whitelist != null && !whitelist.isEmpty() && idToken != null
+                    && whitelist.contains(idToken)) {
+                status = "Accepted";
+            }
         }
         log.info("event=ocpp.authorize cp={} token={} status={} mode={}",
                 OcppLogSanitizer.cpId(ctx.chargePointId()),

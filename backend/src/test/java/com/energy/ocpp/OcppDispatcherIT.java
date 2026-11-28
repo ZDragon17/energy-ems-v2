@@ -256,6 +256,8 @@ class OcppDispatcherIT {
         assertEquals("Accepted", firstSentFrame().get(2).path("status").asText(),
                 "占位冲突方应回放先处理者写入的缓存响应");
         verify(handler, never()).handle(any(), any());
+        // 占位冲突方只回读缓存、不执行第二次副作用，绝不自己写成功回执（复核 M-01 PENDING 路径）
+        verifyNoSuccessReceiptCached();
         assertNull(TenantContext.getTenantId());
     }
 
@@ -273,6 +275,8 @@ class OcppDispatcherIT {
         assertEquals(OcppErrorMapper.FORMAT_ERROR, frame.get(2).asText());
         verify(handler, never()).handle(any(), any());
         verify(receiptService, never()).reserve(any(OcppContext.class), anyString(), anyString());
+        // schema 违规在占位前即返回：绝不写成功回执、也无需清理占位（复核 M-01 路径）
+        verifyNoSuccessReceiptCached();
         assertNull(TenantContext.getTenantId());
     }
 
@@ -289,6 +293,9 @@ class OcppDispatcherIT {
         assertEquals(OcppErrorMapper.PROTOCOL_ERROR, frame.get(2).asText());
         assertTrue(frame.get(3).asText().contains("TriggerMessage"));
         verify(handler, never()).handle(any(), any());
+        // 未知 action 属 dispatch 失败：不缓存成功回执，并释放已占位的 PENDING
+        verifyNoSuccessReceiptCached();
+        verifyReservationReleased("m-1");
     }
 
     @Test
@@ -322,6 +329,9 @@ class OcppDispatcherIT {
         JsonNode frame = firstSentFrame();
         assertEquals(4, frame.get(0).asInt());
         assertEquals(OcppErrorMapper.SECURITY_ERROR, frame.get(2).asText());
+        // dispatch 抛 SecurityFailure：不缓存成功回执，并释放 PENDING 占位
+        verifyNoSuccessReceiptCached();
+        verifyReservationReleased("m-1");
     }
 
     @Test
@@ -349,10 +359,14 @@ class OcppDispatcherIT {
         send("[2,\"m-1\",\"Heartbeat\",{}]");
 
         JsonNode frame = firstSentFrame();
+        assertEquals(4, frame.get(0).asInt(), "必须回 CALLERROR 帧，绝不回成功 CALLRESULT");
         assertEquals(OcppErrorMapper.INTERNAL_ERROR, frame.get(2).asText());
         assertEquals("internal error", frame.get(3).asText());
         assertFalse(frame.toString().contains("ak_topsecret"));
         assertNull(TenantContext.getTenantId());
+        // 复审 B-01/M-01：计费/dispatch 异常不得缓存成功回执，且必须清理 PENDING 占位
+        verifyNoSuccessReceiptCached();
+        verifyReservationReleased("m-1");
     }
 
     // ---------------- 端点：出站应答配对 ----------------
@@ -438,5 +452,16 @@ class OcppDispatcherIT {
 
     private void doThrowSchema(BusinessException ex) {
         org.mockito.Mockito.doThrow(ex).when(schemaValidator).validateRequest(anyString(), any(JsonNode.class));
+    }
+
+    /** 复审 B-01：任何 dispatch 失败路径都绝不把成功回执写进缓存（complete 两个重载都不许调用）。 */
+    private void verifyNoSuccessReceiptCached() {
+        verify(receiptService, never()).complete(any(), anyString(), anyString(), any(JsonNode.class));
+        verify(receiptService, never()).complete(any(OcppContext.class), anyString(), any(JsonNode.class));
+    }
+
+    /** 复审 M-01：dispatch 失败必须释放该 messageId 的 PENDING 占位，供桩同 messageId 重试。 */
+    private void verifyReservationReleased(String msgId) {
+        verify(receiptService).deleteReservation(eq(TENANT), eq(CP), eq(msgId));
     }
 }

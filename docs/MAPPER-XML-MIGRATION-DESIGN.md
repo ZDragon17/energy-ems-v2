@@ -127,10 +127,10 @@ mybatis-plus:
 List<Map<String, Object>> claimBatch(@Param("token") UUID token);
 ```
 
-**结论：必须用 `<select>`，不能用 `<update>`。** 三条理由（均已在 MyBatis 3.5.16 源码核实）：
+**结论：必须用 `<select>`，不能用 `<update>`。** 三点说明（1、3 为 MyBatis 3.5.16 源码核实，2 为文档归因订正）：
 
 1. `UPDATE ... RETURNING` 返回**结果集**，方法返回 `List<Map>`；`<update>` 的语义是返回影响行数 `int`，无法承载 RETURNING 的行。
-2. `affectData` 在 MyBatis 中的真实含义是 `dirtySelect`：`XMLStatementBuilder` 读取 `<select affectData="true">` → `MappedStatement.dirtySelect=true` → `DefaultSqlSession.selectList()` 置 `dirty=true` → 会话关闭时提交。注解 `@Select(affectData=true)` 走的正是这条路径。若漏写该属性，relay 认领行的写入在 `SqlSession` 关闭时不提交，**outbox 中继整体失效**。
+2. `affectData` 是合法的 `<select>` 属性（MyBatis 的 dirtySelect 标记），保留它是为了不改变 `<select>` 的分派语义；但**认领写入的提交并不依赖它**——`WorkOrderOutboxRelay.java:62` 用 `TransactionTemplate.execute(status -> outboxMapper.claimBatch(token))` 显式开启并提交事务，`claimBatch` 的 UPDATE 落在该事务内、由 `execute` 返回时提交。因此 `<select affectData="true">` 的真正必要性是承载 `UPDATE … RETURNING` 的结果集并保持拦截器分派不变；把它说成「决定认领写入在 SqlSession 关闭时提交、漏写则中继整体失效」属于对事务边界的错误归因。该 XML 写法与注解版逐字等价、无害，仅需订正论证。
 3. `SqlCommandType.SELECT` 决定租户拦截器走 `beforeQuery`；改成 `<update>` 会走 `beforePrepare`，租户 SQL 改写点变化。
 
 XML 等价写法（`namespace` 略）：
@@ -350,19 +350,21 @@ test.describe('OCPP 管理页菜单可达', () => {
 
 ## 7. 文档订正清单
 
+> **数字口径订正（2026-11-26，权威以 `mvn -o verify` 实跑为准）**：下表「订正为」列凡涉及 UT / IT 数字，统一为 **568 UT / 92 套件 + 363 IT / 88 套件**。`620 / 101` 是把 `surefire-reports` 下 9 个历史残留 `*IT.txt`（`DemandSaveBaselineIT(4)`、`MqttCompactInboundIT(1)`、`SunSpecSpiIT(2)`、`TelemetryIngestIntegrityIT(2)`、`ThingModelIT(3)`、`ThingModelVersioningIT(5)`、`OcppBillingBridgeIT(5)`、`OcppDispatcherIT(18)`、`OcppHandshakeIT(12)`，合计 52 例）重复计入 UT 聚合的错误口径（`568+52=620`、`92+9=101`），**不得再当权威数字**；更早的 486/318 等数值无对应来源，不予采信。E2E 统一为 **48 场景 / 7 spec 文件**（`page-health.spec.ts` 的 ROUTES 循环展开贡献 41 场景），spec 文件数 ≠ 场景数。
+
 | 文件 | 位置 | 现状 | 订正为 |
 |---|---|---|---|
 | `README.md` | `:96` | `Flyway 至 V89（… / V89 SunSpec 点位映射）` | `Flyway 至 V93（… / V89 SunSpec 点位映射 / V90 物模型版本化点位 / V91–V92 OCPP CSMS / V93 OCPP 菜单）`，保留 V76 空号说明 |
-| `README.md` | `:97` | `86+ UT 类/530+ 例 + 80+ IT 类` | `101 UT 套件/620 例 + 88 IT 套件（Zonky 内嵌 PG）` |
+| `README.md` | `:97` | `86+ UT 类/530+ 例 + 80+ IT 类` | `92 UT 套件/568 例 + 88 IT 套件/363 例（Zonky 内嵌 PG；verify 实跑）` |
 | `README.md` | `:170` | `Flyway 自动执行 V1→V89` | `Flyway 自动执行 V1→V93` |
-| `README.md` | `:239` | `486 用例 / 86 类` | `620 用例 / 101 套件` |
+| `README.md` | `:239` | `486 用例 / 86 类` | `568 用例 / 92 套件（verify 实跑）` |
 | `README.md` | `:240` | `318 用例 / 80 类（含上述 broker 用例）` | `363 用例 / 88 套件（含上述 broker 用例）` |
-| `README.md` | `:241–242` | 前端单测 65 用例 / e2e 46 场景 | **不要直接改成 13**：`13 spec（7 单测 + 6 E2E）` 是**文件数**，65/46 是**用例数**，口径不同。新增 `ocpp.spec.ts` 后 E2E 场景数 +1；由工程师实跑 `npm test` / `npx playwright test` 取真实用例数再更新（见 §10） |
+| `README.md` | `:241–242` | 前端单测 65 用例 / e2e 46 场景 | **不要直接改成 13**：`13 spec（7 单测 + 6 E2E）` 是**文件数**，65/46 是**用例数**，口径不同。E2E 以 `npx playwright test --list` 实跑为准：**48 场景 / 7 spec 文件**（`ocpp` 1 / `page-health` 41 / `platform` 2 / `login` 1 / `dashboard` 1 / `alert` 1 / `evcs` 1；`page-health` 由 ROUTES 循环展开）；前端单测由 `npm test` 实跑取真实用例数再更新（见 §10） |
 | `README.md` | `:247–259`（深入文档表） | 缺 OCPP / 本次迁移设计 | 补两行：`docs/OCPP-INCREMENTAL-DESIGN.md`（OCPP 2.0.1 CSMS 增量设计）、`docs/MAPPER-XML-MIGRATION-DESIGN.md`（自定义 SQL 的 XML 迁移约定）；可选补根 `QUALITY-GATES.md` |
 | `README.md` | `:106` | `docs/ # 架构说明/协议 SPI/运维手册/handbook.html` | 加一句"含持久层 XML 迁移约定与 OCPP 增量设计" |
 | `docs/ARCHITECTURE-OVERVIEW.md` | 新增 `3.6` 节（放在 `3.5 测试与质量` 后） | 无持久层章节 | 增补「3.6 持久层：Mapper XML 与 MyBatis-Plus 共存」：58 个 Mapper / 19 个含自定义 SQL（49 条）现由 `resources/mapper/**` 承载；`mapper-locations` 约定；namespace/id 命名；BaseMapper 通用方法由 MP 注入、XML 只放自定义方法；`UPDATE…RETURNING` 用 `<select affectData="true">`；租户拦截器要求 SQL 文本逐字等价 |
-| `docs/ARCHITECTURE-OVERVIEW.md` | `:142–143` | UT 267 / IT 92 | UT 620 / IT 363 |
-| `docs/ARCHITECTURE-OVERVIEW.md` | `:146` | `E2E 6（…充电桩）` | 更新为实测 E2E 文件数/场景数，并注明新增 `/admin/ocpp` 菜单可达巡检 |
+| `docs/ARCHITECTURE-OVERVIEW.md` | `:142–143` | UT 267 / IT 92 | 568 UT / 92 套件 + 363 IT / 88 套件（verify 实跑） |
+| `docs/ARCHITECTURE-OVERVIEW.md` | `:146` | `E2E 6（…充电桩）` | 48 场景 / 7 spec 文件（`page-health` 循环展开），并注明新增 `/admin/ocpp` 菜单可达巡检 |
 | `docs/ARCHITECTURE-OVERVIEW.md` | `3.3 菜单与前端` | 未提 OCPP 菜单 | 补一句：`/admin/ocpp`（充电桩 OCPP）由 V93 补 C 节点并绑 SUPER_ADMIN |
 | `docs/protocol-spi.md` | `:3–4` 状态行 | `M2.1 + M2.2 已实施…DeviceSessionManager/DeviceShadow/OTA 属 M2 后续批次` | 补充现状：V90 双映射版本化、V91/V92 OCPP 2.0.1 CSMS 已落地（独立 WebSocket 接入，非 `ProtocolCodec SPI`） |
 | `docs/protocol-spi.md` | `:142` | `ThingPointMapFacade … 供 MQTT 紧凑上报与后续 OCPP 复用` | 改为准确表述：`供 MQTT 紧凑上报；OCPP 2.0.1 CSMS 走独立 WebSocket 接入（V91/V92），目前不复用该 facade` |
@@ -425,7 +427,7 @@ test.describe('OCPP 管理页菜单可达', () => {
 - **依赖**：T01、T02、T03、T04
 - **验收**：
   1. 文档数字与门禁实测一致，§7 清单逐条落实；
-  2. `cd backend && /d/Soft/apache-maven-3.9.5/bin/mvn -o clean verify`：UT 620 / IT 363（历史门禁基线）全绿；部署门禁 29/29、容量门禁 7/7 不退化；
+  2. `cd backend && /d/Soft/apache-maven-3.9.5/bin/mvn -o clean verify`：UT 568 / 92 套件 + IT 363 / 88 套件（verify 实跑）全绿；部署门禁 29/29、容量门禁 7/7 不退化；
   3. 前端 `npm test` + `npx playwright test` 绿；
   4. 产出 §5.2 的 4 批提交清单（**不自行 commit/push**）。
 
@@ -464,7 +466,7 @@ graph LR
 |---|---|---|
 | **R1 XML 写错致 IT 全挂** | SQL 文本改写、CDATA 漏转义、resultType 写错 | 逐字搬迁 + `<![CDATA]>`；迁移前后 SQL 日志比对；按 Mapper 分批验证，不一次性全切 |
 | **R2 启动即失败（重复 MappedStatement）** | 注解未删干净 | 按 §4 迁一条删一条；启动冒烟 + `compile` 前置；错误特征 `Mapped Statements collection already contains key` |
-| **R3 outbox 认领写入不提交** | `claimBatch` 漏 `affectData="true"` 或误用 `<update>` | §2.3 固定写法；`OutboxRelayIT` 的 CAS 用例直接暴露 |
+| **R3 outbox 认领结果集 / 分派漂移** | `claimBatch` 误用 `<update>`（无法承载 RETURNING 结果集、租户拦截分派由 `beforeQuery` 变 `beforePrepare`）；认领写入的提交由 `WorkOrderOutboxRelay.java:62` 的 `TransactionTemplate` 保证，与 `affectData` 无关（见 §2.3 订正） | §2.3 固定写法；`OutboxRelayIT` 的 CAS / RETURNING 用例直接暴露 |
 | **R4 租户隔离行为漂移** | SQL 文本变化导致 JSqlParser 改写点不同 | 文本逐字等价；`<select>`/`<update>` 元素类型与注解一致；相关隔离 IT 全绿 |
 | **R5 `useGeneratedKeys` 不回填** | `keyProperty` 前缀丢失（`r.id`/`e.id`） | 保留 `@Param` 前缀写法；IT 断言 id 非空 |
 | **R6 误提交在途改动 / destructive 误操作** | `git add -A`、直接 `rm -rf 13-logdiag-2/` | 按明确路径 add；destructive 与 commit 均需主理人（及用户）确认；工程师只出清单 |

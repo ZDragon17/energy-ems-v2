@@ -166,6 +166,15 @@ check("模拟器回环来源标记仍在",
       and "simulatorLoopback" in read("backend/src/main/java/com/energy/iot/mqtt/TelemetryInboundHandler.java"),
       "模拟器自发帧经 MQTT 回来不得给自己写让位标记")
 
+# 10. 设备从前端网关进入 OCPP，保持 WebSocket 升级头与部署端口。
+for rel, port in (("deploy/nginx.conf", 8082), ("k8s/configmap-web-nginx.yaml", 8080)):
+    route = re.search(r"location\s+/ocpp/\s*\{([^}]*)\}", active_lines(rel))
+    check(f"{rel} 转发 OCPP WebSocket", route is not None and all(
+        directive in route.group(1) for directive in (
+            f"proxy_pass http://energy-admin:{port};", "proxy_http_version 1.1;",
+            "proxy_set_header Upgrade $http_upgrade;", 'proxy_set_header Connection "upgrade";',
+        )), "缺失 /ocpp/ 转发、端口错误或 WebSocket 升级头不全")
+
 passed = len(checks) - len([e for e in errors if e.startswith("FAIL")])
 print(f"部署链门禁：{passed}/{len(checks)} 通过")
 for e in errors:

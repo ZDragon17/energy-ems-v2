@@ -96,8 +96,10 @@ public class OcppDeviceBindingService {
         if (device == null) {
             throw new BusinessException(404, "设备不存在");
         }
+        // 复审 3.3：currentTenant==null 时 fail-closed（缺少租户上下文不允许绑定）；
+        // 原逻辑 null 即跳过跨租户校验，可能在无上下文调度/异常链下越权绑定。
         Long currentTenant = TenantContext.getTenantId();
-        if (currentTenant != null && !currentTenant.equals(device.getTenantId())) {
+        if (currentTenant == null || !currentTenant.equals(device.getTenantId())) {
             throw new BusinessException(403, "跨租户绑定被拒绝");
         }
         TenantContext.requireSiteVisible(device.getSiteId());

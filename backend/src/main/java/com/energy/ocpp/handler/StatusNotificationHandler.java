@@ -12,7 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * StatusNotification（✅ 完整）：connectorId ≥ 1，落枪口状态/错误码/当前事务。
+ * StatusNotification（✅ 完整）：connectorId ≥ 0（0=桩/EVSE 整体状态），落枪口状态/错误码/当前事务。
  */
 @Slf4j
 @Component
@@ -31,9 +31,10 @@ public class StatusNotificationHandler implements OcppRequestHandler {
 
     @Override
     public JsonNode handle(OcppContext ctx, JsonNode payload) {
+        // 复审 3.3：OCPP 2.0.1 允许 connectorId=0 表示桩/EVSE 整体状态；只拒负数与超大值。
         int connectorId = OcppRequestHandler.intValue(payload, "connectorId", 0);
-        if (connectorId < 1) {
-            throw new BusinessException(400, "connectorId 必须 ≥ 1");
+        if (connectorId < 0 || connectorId > 65535) {
+            throw new BusinessException(400, "connectorId 非法（允许 0 表示桩整体状态）");
         }
         String status = OcppRequestHandler.text(payload, "connectorStatus");
         String errorCode = OcppRequestHandler.text(payload, "errorCode");

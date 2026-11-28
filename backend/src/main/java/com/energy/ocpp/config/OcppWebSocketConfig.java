@@ -35,8 +35,8 @@ public class OcppWebSocketConfig implements WebSocketConfigurer {
         handshakeHandler.setSupportedProtocols(List.of(properties.getSubprotocol()).toArray(new String[0]));
         registry.addHandler(endpoint, "/ocpp/{chargePointId}")
                 .setHandshakeHandler(handshakeHandler)
-                .addInterceptors(handshakeInterceptor)
-                // OCPP 桩是非浏览器客户端，无 Origin 头；有 Origin 时不限制来源
-                .setAllowedOriginPatterns("*");
+                .addInterceptors(handshakeInterceptor);
+        // 复审 3.3：收紧来源——OCPP 桩是非浏览器客户端、握手不带 Origin 头，不受同源校验
+        // 影响；回到 Spring 默认「带 Origin 仅同源」，不再用 "*" 放行任意来源。
     }
 }

@@ -1,7 +1,6 @@
 package com.energy.ocpp;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
-import cn.dev33.satoken.annotation.SaMode;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
@@ -23,13 +22,13 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * OCPP 远程命令 API：{@code /api/ocpp/charge-points/{cpId}/commands/**}。
  *
- * <p>全部写接口强制 admin（SUPER_ADMIN/admin），站点严格守卫；桩离线由服务层回 409，
+ * <p>全部写接口强制仅平台超管（SUPER_ADMIN，复审 M-11），站点严格守卫；桩离线由服务层回 409，
  * 超时 504、桩 CALLERROR 502。Reset / ClearCache / UnlockConnector 的二次确认由前端做，
- * 后端强制角色 + 审计。</p>
+ * 后端强制角色 + 审计。V93 菜单仅绑 role_id=1，与 API 口径一致（最小权限）。</p>
  */
 @RestController
 @RequestMapping("/api/ocpp/charge-points/{cpId}/commands")
-@SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+@SaCheckRole("SUPER_ADMIN")
 @RequiredArgsConstructor
 public class OcppCommandController {
 

@@ -271,6 +271,12 @@ public class ChargeSessionService {
      * 不复制计费逻辑；账期锁由 OcppBillingBridge 前置判定。写一条 finished 会话供
      * 现有账单/收益报表读取，与 ocpp_transaction 并存而非两套计费。</p>
      *
+     * <p>复审 M-02：插入带 {@code ocpp_transaction_id}（V94 唯一部分索引 DB 层兜底），
+     * 用 {@code INSERT ... ON CONFLICT DO NOTHING} 保证重复 Ended / 数据修复重发 / 桩换
+     * transactionId 只能生成 1 条；冲突时回查已有会话 id 供 markBridged 的 CAS 回填，
+     * 使补偿可收敛、可重复执行。用 JdbcTemplate 原生 SQL（与 scan/driveOne 一致），
+     * 不依赖 MyBatis 租户拦截器改写入站 SQL。</p>
+     *
      * @param tenantId  租户ID
      * @param siteId    站点ID
      * @param deviceId  设备ID
@@ -280,43 +286,41 @@ public class ChargeSessionService {
      * @param startKwh  起始累计读数（kWh）
      * @param endKwh    结束累计读数（kWh）
      * @param stopReason 停止原因（OCPP stoppedReason）
-     * @return 新建 charge_session 主键
+     * @param ocppTransactionId 来源 ocpp_transaction 主键（V94 charge_session.ocpp_transaction_id）
+     * @return 唯一 charge_session 主键
      */
     public Long settleFromOcpp(Long tenantId, Long siteId, Long deviceId, String sn,
                                LocalDateTime start, LocalDateTime end, BigDecimal startKwh,
-                               BigDecimal endKwh, String stopReason) {
-        BigDecimal from = startKwh == null ? BigDecimal.ZERO : startKwh;
-        BigDecimal to = endKwh == null ? BigDecimal.ZERO : endKwh;
-        BigDecimal kwh = to.subtract(from);
-        if (kwh.signum() < 0) {
-            // 与遥测口径一致：跨日累计清零时只计结束侧读数（宁可少计）
-            kwh = to;
+                               BigDecimal endKwh, String stopReason, Long ocppTransactionId) {
+        if (startKwh == null || endKwh == null || startKwh.signum() < 0 || endKwh.compareTo(startKwh) < 0) {
+            return null;
         }
+        BigDecimal kwh = endKwh.subtract(startKwh);
         BigDecimal[] prices = pricingAt(siteId, end.toLocalDate());
         BigDecimal elec = kwh.multiply(prices[0]).setScale(2, RoundingMode.HALF_UP);
         BigDecimal svc = kwh.multiply(prices[1]).setScale(2, RoundingMode.HALF_UP);
         BigDecimal total = elec.add(svc);
-
-        ChargeSession session = new ChargeSession();
-        session.setTenantId(tenantId);
-        session.setSiteId(siteId);
-        session.setDeviceId(deviceId);
-        session.setDeviceSn(sn);
-        session.setStatus(ChargeSession.STATUS_FINISHED);
-        session.setStartTime(start);
-        session.setEndTime(end);
-        session.setStartKwh(from);
-        session.setEndKwh(to);
-        session.setEnergyKwh(kwh.setScale(2, RoundingMode.HALF_UP));
-        session.setElecFee(elec);
-        session.setServiceFee(svc);
-        session.setTotalFee(total);
         // stop_reason 列宽 16：OCPP stoppedReason 可能更长，按既有列宽截断
-        session.setStopReason(stopReason == null ? "ocpp" :
-                (stopReason.length() > 16 ? stopReason.substring(0, 16) : stopReason));
-        sessionMapper.insert(session);
-        log.info("OCPP 事务入账: sn={} session={} kWh={} fee={}", sn, session.getId(), kwh, total);
-        return session.getId();
+        String safeStop = stopReason == null ? "ocpp" :
+                (stopReason.length() > 16 ? stopReason.substring(0, 16) : stopReason);
+
+        jdbc.update("""
+                INSERT INTO charge_session
+                    (tenant_id, site_id, device_id, device_sn, status, start_time, end_time,
+                     start_kwh, end_kwh, energy_kwh, elec_fee, service_fee, total_fee,
+                     stop_reason, ocpp_transaction_id, create_time, update_time)
+                VALUES (?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())
+                ON CONFLICT (tenant_id, ocpp_transaction_id) WHERE ocpp_transaction_id IS NOT NULL DO NOTHING
+                """, tenantId, siteId, deviceId, sn, Timestamp.valueOf(start), Timestamp.valueOf(end),
+                startKwh, endKwh, kwh.setScale(2, RoundingMode.HALF_UP), elec, svc, total,
+                safeStop, ocppTransactionId);
+        // 无论本次插入还是唯一键冲突（已有该事务会话），回查拿到唯一会话 id，供
+        // OcppBillingBridge.markBridged 的 CAS 回填，保证补偿可收敛、可重复执行。
+        Long sessionId = jdbc.queryForObject(
+                "SELECT id FROM charge_session WHERE tenant_id = ? AND ocpp_transaction_id = ?",
+                Long.class, tenantId, ocppTransactionId);
+        log.info("OCPP 事务入账: sn={} session={} kWh={} fee={}", sn, sessionId, kwh, total);
+        return sessionId;
     }
 
     // ==================== 查询 API ==================

@@ -62,7 +62,8 @@ public class OcppHandshakeInterceptor implements HandshakeInterceptor {
                 reject(response, 400, REASON_INVALID_CP_ID);
                 return false;
             }
-            cpId = OcppLogSanitizer.cpId(cpId);
+            // 复审 3.3：cpId 是业务查询键（resolveForHandshake 查库），不得经 cpId() 脱敏改写；
+            // 日志展示处才统一用 OcppLogSanitizer.cpId(cpId)。extractChargePointId 已正则白名单校验。
 
             List<String> protocols = extractProtocols(request);
             if (!protocols.contains(properties.getSubprotocol())) {
@@ -92,7 +93,7 @@ public class OcppHandshakeInterceptor implements HandshakeInterceptor {
             DeviceApiKey apiKey = deviceApiKeyService.verify(plainKey);
             if (apiKey == null) {
                 log.warn("event=ocpp.handshake.rejected cp={} key={} reason={}",
-                        cpId, OcppLogSanitizer.maskKey(plainKey), REASON_INVALID_KEY);
+                        OcppLogSanitizer.cpId(cpId), OcppLogSanitizer.maskKey(plainKey), REASON_INVALID_KEY);
                 reject(response, 401, REASON_INVALID_KEY);
                 return false;
             }
@@ -101,18 +102,18 @@ public class OcppHandshakeInterceptor implements HandshakeInterceptor {
             // attributes 只放 OcppContext，禁止放明文 key 或请求头
             attributes.put(OcppContext.SESSION_ATTRIBUTE, context);
             log.info("event=ocpp.handshake.ok cp={} key={} device={}",
-                    cpId, OcppLogSanitizer.maskKey(plainKey), context.deviceId());
+                    OcppLogSanitizer.cpId(cpId), OcppLogSanitizer.maskKey(plainKey), context.deviceId());
             return true;
         } catch (BusinessException e) {
             String reason = OcppLogSanitizer.excerpt(e.getMessage(), 64);
             log.warn("event=ocpp.handshake.rejected cp={} key={} reason={}",
-                    cpId, OcppLogSanitizer.maskKey(plainKey), reason);
+                    OcppLogSanitizer.cpId(cpId), OcppLogSanitizer.maskKey(plainKey), reason);
             reject(response, 403, reason);
             return false;
         } catch (Exception e) {
             // 不打印异常 message（可能含请求头原文），只记类型
             log.warn("event=ocpp.handshake.error cp={} cause={}",
-                    cpId, e.getClass().getSimpleName());
+                    OcppLogSanitizer.cpId(cpId), e.getClass().getSimpleName());
             reject(response, 500, REASON_INTERNAL);
             return false;
         } finally {
