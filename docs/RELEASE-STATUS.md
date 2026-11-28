@@ -14,6 +14,10 @@
 - 部署配置、容量配置、备份复制自检、监控规则检查通过。
 - OCPP V94 已补防双计费唯一索引、计费补偿、回执清理、权限收敛和菜单模块登记。
 
+## 验收执行包
+
+正式结算影子验收、RTO/RPO 演练与责任矩阵见 [operations/ENTERPRISE-ACCEPTANCE-PLAN.md](operations/ENTERPRISE-ACCEPTANCE-PLAN.md)。
+
 ## 上线边界
 
 | 事项 | 状态 | 放行条件 |

@@ -1,5 +1,6 @@
 # build artifacts
 backend/target/
+/target/
 frontend/dist/
 frontend/node_modules/
 mobile/node_modules/

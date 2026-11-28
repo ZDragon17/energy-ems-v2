@@ -266,6 +266,9 @@ jobs:
       - name: 压测探针统计逻辑自检（百分位/断言，无需后端）
         run: python3 scripts/capacity-probe.py --self-test
 
+      - name: 企业级验收工具自检（影子对账/恢复证据）
+        run: python3 scripts/enterprise-acceptance.py self-test target/enterprise-acceptance-selftest
+
   # 监控规则校验（R07）：promtool check rules + promtool test rules
   # 用官方镜像跑，无需 runner 预装 promtool；规则语法与时序语义双验证
   monitoring-rules:

@@ -25,6 +25,7 @@
 | [protocol/PROTOCOL-STANDARDS.md](protocol/PROTOCOL-STANDARDS.md) | MQTT/Modbus/IEC104/SunSpec/OCPP 接入口径 |
 | [operations/platform-ops.md](operations/platform-ops.md) | 部署、备份、恢复与平台运维 |
 | [operations/HORIZONTAL-SCALE.md](operations/HORIZONTAL-SCALE.md) | 双实例运行口径与验收 |
+| [operations/ENTERPRISE-ACCEPTANCE-PLAN.md](operations/ENTERPRISE-ACCEPTANCE-PLAN.md) | 企业级验收总包：影子结算、恢复演练与责任闭环 |
 | [product/PRODUCT-CAPABILITY-MATRIX.md](product/PRODUCT-CAPABILITY-MATRIX.md) | 产品能力、自动化证据与生产边界 |
 | [walkthrough/energy-ems-walkthrough.html](walkthrough/energy-ems-walkthrough.html) | 可分发的完整走查单页（V94 基线） |
 
