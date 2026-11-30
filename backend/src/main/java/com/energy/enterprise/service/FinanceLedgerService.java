@@ -63,7 +63,11 @@ public class FinanceLedgerService {
             throw new BusinessException(409, "科目代码已存在: " + request.getCode());
         }
         GlAccount account = new GlAccount();
-        account.setTenantId(support.currentTenantId());
+        // 科目是租户级主数据：带站点时按站点所属租户归属（超管跨租户用），否则按当前租户。
+        Long tenantId = request.getSiteId() == null
+                ? support.currentTenantId()
+                : support.requireSiteAndTenant(request.getSiteId()).tenantId();
+        account.setTenantId(tenantId);
         account.setCode(request.getCode());
         account.setName(request.getName() == null ? request.getCode() : request.getName());
         account.setAccountType(request.getAccountType() == null ? "asset" : request.getAccountType());
@@ -84,7 +88,7 @@ public class FinanceLedgerService {
 
     /** 开启账期（幂等）。 */
     public GlAccountingPeriod openPeriod(Long siteId, String period) {
-        Long tenantId = support.currentTenantId();
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(siteId);
         Long ownedSite = support.requireSiteOwned(siteId);
         GlAccountingPeriod existing = periodMapper.selectOne(
                 new LambdaQueryWrapper<GlAccountingPeriod>()
@@ -94,7 +98,7 @@ public class FinanceLedgerService {
             return existing;
         }
         GlAccountingPeriod entity = new GlAccountingPeriod();
-        entity.setTenantId(tenantId);
+        entity.setTenantId(st.tenantId());
         entity.setSiteId(ownedSite);
         entity.setPeriod(period);
         entity.setStatus("open");
@@ -123,6 +127,7 @@ public class FinanceLedgerService {
             throw new BusinessException("过账请求不能为空");
         }
         Long siteId = support.requireSiteOwned(request.getSiteId());
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
         GlAccountingPeriod period = requirePeriod(siteId, request.getPeriod());
         if (!"open".equals(period.getStatus())) {
             throw new BusinessException(409, "账期已封账或已过账，拒绝新增分录: " + request.getPeriod());
@@ -142,7 +147,7 @@ public class FinanceLedgerService {
         int lineNo = 0;
         for (GeneralLedgerEngine.EntryLine line : posting.lines()) {
             GlEntry entity = new GlEntry();
-            entity.setTenantId(support.currentTenantId());
+            entity.setTenantId(st.tenantId());
             entity.setSiteId(siteId);
             entity.setPeriod(request.getPeriod());
             entity.setEntryNo(entryNo);
@@ -182,6 +187,7 @@ public class FinanceLedgerService {
             throw new BusinessException("冲销必须指定原凭证号");
         }
         Long siteId = support.requireSiteOwned(request.getSiteId());
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
         List<GlEntry> originals = entryMapper.selectList(new LambdaQueryWrapper<GlEntry>()
                 .eq(GlEntry::getSiteId, siteId)
                 .eq(GlEntry::getEntryNo, request.getEntryNo())
@@ -209,7 +215,7 @@ public class FinanceLedgerService {
         int lineNo = 0;
         for (GeneralLedgerEngine.EntryLine line : posting.lines()) {
             GlEntry entity = new GlEntry();
-            entity.setTenantId(support.currentTenantId());
+            entity.setTenantId(st.tenantId());
             entity.setSiteId(siteId);
             entity.setPeriod(request.getPeriod() == null ? originals.get(0).getPeriod() : request.getPeriod());
             entity.setEntryNo(reversalNo);

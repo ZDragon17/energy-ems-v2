@@ -26,6 +26,10 @@
   配套 V97 迁移（market_clearing_result / gl_account / gl_accounting_period / gl_entry /
   ota_download_session / data_quality_finding / integration_sync_job）、REST 接口与平台页面
   `/admin/domain-capabilities`；安全联锁已接入命令下发链路并有阻断回归。
+- 全量走查修复批：领域属性改 Map 直读直写（修复"编辑必失败"）、总账科目存在性校验、
+  总账分录唯一键改按行号（允许同科目同方向多行）、数据质量窗口按小时截断去重、
+  焓值表外报错、OTA 未校验不可完成、市场清算覆盖前留痕、超管跨租户写入归属站点租户、
+  请求体解析根因只进日志；前端补齐红字冲销/OTA 分片校验回滚/质量处置/AI 特征版本/外部系统完成与验签。
 
 ## 验收执行包
 

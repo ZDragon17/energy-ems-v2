@@ -74,6 +74,8 @@ public final class DomainCapabilityRequests {
     /** 总账科目请求。 */
     @Data
     public static class GlAccountRequest {
+        /** 可选：站点。平台超管跨租户时用站点所属租户归属科目；缺省按当前租户 */
+        private Long siteId;
         private String code;
         private String name;
         private String accountType;

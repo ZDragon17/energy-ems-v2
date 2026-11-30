@@ -193,7 +193,29 @@ class EnterpriseDomainModelsIT extends AccessITBase {
                 "objectId", objectId,
                 "eventKey", "clear-2026-11-30-002",
                 "payload", Map.of());
-        assertEquals(403, code(post("/api/enterprise/events", crossSite, adminToken)));
+        // 对象不属于该站点 → 400（与租户无关的站点一致性校验）
+        assertEquals(400, code(post("/api/enterprise/events", crossSite, adminToken)));
+
+        // 平台超管跨租户写入：数据必须落在站点所属租户（tenant 2），而不是操作者租户
+        long otherTenantObject = createObjectAtSite(OTHER_TENANT_SITE_ID, "market",
+                "ancillary_service", "REG-OTHER-TENANT",
+                Map.of("market", "ISO", "product", "reserve"));
+        Long objectTenant = jdbcTemplate.queryForObject(
+                "SELECT tenant_id FROM domain_object WHERE id = ?", Long.class, otherTenantObject);
+        assertEquals(2L, objectTenant, "跨租户写入应归属站点所属租户");
+
+        Map<String, Object> otherTenantEvent = new java.util.LinkedHashMap<>();
+        otherTenantEvent.put("siteId", OTHER_TENANT_SITE_ID);
+        otherTenantEvent.put("domain", "market");
+        otherTenantEvent.put("eventType", "market_clearing");
+        otherTenantEvent.put("objectId", otherTenantObject);
+        otherTenantEvent.put("eventKey", "clear-2026-11-30-003");
+        otherTenantEvent.put("payload", Map.of());
+        assertEquals(0, code(post("/api/enterprise/events", otherTenantEvent, adminToken)));
+        Long eventTenant = jdbcTemplate.queryForObject(
+                "SELECT tenant_id FROM domain_event WHERE event_key = 'clear-2026-11-30-003'",
+                Long.class);
+        assertEquals(2L, eventTenant, "跨租户事件应归属站点所属租户");
     }
 
     @Test
@@ -273,6 +295,34 @@ class EnterpriseDomainModelsIT extends AccessITBase {
                 Map.of("ratedKva", 200, "voltageKv", 10));
         assertEquals(0, code(put("/api/enterprise/objects/" + id + "?expectedVersion=1", payload, adminToken)));
         assertEquals(409, code(put("/api/enterprise/objects/" + id + "?expectedVersion=1", payload, adminToken)));
+    }
+
+    @Test
+    @DisplayName("非超管租户管理员访问企业域接口被 403 拦截（纯平台模块）")
+    void tenantAdminCannotAccessPlatformDomainApi() {
+        // 构造一个租户 1 的管理员（持 admin 角色 + admin 模块），但非 SUPER_ADMIN
+        jdbcTemplate.update("DELETE FROM sys_user WHERE username = 'it-tenant-admin'");
+        Long userId = jdbcTemplate.queryForObject(
+                "INSERT INTO sys_user (tenant_id, username, password, password_changed, status, deleted) "
+                        + "VALUES (1, 'it-tenant-admin', ?, true, 1, 0) RETURNING id",
+                Long.class, new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
+                        .encode(ADMIN_PASSWORD));
+        jdbcTemplate.update("DELETE FROM sys_role WHERE tenant_id = 1 AND code = 'it-admin'");
+        Long adminRole = jdbcTemplate.queryForObject(
+                "INSERT INTO sys_role (tenant_id, code, name, scope) "
+                        + "VALUES (1, 'it-admin', 'IT 租户管理员', 'TENANT') RETURNING id", Long.class);
+        jdbcTemplate.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", userId, adminRole);
+        try {
+            String tenantAdminToken = login("it-tenant-admin", ADMIN_PASSWORD);
+            assertEquals(403, code(get("/api/enterprise/objects?siteId=" + SITE_ID, tenantAdminToken)),
+                    "非超管租户管理员不应读到平台域对象");
+            assertEquals(403, code(get("/api/enterprise/market/clearings?siteId=" + SITE_ID
+                    + "&period=2026-11", tenantAdminToken)));
+        } finally {
+            jdbcTemplate.update("DELETE FROM sys_user_role WHERE user_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM sys_user WHERE id = ?", userId);
+            jdbcTemplate.update("DELETE FROM sys_role WHERE id = ?", adminRole);
+        }
     }
 
     @Test

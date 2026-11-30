@@ -38,7 +38,8 @@ public class DataQualityService {
         if (request == null || request.getMetric() == null || request.getMetric().isBlank()) {
             throw new BusinessException("检测指标不能为空");
         }
-        Long siteId = support.requireSiteOwned(request.getSiteId());
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+        Long siteId = st.siteId();
         String kind = request.getKind() == null ? "anomaly" : request.getKind();
         // 窗口按整小时截断：同一小时内的重复检测落到同一窗口，
         // 否则每次调用的窗口都不同，唯一键形同虚设、发现项会重复堆积。
@@ -112,7 +113,7 @@ public class DataQualityService {
         boolean insert = entity == null;
         if (insert) {
             entity = new DataQualityFinding();
-            entity.setTenantId(support.currentTenantId());
+            entity.setTenantId(st.tenantId());
             entity.setSiteId(siteId);
             entity.setDeviceId(request.getDeviceId());
             entity.setMetric(request.getMetric());
@@ -147,7 +148,7 @@ public class DataQualityService {
             throw new BusinessException("必须指定发现项");
         }
         DataQualityFinding entity = findingMapper.selectById(id);
-        if (entity == null || !entity.getTenantId().equals(support.currentTenantId())) {
+        if (entity == null || !support.canReadTenant(entity.getTenantId())) {
             throw new BusinessException(404, "发现项不存在");
         }
         support.requireSiteOwned(entity.getSiteId());

@@ -56,7 +56,8 @@ public class AiPlatformService {
         if (request == null || request.getFeatureCode() == null || request.getFeatureCode().isBlank()) {
             throw new BusinessException("训练任务缺少特征集编码");
         }
-        Long siteId = support.requireSiteOwned(request.getSiteId());
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+        Long siteId = st.siteId();
         AiPlatformEngine.TrainingTransition transition =
                 AiPlatformEngine.transition(request.getCurrentState(), request.getEvent());
         if (!transition.allowed()) {
@@ -91,7 +92,8 @@ public class AiPlatformService {
         if (request == null) {
             throw new BusinessException("实验请求不能为空");
         }
-        Long siteId = support.requireSiteOwned(request.getSiteId());
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+        Long siteId = st.siteId();
         int buckets = request.getBucketCount() == null ? 1000 : request.getBucketCount();
         AiPlatformEngine.Assignment assignment =
                 AiPlatformEngine.assign(request.getSubjectId(), request.getVariants(), buckets);
@@ -116,7 +118,8 @@ public class AiPlatformService {
         if (request == null) {
             throw new BusinessException("漂移监控请求不能为空");
         }
-        Long siteId = support.requireSiteOwned(request.getSiteId());
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+        Long siteId = st.siteId();
         AiPlatformEngine.DriftMonitorResult result = AiPlatformEngine.monitorDrift(
                 request.getExpected(), request.getActual(), request.getThreshold());
         Map<String, Object> payload = new LinkedHashMap<>();

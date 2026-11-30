@@ -39,11 +39,14 @@
           <el-form-item label="分录 JSON">
             <el-input v-model="finance.lines" type="textarea" :rows="4" />
           </el-form-item>
+          <el-form-item label="冲销凭证号"><el-input v-model="finance.entryNo" placeholder="GL-2026-11-000001" /></el-form-item>
+          <el-form-item label="冲销原因"><el-input v-model="finance.reason" /></el-form-item>
           <el-form-item>
             <el-button type="primary" :loading="busy" @click="runPosting">过账</el-button>
             <el-button :loading="busy" @click="runOpenPeriod">开启账期</el-button>
             <el-button :loading="busy" @click="runClosePeriod">封账</el-button>
             <el-button :loading="busy" @click="runEntries">查看分录</el-button>
+            <el-button :loading="busy" @click="runReversal">红字冲销</el-button>
           </el-form-item>
         </el-form>
         <pre class="result">{{ result }}</pre>
@@ -62,6 +65,19 @@
           <el-form-item>
             <el-button type="primary" :loading="busy" @click="runOtaPlan">建立下载计划</el-button>
             <el-button :loading="busy" @click="runOtaList">查询会话</el-button>
+          </el-form-item>
+          <el-form-item label="会话 ID"><el-input-number v-model="ota.sessionId" :min="1" /></el-form-item>
+          <el-form-item label="分片偏移"><el-input-number v-model="ota.offset" :min="0" /></el-form-item>
+          <el-form-item label="分片长度"><el-input-number v-model="ota.length" :min="1" /></el-form-item>
+          <el-form-item label="计算哈希">
+            <el-input v-model="ota.computedSha256" placeholder="设备侧计算出的 64 位 sha256" maxlength="64" />
+          </el-form-item>
+          <el-form-item>
+            <el-button :loading="busy" @click="runOtaChunk">接收分片</el-button>
+            <el-button :loading="busy" @click="runOtaResume">续传位置</el-button>
+            <el-button :loading="busy" @click="runOtaVerify">校验固件</el-button>
+            <el-button :loading="busy" @click="runOtaComplete">标记完成</el-button>
+            <el-button :loading="busy" @click="runOtaRollback">健康回滚判定</el-button>
           </el-form-item>
         </el-form>
         <pre class="result">{{ result }}</pre>
@@ -87,6 +103,12 @@
           <el-form-item>
             <el-button type="primary" :loading="busy" @click="runQualityDetect">执行检测</el-button>
             <el-button :loading="busy" @click="runQualityList">未处置列表</el-button>
+          </el-form-item>
+          <el-form-item label="发现项 ID"><el-input-number v-model="quality.findingId" :min="1" /></el-form-item>
+          <el-form-item label="处置说明"><el-input v-model="quality.resolution" /></el-form-item>
+          <el-form-item>
+            <el-button :loading="busy" @click="runQualityResolve">标记已处置</el-button>
+            <el-button :loading="busy" @click="runQualityIgnore">标记忽略</el-button>
           </el-form-item>
         </el-form>
         <pre class="result">{{ result }}</pre>
@@ -131,6 +153,7 @@
             <el-button type="primary" :loading="busy" @click="runTraining">推进训练</el-button>
             <el-button :loading="busy" @click="runExperiment">实验分流</el-button>
             <el-button :loading="busy" @click="runDrift">漂移监控</el-button>
+            <el-button :loading="busy" @click="runFeatureVersion">特征版本</el-button>
           </el-form-item>
         </el-form>
         <pre class="result">{{ result }}</pre>
@@ -146,6 +169,14 @@
           <el-form-item>
             <el-button type="primary" :loading="busy" @click="runSyncCreate">创建同步作业</el-button>
             <el-button :loading="busy" @click="runSyncList">作业列表</el-button>
+          </el-form-item>
+          <el-form-item label="作业 ID"><el-input-number v-model="integration.jobId" :min="1" /></el-form-item>
+          <el-form-item>
+            <el-button :loading="busy" @click="runSyncComplete">标记同步成功</el-button>
+          </el-form-item>
+          <el-form-item label="回调签名"><el-input v-model="integration.signature" placeholder="HMAC-SHA256 hex" /></el-form-item>
+          <el-form-item>
+            <el-button :loading="busy" @click="runSyncCallback">回调验签</el-button>
           </el-form-item>
         </el-form>
         <pre class="result">{{ result }}</pre>
@@ -182,7 +213,17 @@ import {
   planOtaSession,
   postGlEntry,
   transitionTraining,
-  checkInterlock
+  checkInterlock,
+  acceptOtaChunk,
+  verifyOtaSession,
+  completeOtaSession,
+  rollbackOtaSession,
+  getOtaResumeOffset,
+  reverseGlEntry,
+  resolveDataQualityFinding,
+  nextFeatureVersion,
+  completeSyncJob,
+  verifyIntegrationCallback
 } from '@/api/enterprise'
 
 const tab = ref('market')
@@ -206,11 +247,17 @@ const market = reactive({
 
 const finance = reactive({
   period: '2026-11',
+  entryNo: '',
+  reason: '红字冲销',
   lines: '[{"accountCode":"1001","direction":"debit","amount":100},{"accountCode":"2001","direction":"credit","amount":100}]'
 })
 
 const ota = reactive({
   sn: 'SN-0001',
+  sessionId: 1,
+  offset: 0,
+  length: 400,
+  computedSha256: '',
   firmwareCode: 'fw-1',
   version: '1.0.0',
   totalSize: 1000,
@@ -220,6 +267,8 @@ const ota = reactive({
 
 const quality = reactive({
   metric: 'powerKw',
+  findingId: 1,
+  resolution: '已复核',
   kind: 'anomaly',
   history: '100,102,98,101,99,100',
   baselineMean: 100,
@@ -248,6 +297,8 @@ const ai = reactive({
 })
 
 const integration = reactive({
+  jobId: 1,
+  signature: '',
   systemCode: 'erp',
   resource: 'invoice',
   idempotencyKey: 'K-1',
@@ -407,6 +458,64 @@ function runSyncCreate() {
 
 function runSyncList() {
   return run(() => listSyncJobs(siteId.value, integration.systemCode))
+}
+
+function runReversal() {
+  return run(() => reverseGlEntry({
+    siteId: siteId.value,
+    period: finance.period,
+    entryNo: finance.entryNo,
+    entryDate: `${finance.period}-01`,
+    reason: finance.reason
+  }))
+}
+
+function runOtaChunk() {
+  return run(() => acceptOtaChunk(ota.sessionId, ota.offset, ota.length))
+}
+
+function runOtaResume() {
+  return run(() => getOtaResumeOffset(ota.sessionId))
+}
+
+function runOtaVerify() {
+  return run(() => verifyOtaSession(ota.sessionId, ota.computedSha256))
+}
+
+function runOtaComplete() {
+  return run(() => completeOtaSession(ota.sessionId))
+}
+
+function runOtaRollback() {
+  return run(() => rollbackOtaSession(ota.sessionId, {
+    successRate: 0.99,
+    latencyPenaltyMs: 100
+  }))
+}
+
+function runQualityResolve() {
+  return run(() => resolveDataQualityFinding(quality.findingId, 'handled', quality.resolution))
+}
+
+function runQualityIgnore() {
+  return run(() => resolveDataQualityFinding(quality.findingId, 'ignored', quality.resolution))
+}
+
+function runFeatureVersion() {
+  return run(() => nextFeatureVersion(siteId.value, ai.featureCode))
+}
+
+function runSyncComplete() {
+  return run(() => completeSyncJob(integration.jobId, true))
+}
+
+function runSyncCallback() {
+  return run(() => verifyIntegrationCallback({
+    secret: 'platform-secret',
+    timestamp: Math.floor(Date.now() / 1000),
+    payload: integration.payload,
+    signature: integration.signature
+  }))
 }
 
 function runInterlock() {

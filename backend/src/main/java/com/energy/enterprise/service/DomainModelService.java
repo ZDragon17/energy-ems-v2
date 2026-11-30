@@ -65,7 +65,7 @@ public class DomainModelService {
         validateObjectRequest(req);
         requireType(req.getDomain(), "object", req.getObjectType());
         DomainObject entity = new DomainObject();
-        entity.setTenantId(currentTenantId());
+        entity.setTenantId(tenantOfSite(req.getSiteId()));
         entity.setSiteId(req.getSiteId());
         entity.setDomain(req.getDomain());
         entity.setObjectType(req.getObjectType());
@@ -120,7 +120,7 @@ public class DomainModelService {
         entity.setEffectiveTo(req.getEffectiveTo());
         entity.setUpdateTime(LocalDateTime.now());
         try {
-            int updated = objectMapper.updateWithVersion(entity, currentTenantId(), expected);
+            int updated = objectMapper.updateWithVersion(entity, entity.getTenantId(), expected);
             if (updated == 0) {
                 throw new BusinessException(409, "领域对象版本冲突");
             }
@@ -151,7 +151,7 @@ public class DomainModelService {
         }
         requireSiteOwnedVisible(from.getSiteId());
         DomainRelation relation = new DomainRelation();
-        relation.setTenantId(currentTenantId());
+        relation.setTenantId(tenantOfSite(from.getSiteId()));
         relation.setSiteId(from.getSiteId());
         relation.setDomain(req.getDomain());
         relation.setRelationType(req.getRelationType());
@@ -179,7 +179,7 @@ public class DomainModelService {
         DomainObject object = requireObject(objectId);
         requireSiteOwnedVisible(object.getSiteId());
         LambdaQueryWrapper<DomainRelation> query = new LambdaQueryWrapper<DomainRelation>()
-                .eq(DomainRelation::getTenantId, currentTenantId())
+                .eq(!TenantContext.isCrossTenant(), DomainRelation::getTenantId, currentTenantId())
                 .eq(DomainRelation::getDomain, domain)
                 .eq(inbound ? DomainRelation::getToObjectId : DomainRelation::getFromObjectId, objectId)
                 .eq(DomainRelation::getStatus, "active")
@@ -223,7 +223,7 @@ public class DomainModelService {
         requireType(req.getDomain(), "rule", req.getRuleType());
         requireSiteOwnedVisible(req.getSiteId());
         DomainRule rule = new DomainRule();
-        rule.setTenantId(currentTenantId());
+        rule.setTenantId(tenantOfSite(req.getSiteId()));
         rule.setSiteId(req.getSiteId());
         rule.setDomain(req.getDomain());
         rule.setRuleType(req.getRuleType());
@@ -251,7 +251,7 @@ public class DomainModelService {
             throw new BusinessException(400, "对象不属于领域 " + domain);
         }
         List<DomainRule> rules = ruleMapper.selectList(new LambdaQueryWrapper<DomainRule>()
-                .eq(DomainRule::getTenantId, currentTenantId())
+                .eq(!TenantContext.isCrossTenant(), DomainRule::getTenantId, currentTenantId())
                 .eq(DomainRule::getDomain, domain)
                 .eq(DomainRule::getRuleType, ruleType)
                 .and(wrapper -> wrapper.isNull(DomainRule::getSiteId)
@@ -314,14 +314,14 @@ public class DomainModelService {
             }
         }
         DomainEvent existing = eventMapper.selectOne(new LambdaQueryWrapper<DomainEvent>()
-                .eq(DomainEvent::getTenantId, currentTenantId())
+                .eq(!TenantContext.isCrossTenant(), DomainEvent::getTenantId, currentTenantId())
                 .eq(DomainEvent::getEventType, req.getEventType())
                 .eq(DomainEvent::getEventKey, req.getEventKey()));
         if (existing != null) {
             return existing;
         }
         DomainEvent event = new DomainEvent();
-        event.setTenantId(currentTenantId());
+        event.setTenantId(tenantOfSite(req.getSiteId()));
         event.setSiteId(req.getSiteId());
         event.setDomain(req.getDomain());
         event.setEventType(req.getEventType());
@@ -334,7 +334,7 @@ public class DomainModelService {
             eventMapper.insert(event);
         } catch (DuplicateKeyException e) {
             DomainEvent concurrent = eventMapper.selectOne(new LambdaQueryWrapper<DomainEvent>()
-                    .eq(DomainEvent::getTenantId, currentTenantId())
+                    .eq(!TenantContext.isCrossTenant(), DomainEvent::getTenantId, currentTenantId())
                     .eq(DomainEvent::getEventType, req.getEventType())
                     .eq(DomainEvent::getEventKey, req.getEventKey()));
             if (concurrent != null) {
@@ -393,7 +393,7 @@ public class DomainModelService {
         if (object == null) {
             throw new BusinessException(404, "领域对象不存在");
         }
-        if (!Objects.equals(object.getTenantId(), currentTenantId())) {
+        if (!TenantContext.isCrossTenant() && !Objects.equals(object.getTenantId(), currentTenantId())) {
             throw new BusinessException(404, "领域对象不存在");
         }
         return object;
@@ -401,7 +401,9 @@ public class DomainModelService {
 
     private DomainRelation requireRelation(Long id) {
         DomainRelation relation = relationMapper.selectById(id);
-        if (relation == null || !Objects.equals(relation.getTenantId(), currentTenantId())) {
+        if (relation == null
+                || (!TenantContext.isCrossTenant()
+                    && !Objects.equals(relation.getTenantId(), currentTenantId()))) {
             throw new BusinessException(404, "领域关系不存在");
         }
         return relation;
@@ -409,7 +411,9 @@ public class DomainModelService {
 
     private DomainRule requireRule(Long id) {
         DomainRule rule = ruleMapper.selectById(id);
-        if (rule == null || !Objects.equals(rule.getTenantId(), currentTenantId())) {
+        if (rule == null
+                || (!TenantContext.isCrossTenant()
+                    && !Objects.equals(rule.getTenantId(), currentTenantId()))) {
             throw new BusinessException(404, "领域规则不存在");
         }
         return rule;
@@ -456,6 +460,18 @@ public class DomainModelService {
         if (site == null || (!crossTenant && !Objects.equals(site.getTenantId(), currentTenantId()))) {
             throw new BusinessException(403, "无权访问站点: " + siteId);
         }
+    }
+
+    /** 站点所属租户；平台超管跨租户时归属站点租户，而非操作者租户。 */
+    private Long tenantOfSite(Long siteId) {
+        Site site = siteMapper.selectById(siteId);
+        if (site == null) {
+            throw new BusinessException(403, "无权访问站点: " + siteId);
+        }
+        if (!TenantContext.isCrossTenant() && !Objects.equals(site.getTenantId(), currentTenantId())) {
+            throw new BusinessException(403, "无权访问站点: " + siteId);
+        }
+        return TenantContext.isCrossTenant() ? site.getTenantId() : currentTenantId();
     }
 
     private void validateAndApplyAttributes(DomainObject entity, DomainObjectRequest req) {

@@ -48,8 +48,11 @@ public class IntegrationSyncService {
             throw new BusinessException("幂等键不能为空");
         }
         Long siteId = null;
+        Long siteTenantId = null;
         if (request.getSiteId() != null) {
-            siteId = support.requireSiteOwned(request.getSiteId());
+            DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+            siteId = st.siteId();
+            siteTenantId = st.tenantId();
         }
         IntegrationSyncJob existing = findJob(request.getSystemCode(), request.getIdempotencyKey());
         if (existing != null) {
@@ -59,7 +62,7 @@ public class IntegrationSyncService {
         IntegrationSyncEngine.ScheduleResult schedule = IntegrationSyncEngine.schedule(
                 request.getIntervalSeconds(), 0, now, now);
         IntegrationSyncJob job = new IntegrationSyncJob();
-        job.setTenantId(support.currentTenantId());
+        job.setTenantId(siteTenantId == null ? support.currentTenantId() : siteTenantId);
         job.setSiteId(siteId);
         job.setSystemCode(request.getSystemCode());
         job.setDirection(request.getDirection() == null ? "outbound" : request.getDirection());
@@ -163,7 +166,7 @@ public class IntegrationSyncService {
             throw new BusinessException("必须指定同步作业");
         }
         IntegrationSyncJob job = jobMapper.selectById(jobId);
-        if (job == null || !job.getTenantId().equals(support.currentTenantId())) {
+        if (job == null || !support.canReadTenant(job.getTenantId())) {
             throw new BusinessException(404, "同步作业不存在");
         }
         if (job.getSiteId() != null) {

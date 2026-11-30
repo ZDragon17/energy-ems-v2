@@ -47,4 +47,37 @@ public class DomainCapabilitySupport {
         }
         return siteId;
     }
+
+    /** 校验站点并返回（站点ID，所属租户ID）。平台超管跨租户访问时，所属租户为站点所属租户，
+     * 而非操作者租户；非超管按当前租户严格隔离。 */
+    public SiteTenant requireSiteAndTenant(Long siteId) {
+        if (siteId == null) {
+            throw new BusinessException("必须指定站点");
+        }
+        try {
+            TenantContext.requireSiteVisible(siteId);
+        } catch (SecurityException e) {
+            throw new BusinessException(403, e.getMessage());
+        }
+        Site site = siteMapper.selectById(siteId);
+        if (site == null) {
+            throw new BusinessException(403, "无权访问站点: " + siteId);
+        }
+        boolean crossTenant = TenantContext.isCrossTenant();
+        if (!crossTenant && !site.getTenantId().equals(currentTenantId())) {
+            throw new BusinessException(403, "无权访问站点: " + siteId);
+        }
+        Long tenantId = crossTenant ? site.getTenantId() : currentTenantId();
+        return new SiteTenant(siteId, tenantId);
+    }
+
+    /** 站点与所属租户。 */
+    public record SiteTenant(Long siteId, Long tenantId) {
+    }
+
+    /** 当前会话是否可读该租户的数据：平台超管跨租户可读，其他用户仅限本租户。 */
+    public boolean canReadTenant(Long entityTenantId) {
+        return TenantContext.isCrossTenant()
+                || java.util.Objects.equals(entityTenantId, currentTenantId());
+    }
 }

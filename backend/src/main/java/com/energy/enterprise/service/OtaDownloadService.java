@@ -38,12 +38,13 @@ public class OtaDownloadService {
         if (request == null) {
             throw new BusinessException("下载计划请求不能为空");
         }
-        Long siteId = support.requireSiteOwned(request.getSiteId());
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+        Long siteId = st.siteId();
         OtaDownloadEngine.DownloadSession planned = OtaDownloadEngine.plan(0L, request.getSn(),
                 request.getFirmwareCode(), request.getVersion(), request.getTotalSize(),
                 request.getChunkSize(), request.getChecksumSha256(), request.getSignature());
         OtaDownloadSession entity = new OtaDownloadSession();
-        entity.setTenantId(support.currentTenantId());
+        entity.setTenantId(st.tenantId());
         entity.setSiteId(siteId);
         entity.setDeviceId(request.getDeviceId());
         entity.setSn(request.getSn());
@@ -174,7 +175,7 @@ public class OtaDownloadService {
             throw new BusinessException("必须指定下载会话");
         }
         OtaDownloadSession entity = sessionMapper.selectById(sessionId);
-        if (entity == null || !entity.getTenantId().equals(support.currentTenantId())) {
+        if (entity == null || !support.canReadTenant(entity.getTenantId())) {
             throw new BusinessException(404, "下载会话不存在");
         }
         support.requireSiteOwned(entity.getSiteId());

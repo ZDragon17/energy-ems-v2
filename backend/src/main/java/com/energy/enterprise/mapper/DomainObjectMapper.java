@@ -8,7 +8,8 @@ import org.apache.ibatis.annotations.Update;
 public interface DomainObjectMapper extends BaseMapper<DomainObject> {
 
     @Update("UPDATE domain_object SET version = version + 1, name = #{entity.name}, "
-            + "attributes = CAST(#{entity.attributes} AS jsonb), status = #{entity.status}, "
+            + "attributes = #{entity.attributes,typeHandler=com.energy.common.mybatis.JsonbMapTypeHandler}, "
+            + "status = #{entity.status}, "
             + "effective_from = #{entity.effectiveFrom}, effective_to = #{entity.effectiveTo}, "
             + "update_time = now() WHERE id = #{entity.id} AND tenant_id = #{tenantId} "
             + "AND version = #{expectedVersion}")

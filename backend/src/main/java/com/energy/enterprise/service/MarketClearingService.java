@@ -42,6 +42,7 @@ public class MarketClearingService {
             throw new BusinessException("清算周期不能为空");
         }
         Long siteId = support.requireSiteOwned(request.getSiteId());
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(siteId);
         String market = request.getMarket() == null ? "ISO" : request.getMarket();
         String product = request.getProduct() == null ? "energy" : request.getProduct();
 
@@ -62,7 +63,7 @@ public class MarketClearingService {
         boolean insert = entity == null;
         if (insert) {
             entity = new MarketClearingResult();
-            entity.setTenantId(support.currentTenantId());
+            entity.setTenantId(st.tenantId());
             entity.setSiteId(siteId);
             entity.setPeriod(request.getPeriod());
             entity.setMarket(market);
