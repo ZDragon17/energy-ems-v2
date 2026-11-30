@@ -44,6 +44,16 @@
             </template>
           </el-table-column>
         </el-table>
+        <el-pagination
+          v-model:current-page="objectPage"
+          v-model:page-size="objectPageSize"
+          :total="objectTotal"
+          :page-sizes="[20, 50, 100]"
+          layout="total, sizes, prev, pager, next"
+          class="pager"
+          @current-change="loadObjects"
+          @size-change="loadObjects"
+        />
       </el-tab-pane>
     </el-tabs>
 
@@ -92,6 +102,9 @@ const catalog = ref<DomainTypeCatalogItem[]>([])
 const catalogDomain = ref('')
 const catalogKind = ref('')
 const objects = ref<DomainObject[]>([])
+const objectPage = ref(1)
+const objectPageSize = ref(20)
+const objectTotal = ref(0)
 const siteId = ref(1)
 const objectDomain = ref('asset')
 const objectDialog = ref(false)
@@ -124,9 +137,11 @@ async function loadObjects() {
     const result = await listDomainObjects({
       siteId: siteId.value,
       domain: objectDomain.value || undefined,
-      size: 200
+      page: objectPage.value,
+      size: objectPageSize.value
     })
     objects.value = result.records
+    objectTotal.value = result.total
   } finally {
     loading.value = false
   }
@@ -166,3 +181,10 @@ async function saveObject() {
 
 onMounted(loadCatalog)
 </script>
+
+<style scoped>
+.pager {
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+</style>

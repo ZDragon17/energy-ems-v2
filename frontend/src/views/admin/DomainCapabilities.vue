@@ -317,9 +317,10 @@ function numbers(text: string): number[] {
 function jsonObject(text: string): Record<string, number> {
   try {
     return JSON.parse(text)
-  } catch {
-    ElMessage.warning('JSON 格式错误')
-    return {}
+  } catch (error) {
+    // 解析失败不再静默返回 {}：否则用户看到的是"缺少期望分布"这类与输入无关的报错
+    ElMessage.error('JSON 格式错误，请检查输入')
+    throw error
   }
 }
 

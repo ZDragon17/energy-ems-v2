@@ -156,13 +156,22 @@ export interface MarketClearing {
   product: string
   baselineMethod: string
   highX?: number
-  baselineSamples: number[]
+  /** 请求：基线样本 */
+  baselineSamples?: number[]
   scheduledKwh: number
   measuredKwh: number
   deadbandKwh: number
   penaltyCoefficient: number
   capacityObligationKw?: number
   capacityPricePerKw?: number
+  /** 响应：清算结果 */
+  baselineKwh?: number
+  deviationKwh?: number
+  deviationRate?: number
+  assessmentKwh?: number
+  penaltyAmount?: number
+  capacityPayment?: number
+  algorithmVersion?: string
 }
 
 export interface GlEntry {
