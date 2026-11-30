@@ -1,6 +1,6 @@
 # Release Status
 
-> 更新时间：2026-11-30 · 基线：V96（待提交）· 分支：codex/system-closure-20261106 · 上一次 Linux CI：46140500379
+> 更新时间：2026-11-30 · 基线：V97（待提交）· 分支：codex/system-closure-20261106 · 上一次 Linux CI：46140500379
 
 ## 结论
 
@@ -21,6 +21,11 @@
   [architecture/ENTERPRISE-DOMAIN-MODELS.md](architecture/ENTERPRISE-DOMAIN-MODELS.md)。
 - V96 复审补强：前端管理页可达、关键领域属性按类型校验、规则按站点隔离、关系有效期参与查询、
   关系/规则支持更新、对象版本 CAS 原子化、事件对象与站点一致性校验；相关后端集成回归 9/9 通过。
+- V97 领域能力引擎：市场清算、总账过账与红字冲销、控制联锁、OTA 下载协议、数据质量检测、
+  多能源热力与平衡、AI 特征/训练/分流/漂移、外部系统同步与回调验签八项能力落地为可计算引擎，
+  配套 V97 迁移（market_clearing_result / gl_account / gl_accounting_period / gl_entry /
+  ota_download_session / data_quality_finding / integration_sync_job）、REST 接口与平台页面
+  `/admin/domain-capabilities`；安全联锁已接入命令下发链路并有阻断回归。
 
 ## 验收执行包
 
@@ -37,6 +42,7 @@
 | 容量/高可用 | 未验收 | 合同峰值压测、节点故障演练、双实例或托管高可用形态确认。 |
 | 安全门禁 | 部分 | 补 SAST、SCA/SBOM、secret scanning、覆盖率阈值和告警阻断。 |
 | 企业领域模型现场化 | 未验收 | V96 模型基座已回归；真实资产拓扑、市场接口、ERP/总账、SCADA/DCS 与 OTA Agent 需现场接入验收。 |
+| 领域能力现场参数 | 未验收 | V97 引擎已回归；市场基线与考核参数、热力焓值口径、OTA 设备侧 Agent、AI 训练平台需按项目接入与标定。 |
 
 ## 已知限制
 

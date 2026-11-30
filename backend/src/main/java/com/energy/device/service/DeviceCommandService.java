@@ -76,6 +76,10 @@ public class DeviceCommandService {
     @Autowired(required = false)
     private CommandTransmitter commandTransmitter;
 
+    /** 安全联锁守卫（enterprise 域提供实现；未装配时不做联锁判定，保持既有行为） */
+    @Autowired(required = false)
+    private CommandGuard commandGuard;
+
     public DeviceCommandService(DeviceCommandLogMapper commandLogMapper,
                                 DeviceInstanceService deviceInstanceService,
                                 CommandEncoder commandEncoder,
@@ -103,6 +107,17 @@ public class DeviceCommandService {
         if (!"online".equals(device.getStatus())) {
             metrics.commandSent("rejected");
             throw new BusinessException("设备当前不在线，禁止下发: " + device.getStatus());
+        }
+
+        // 安全联锁门禁：领域模型中配置的联锁条件不满足时拒绝下发（不写命令日志）
+        if (commandGuard != null && device.getSiteId() != null) {
+            Map<String, Object> context = new java.util.HashMap<>();
+            context.put("deviceId", deviceId);
+            context.put("sn", device.getSn());
+            context.put("status", device.getStatus());
+            context.put("productId", device.getProductId());
+            context.put("functionCode", req.getFunctionCode());
+            commandGuard.requireAllowed(device.getSiteId(), deviceId, context);
         }
 
         int timeoutMs = req.getTimeoutMs() != null ? req.getTimeoutMs() : defaultTimeoutMs;

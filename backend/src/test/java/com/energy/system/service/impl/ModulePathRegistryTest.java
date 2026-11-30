@@ -46,7 +46,9 @@ class ModulePathRegistryTest {
             // V46
             "/compute/points",
             // V96
-            "/admin/enterprise-models");
+            "/admin/enterprise-models",
+            // V97
+            "/admin/domain-capabilities");
 
     @Test
     @DisplayName("种子全部 C 菜单路径都能解析出模块（漏登记即失败）")

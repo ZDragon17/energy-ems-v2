@@ -86,3 +86,136 @@ export function saveDomainRule(data: DomainRule) {
 export function recordDomainEvent(data: DomainEvent) {
   return request.post<unknown, DomainEvent>('/enterprise/events', data)
 }
+
+export interface MarketClearing {
+  id?: number
+  siteId: number
+  period: string
+  market: string
+  product: string
+  baselineMethod: string
+  baselineSamples: number[]
+  scheduledKwh: number
+  measuredKwh: number
+  deadbandKwh: number
+  penaltyCoefficient: number
+  capacityObligationKw?: number
+  capacityPricePerKw?: number
+}
+
+export interface GlEntry {
+  id?: number
+  entryNo: string
+  accountCode: string
+  direction: string
+  amount: number
+  baseAmount?: number
+  status?: string
+}
+
+export interface OtaSession {
+  id?: number
+  sn: string
+  firmwareCode: string
+  version: string
+  totalSize: number
+  transferredBytes: number
+  resumeOffset: number
+  status: string
+}
+
+export interface DataQualityFinding {
+  id?: number
+  metric: string
+  kind: string
+  severity: string
+  status: string
+  deviationScore?: number
+}
+
+export interface IntegrationSyncJob {
+  id?: number
+  systemCode: string
+  resource: string
+  idempotencyKey: string
+  status: string
+  attempts?: number
+  nextRetryAt?: string
+  lastError?: string
+}
+
+export function clearMarket(data: MarketClearing) {
+  return request.post<unknown, MarketClearing>('/enterprise/market/clearings', data)
+}
+
+export function listMarketClearings(siteId: number, period: string) {
+  return request.get<unknown, MarketClearing[]>('/enterprise/market/clearings', { params: { siteId, period } })
+}
+
+export function createGlAccount(data: { code: string; name: string; accountType: string }) {
+  return request.post<unknown, unknown>('/enterprise/finance/accounts', data)
+}
+
+export function listGlAccounts() {
+  return request.get<unknown, unknown[]>('/enterprise/finance/accounts')
+}
+
+export function openGlPeriod(siteId: number, period: string) {
+  return request.post<unknown, unknown>('/enterprise/finance/periods', {}, { params: { siteId, period } })
+}
+
+export function closeGlPeriod(siteId: number, period: string) {
+  return request.post<unknown, unknown>('/enterprise/finance/periods/close', {}, { params: { siteId, period } })
+}
+
+export function postGlEntry(data: Record<string, unknown>) {
+  return request.post<unknown, GlEntry[]>('/enterprise/finance/entries', data)
+}
+
+export function listGlEntries(siteId: number, period: string) {
+  return request.get<unknown, GlEntry[]>('/enterprise/finance/entries', { params: { siteId, period } })
+}
+
+export function planOtaSession(data: Record<string, unknown>) {
+  return request.post<unknown, OtaSession>('/enterprise/ota/sessions', data)
+}
+
+export function listOtaSessions(siteId: number, sn: string) {
+  return request.get<unknown, OtaSession[]>('/enterprise/ota/sessions', { params: { siteId, sn } })
+}
+
+export function detectDataQuality(data: Record<string, unknown>) {
+  return request.post<unknown, DataQualityFinding>('/enterprise/data-quality/findings', data)
+}
+
+export function listDataQualityFindings(siteId: number) {
+  return request.get<unknown, DataQualityFinding[]>('/enterprise/data-quality/findings', { params: { siteId } })
+}
+
+export function computeEnergyBalance(data: Record<string, unknown>) {
+  return request.post<unknown, Record<string, unknown>>('/enterprise/energy/balance', data)
+}
+
+export function transitionTraining(data: Record<string, unknown>) {
+  return request.post<unknown, Record<string, unknown>>('/enterprise/ai/training/transition', data)
+}
+
+export function assignExperiment(data: Record<string, unknown>) {
+  return request.post<unknown, Record<string, unknown>>('/enterprise/ai/experiments/assign', data)
+}
+
+export function monitorModelDrift(data: Record<string, unknown>) {
+  return request.post<unknown, Record<string, unknown>>('/enterprise/ai/models/drift', data)
+}
+
+export function createSyncJob(data: Record<string, unknown>) {
+  return request.post<unknown, IntegrationSyncJob>('/enterprise/integration/jobs', data)
+}
+
+export function listSyncJobs(siteId: number, systemCode?: string) {
+  return request.get<unknown, IntegrationSyncJob[]>('/enterprise/integration/jobs', { params: { siteId, systemCode } })
+}
+
+export function checkInterlock(siteId: number, deviceId?: number) {
+  return request.get<unknown, Record<string, unknown>>('/enterprise/control/interlock/check', { params: { siteId, deviceId } })
+}

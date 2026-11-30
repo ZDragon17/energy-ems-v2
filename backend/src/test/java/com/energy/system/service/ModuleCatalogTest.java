@@ -31,7 +31,8 @@ class ModuleCatalogTest {
             "/compute/points");
 
     private static final List<String> ENTERPRISE_C_PATHS = List.of(
-            "/admin/enterprise-models");
+            "/admin/enterprise-models",
+            "/admin/domain-capabilities");
 
     @Test
     @DisplayName("种子全部 C 菜单路径都能被 ModuleCatalog.moduleOf 解析")

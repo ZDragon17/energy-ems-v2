@@ -72,7 +72,10 @@ class LicenseServiceTest {
     @DisplayName("篡改签名被拒")
     void tamperedSignatureRejected() {
         String code = service.generate(7L, List.of("storage"), LocalDate.now().plusYears(1));
-        String tampered = code.substring(0, code.length() - 2) + "xx";
+        // 末位改成必定不同的字符：原先固定追加 "xx"，当原码末两位恰为 "xx" 时
+        // 篡改后与原码完全相同，断言会随机失效（概率随签名字符集而定）。
+        char last = code.charAt(code.length() - 1);
+        String tampered = code.substring(0, code.length() - 1) + (last == 'a' ? 'b' : 'a');
         assertThrows(com.energy.common.exception.BusinessException.class,
                 () -> service.activate(7L, tampered));
     }

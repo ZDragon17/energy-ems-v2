@@ -152,7 +152,29 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Void> handleUnreadable(HttpMessageNotReadableException e) {
-        return Result.fail(400, "请求体格式错误（JSON 解析失败）");
+        String reason = rootReason(e);
+        log.warn("event=req.body.unreadable reason={}", reason);
+        return Result.fail(400, "请求体格式错误（JSON 解析失败）: " + reason);
+    }
+
+    /**
+     * 提取请求体解析失败的最内层原因。
+     *
+     * <p>此前该分支直接吞掉 cause，生产上「JSON 解析失败」无法定位到具体字段
+     * （类型不符 / 日期格式 / 枚举非法等），只能靠猜。这里取最内层异常消息并截断，
+     * 便于接口返回与日志都能直接看出问题点。</p>
+     */
+    private String rootReason(Throwable error) {
+        Throwable current = error;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        if (message == null || message.isBlank()) {
+            return current.getClass().getSimpleName();
+        }
+        String single = message.replaceAll("\\s+", " ").trim();
+        return single.length() <= 160 ? single : single.substring(0, 160);
     }
 
     /**

@@ -174,6 +174,12 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'admin', title: '企业领域模型', icon: 'Connection', roles: ['admin'], superOnly: true, keepAlive: true }
       },
       {
+        path: 'admin/domain-capabilities',
+        name: 'AdminDomainCapabilities',
+        component: () => import('@/views/admin/DomainCapabilities.vue'),
+        meta: { module: 'admin', title: '领域能力引擎', icon: 'Operation', roles: ['admin'], superOnly: true, keepAlive: true }
+      },
+      {
         // 产品目录上游维度（V65）：设备类型 + 厂商品牌共享目录维护面（写仅超管）
         path: 'admin/device-types',
         name: 'AdminDeviceTypes',

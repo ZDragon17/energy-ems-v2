@@ -57,9 +57,12 @@ public final class DomainSchemaValidator {
                     text("period", true, 7, 7), enums("status", true, "open", "closed"))),
 
             Map.entry("control/interlock", List.of(
-                    text("condition", true, 1, 255), enums("action", true, "allow", "block"))),
+                    text("field", true, 1, 128),
+                    enums("operator", true, "equals", "not_equals", "gt", "gte", "lt", "lte", "in"),
+                    text("expected", true, 1, 255),
+                    enums("action", true, "allow", "block"))),
             Map.entry("control/device_capability", List.of(
-                    number("maxKw", true, 0, null), number("minIntervalSec", true, 0, null))),
+                    number("deviceId", true, 0, null))),
             Map.entry("control/batch_plan", List.of(
                     text("name", true, 1, 128), text("strategy", true, 1, 128))),
 
