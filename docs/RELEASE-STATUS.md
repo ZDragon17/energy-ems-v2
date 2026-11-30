@@ -19,6 +19,8 @@
   统一承载，`/api/enterprise/**` 与 `/admin/enterprise-models` 已接入模块门禁。
   这是**可配置骨架**，现场协议、机构接口和业务参数仍需按项目接入，详见
   [architecture/ENTERPRISE-DOMAIN-MODELS.md](architecture/ENTERPRISE-DOMAIN-MODELS.md)。
+- V96 复审补强：前端管理页可达、关键领域属性按类型校验、规则按站点隔离、关系有效期参与查询、
+  关系/规则支持更新、对象版本 CAS 原子化、事件对象与站点一致性校验；相关后端集成回归 9/9 通过。
 
 ## 验收执行包
 

@@ -168,6 +168,12 @@ const routes: RouteRecordRaw[] = [
         meta: { module: 'admin', title: '充电桩(OCPP)', icon: 'ChargingStation', roles: ['admin'], superOnly: true, keepAlive: true }
       },
       {
+        path: 'admin/enterprise-models',
+        name: 'AdminEnterpriseModels',
+        component: () => import('@/views/admin/EnterpriseModels.vue'),
+        meta: { module: 'admin', title: '企业领域模型', icon: 'Connection', roles: ['admin'], superOnly: true, keepAlive: true }
+      },
+      {
         // 产品目录上游维度（V65）：设备类型 + 厂商品牌共享目录维护面（写仅超管）
         path: 'admin/device-types',
         name: 'AdminDeviceTypes',

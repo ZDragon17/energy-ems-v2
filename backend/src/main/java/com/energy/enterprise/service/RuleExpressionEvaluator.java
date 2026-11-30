@@ -17,6 +17,46 @@ public final class RuleExpressionEvaluator {
     private RuleExpressionEvaluator() {
     }
 
+    /** 校验表达式结构，未知条件直接拒绝，避免配置错误静默不命中。 */
+    @SuppressWarnings("unchecked")
+    public static void validate(Map<String, Object> expression) {
+        if (expression == null || expression.isEmpty()) {
+            throw new com.energy.common.exception.BusinessException("规则表达式不能为空");
+        }
+        if (expression.containsKey("all") || expression.containsKey("any")) {
+            Object children = expression.containsKey("all") ? expression.get("all") : expression.get("any");
+            if (!(children instanceof List<?> list) || list.isEmpty()) {
+                throw new com.energy.common.exception.BusinessException("all/any 必须是非空数组");
+            }
+            for (Object child : list) {
+                if (!(child instanceof Map<?, ?>)) {
+                    throw new com.energy.common.exception.BusinessException("条件必须是对象");
+                }
+                validate((Map<String, Object>) child);
+            }
+            return;
+        }
+        if (expression.containsKey("not")) {
+            Object child = expression.get("not");
+            if (!(child instanceof Map<?, ?>)) {
+                throw new com.energy.common.exception.BusinessException("not 必须是规则对象");
+            }
+            validate((Map<String, Object>) child);
+            return;
+        }
+        if (!expression.containsKey("field")
+                || !(expression.containsKey("equals") || expression.containsKey("exceeds")
+                        || expression.containsKey("in"))) {
+            throw new com.energy.common.exception.BusinessException("未知规则条件: " + expression.keySet());
+        }
+        if (expression.containsKey("equals") && expression.containsKey("exceeds")) {
+            throw new com.energy.common.exception.BusinessException("equals 与 exceeds 不能同时存在");
+        }
+        if (expression.containsKey("in") && !(expression.get("in") instanceof List<?>)) {
+            throw new com.energy.common.exception.BusinessException("in 必须是数组");
+        }
+    }
+
     /** 求值结果。 */
     public record RuleEvaluation(boolean matched, String reason) {
     }

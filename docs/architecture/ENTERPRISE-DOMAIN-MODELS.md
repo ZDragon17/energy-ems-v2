@@ -1,6 +1,6 @@
 # 企业能源领域模型基座
 
-> 更新时间：2026-11-30 · 基线：V96 · 状态：可配置骨架 / 已入自动化回归
+> 更新时间：2026-11-30 · 基线：V96 · 状态：可配置骨架，核心写入边界已收紧并纳入回归
 
 ## 1. 背景与边界
 
@@ -27,6 +27,10 @@ V96 把这些缺口收敛为一套可扩展的**领域模型基座**：
 `attributes`/`expression`/`payload` 均为 PostgreSQL `jsonb`。规则表达式只支持
 `all/any/not/equals/exceeds/in`，**不执行脚本、不反射调用 Bean**，避免把规则配置变成远程代码执行入口。
 
+已登记对象与关系类型按类型校验必填字段和值域，例如变压器要求 `ratedKva`/`voltageKv`，
+应收应付要求金额、币种和到期日，总账分录要求借贷双方科目。规则表达式在写入前做结构校验，
+未知条件直接拒绝。
+
 ## 3. 九类覆盖
 
 | 缺口 | 本基座的落地方式 | 后续现场接入点 |
@@ -47,14 +51,19 @@ V96 把这些缺口收敛为一套可扩展的**领域模型基座**：
 - `GET/POST/PUT /api/enterprise/objects`：领域对象查询/创建/版本更新。
 - `GET/POST /api/enterprise/relations`：关系图查询/创建。
 - `POST /api/enterprise/rules` + `GET /api/enterprise/rules/evaluate`：规则定义与评估。
+- `PUT /api/enterprise/rules/{id}`：更新规则定义与启用状态。
+- `PUT /api/enterprise/relations/{id}`：更新关系状态与有效期。
 - `POST /api/enterprise/events`：幂等事件登记。
 
 API 归属 `admin` 模块；写操作要求 SUPER_ADMIN/admin 角色；服务层同时校验租户归属与站点可见性。
 平台菜单入口 `/admin/enterprise-models` 由 V96 种子写入 SUPER_ADMIN。
+前端路由 `/admin/enterprise-models` 提供字典查询与领域对象列表/编辑；复杂规则和关系编辑仍走 API。
 
 ## 5. 回归证据
 
 - `DomainTypeCatalogGuardTest`：把九类领域与关键类型固化成源码级门禁，删除条目即失败。
 - `RuleExpressionEvaluatorTest`：组合条件、阈值、集合、脚本注入拒绝。
+- `DomainSchemaValidatorTest`：关键领域类型的必填属性与值域校验。
 - `EnterpriseDomainModelsIT`：真实 PG/Flyway 下验证字典、对象/关系/规则/事件闭环、重复编码 409、
-  未登记类型 400、跨租户 403 与事件幂等。
+  未登记类型 400、跨租户 403、事件幂等、属性校验、规则站点隔离、关系有效期、生命周期更新与版本 CAS。
+- E2E `page-health.spec.ts`：覆盖 `/admin/enterprise-models` 页面可达且无异常。

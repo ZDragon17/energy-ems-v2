@@ -7,7 +7,9 @@ import com.energy.common.exception.BusinessException;
 import com.energy.enterprise.dto.DomainEventRequest;
 import com.energy.enterprise.dto.DomainObjectRequest;
 import com.energy.enterprise.dto.DomainRelationRequest;
+import com.energy.enterprise.dto.DomainRelationUpdateRequest;
 import com.energy.enterprise.dto.DomainRuleRequest;
+import com.energy.enterprise.dto.DomainRuleUpdateRequest;
 import com.energy.enterprise.entity.DomainEvent;
 import com.energy.enterprise.entity.DomainObject;
 import com.energy.enterprise.entity.DomainRelation;
@@ -26,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -67,8 +70,7 @@ public class DomainModelService {
         entity.setDomain(req.getDomain());
         entity.setObjectType(req.getObjectType());
         entity.setCode(req.getCode());
-        entity.setName(req.getName());
-        entity.setAttributes(toJson(req.getAttributes()));
+        validateAndApplyAttributes(entity, req);
         entity.setStatus(req.getStatus() == null ? "active" : req.getStatus());
         entity.setVersion(1);
         entity.setEffectiveFrom(req.getEffectiveFrom());
@@ -94,11 +96,7 @@ public class DomainModelService {
         if (objectType != null && !objectType.isBlank()) {
             query.eq(DomainObject::getObjectType, objectType);
         }
-        if (siteId != null) {
-            query.eq(DomainObject::getSiteId, siteId);
-        } else {
-            applyVisibleSites(query, DomainObject::getSiteId);
-        }
+        query.eq(DomainObject::getSiteId, siteId);
         query.orderByDesc(DomainObject::getId);
         return objectMapper.selectPage(new Page<>(page, size), query);
     }
@@ -112,21 +110,24 @@ public class DomainModelService {
         if (expectedVersion != null && !Objects.equals(expectedVersion, entity.getVersion())) {
             throw new BusinessException(409, "领域对象版本冲突");
         }
+        int expected = expectedVersion == null ? entity.getVersion() : expectedVersion;
         entity.setDomain(req.getDomain());
         entity.setObjectType(req.getObjectType());
         entity.setCode(req.getCode());
-        entity.setName(req.getName());
-        entity.setAttributes(toJson(req.getAttributes()));
+        validateAndApplyAttributes(entity, req);
         entity.setStatus(req.getStatus() == null ? "active" : req.getStatus());
         entity.setEffectiveFrom(req.getEffectiveFrom());
         entity.setEffectiveTo(req.getEffectiveTo());
-        entity.setVersion(entity.getVersion() + 1);
         entity.setUpdateTime(LocalDateTime.now());
         try {
-            objectMapper.updateById(entity);
+            int updated = objectMapper.updateWithVersion(entity, currentTenantId(), expected);
+            if (updated == 0) {
+                throw new BusinessException(409, "领域对象版本冲突");
+            }
         } catch (DuplicateKeyException e) {
             throw new BusinessException(409, "领域对象编码已存在");
         }
+        entity.setVersion(expected + 1);
         return entity;
     }
 
@@ -156,6 +157,7 @@ public class DomainModelService {
         relation.setRelationType(req.getRelationType());
         relation.setFromObjectId(req.getFromObjectId());
         relation.setToObjectId(req.getToObjectId());
+        DomainSchemaValidator.validateRelation(req.getDomain(), req.getRelationType(), req.getAttributes());
         relation.setAttributes(toJson(req.getAttributes()));
         relation.setStatus("active");
         relation.setValidFrom(req.getValidFrom());
@@ -181,8 +183,36 @@ public class DomainModelService {
                 .eq(DomainRelation::getDomain, domain)
                 .eq(inbound ? DomainRelation::getToObjectId : DomainRelation::getFromObjectId, objectId)
                 .eq(DomainRelation::getStatus, "active")
+                .and(wrapper -> wrapper.isNull(DomainRelation::getValidFrom)
+                        .or().le(DomainRelation::getValidFrom, LocalDate.now()))
+                .and(wrapper -> wrapper.isNull(DomainRelation::getValidTo)
+                        .or().ge(DomainRelation::getValidTo, LocalDate.now()))
                 .orderByDesc(DomainRelation::getId);
         return relationMapper.selectList(query);
+    }
+
+    /** 更新关系状态、属性和有效期。 */
+    public DomainRelation updateRelation(Long id, DomainRelationUpdateRequest req) {
+        if (req == null) {
+            throw new BusinessException("请求不能为空");
+        }
+        DomainRelation relation = requireRelation(id);
+        requireSiteOwnedVisible(relation.getSiteId());
+        if (req.getValidFrom() != null && req.getValidTo() != null
+                && req.getValidFrom().isAfter(req.getValidTo())) {
+            throw new BusinessException("validFrom 不能晚于 validTo");
+        }
+        DomainSchemaValidator.validateRelation(relation.getDomain(), relation.getRelationType(), req.getAttributes());
+        if (req.getAttributes() != null) {
+            relation.setAttributes(toJson(req.getAttributes()));
+        }
+        if (req.getStatus() != null) {
+            relation.setStatus(req.getStatus());
+        }
+        relation.setValidFrom(req.getValidFrom());
+        relation.setValidTo(req.getValidTo());
+        relationMapper.updateById(relation);
+        return relation;
     }
 
     /** 创建声明式规则。 */
@@ -199,6 +229,7 @@ public class DomainModelService {
         rule.setRuleType(req.getRuleType());
         rule.setCode(req.getCode());
         rule.setName(req.getName() == null ? req.getCode() : req.getName());
+        validateExpression(req.getExpression());
         rule.setExpression(toJson(req.getExpression()));
         rule.setSeverity(req.getSeverity() == null ? "info" : req.getSeverity());
         rule.setEnabled(req.getEnabled() == null || req.getEnabled());
@@ -223,6 +254,8 @@ public class DomainModelService {
                 .eq(DomainRule::getTenantId, currentTenantId())
                 .eq(DomainRule::getDomain, domain)
                 .eq(DomainRule::getRuleType, ruleType)
+                .and(wrapper -> wrapper.isNull(DomainRule::getSiteId)
+                        .or().eq(DomainRule::getSiteId, object.getSiteId()))
                 .eq(DomainRule::getEnabled, true)
                 .orderByAsc(DomainRule::getId));
         Map<String, Object> attributes = fromJson(object.getAttributes());
@@ -241,6 +274,32 @@ public class DomainModelService {
         }).toList();
     }
 
+    /** 更新规则定义或启用状态。 */
+    public DomainRule updateRule(Long id, DomainRuleUpdateRequest req) {
+        if (req == null) {
+            throw new BusinessException("请求不能为空");
+        }
+        DomainRule rule = requireRule(id);
+        requireSiteOwnedVisible(rule.getSiteId());
+        if (req.getName() != null) {
+            rule.setName(req.getName());
+        }
+        if (req.getExpression() != null) {
+            validateExpression(req.getExpression());
+            rule.setExpression(toJson(req.getExpression()));
+        }
+        if (req.getSeverity() != null) {
+            rule.setSeverity(req.getSeverity());
+        }
+        if (req.getEnabled() != null) {
+            rule.setEnabled(req.getEnabled());
+        }
+        rule.setVersion(rule.getVersion() + 1);
+        rule.setUpdateTime(LocalDateTime.now());
+        ruleMapper.updateById(rule);
+        return rule;
+    }
+
     /** 登记领域事件；eventKey 重复返回原事件（幂等 200，不重复审计）。 */
     public DomainEvent recordEvent(DomainEventRequest req) {
         if (req == null || req.getDomain() == null || req.getEventType() == null || req.getEventKey() == null) {
@@ -248,7 +307,12 @@ public class DomainModelService {
         }
         requireType(req.getDomain(), "event", req.getEventType());
         requireSiteOwnedVisible(req.getSiteId());
-        requireSiteOwnedVisible(objectSite(req.getObjectId()));
+        if (req.getObjectId() != null) {
+            Long objectSite = objectSite(req.getObjectId());
+            if (!Objects.equals(objectSite, req.getSiteId())) {
+                throw new BusinessException(400, "事件对象不归属事件站点");
+            }
+        }
         DomainEvent existing = eventMapper.selectOne(new LambdaQueryWrapper<DomainEvent>()
                 .eq(DomainEvent::getTenantId, currentTenantId())
                 .eq(DomainEvent::getEventType, req.getEventType())
@@ -335,19 +399,27 @@ public class DomainModelService {
         return object;
     }
 
+    private DomainRelation requireRelation(Long id) {
+        DomainRelation relation = relationMapper.selectById(id);
+        if (relation == null || !Objects.equals(relation.getTenantId(), currentTenantId())) {
+            throw new BusinessException(404, "领域关系不存在");
+        }
+        return relation;
+    }
+
+    private DomainRule requireRule(Long id) {
+        DomainRule rule = ruleMapper.selectById(id);
+        if (rule == null || !Objects.equals(rule.getTenantId(), currentTenantId())) {
+            throw new BusinessException(404, "领域规则不存在");
+        }
+        return rule;
+    }
+
     private Long objectSite(Long objectId) {
         if (objectId == null) {
             throw new BusinessException("objectId 不能为空");
         }
         return requireObject(objectId).getSiteId();
-    }
-
-    private <T> void applyVisibleSites(LambdaQueryWrapper<T> query,
-                                       com.baomidou.mybatisplus.core.toolkit.support.SFunction<T, ?> field) {
-        Set<Long> visible = TenantContext.getVisibleSiteIds();
-        if (visible != null) {
-            query.in(field, visible.isEmpty() ? Set.of(-1L) : visible);
-        }
     }
 
     private String toJson(Map<String, Object> value) {
@@ -395,5 +467,18 @@ public class DomainModelService {
         if (site == null || !Objects.equals(site.getTenantId(), currentTenantId())) {
             throw new BusinessException(403, "无权访问站点: " + siteId);
         }
+    }
+
+    private void validateAndApplyAttributes(DomainObject entity, DomainObjectRequest req) {
+        DomainSchemaValidator.validateObject(req.getDomain(), req.getObjectType(), req.getAttributes());
+        entity.setName(req.getName());
+        entity.setAttributes(toJson(req.getAttributes()));
+    }
+
+    private void validateExpression(Map<String, Object> expression) {
+        if (expression == null || expression.isEmpty()) {
+            throw new BusinessException("规则表达式不能为空");
+        }
+        RuleExpressionEvaluator.validate(expression);
     }
 }

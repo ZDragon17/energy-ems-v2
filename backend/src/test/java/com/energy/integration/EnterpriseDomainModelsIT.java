@@ -69,9 +69,24 @@ class EnterpriseDomainModelsIT extends AccessITBase {
                 "attributes", attrs);
     }
 
+    private int create(String domain, String type, String code, Map<String, Object> attrs) {
+        ResponseEntity<Map> response = post("/api/enterprise/objects",
+                objectBody(domain, type, code, attrs), adminToken);
+        return code(response);
+    }
+
     private long createObject(String domain, String type, String code, Map<String, Object> attrs) {
         ResponseEntity<Map> response = post("/api/enterprise/objects",
                 objectBody(domain, type, code, attrs), adminToken);
+        assertEquals(0, code(response), "创建对象失败: " + response.getBody());
+        return ((Number) ((Map<?, ?>) response.getBody().get("data")).get("id")).longValue();
+    }
+
+    private long createObjectAtSite(long targetSiteId, String domain, String type, String code,
+                                    Map<String, Object> attrs) {
+        Map<String, Object> payload = new java.util.HashMap<>(objectBody(domain, type, code, attrs));
+        payload.put("siteId", targetSiteId);
+        ResponseEntity<Map> response = post("/api/enterprise/objects", payload, adminToken);
         assertEquals(0, code(response), "创建对象失败: " + response.getBody());
         return ((Number) ((Map<?, ?>) response.getBody().get("data")).get("id")).longValue();
     }
@@ -140,9 +155,11 @@ class EnterpriseDomainModelsIT extends AccessITBase {
     @Test
     @DisplayName("领域对象重复编码 409 + 未登记类型 400")
     void duplicateAndUnknownTypeGuards() {
-        createObject("finance", "receivable", "AR-9701", Map.of("amount", 100));
+        Map<String, Object> receivable = Map.of(
+                "amount", 100, "currency", "CNY", "dueDate", "2026-12-31");
+        createObject("finance", "receivable", "AR-9701", receivable);
         assertEquals(409, code(post("/api/enterprise/objects",
-                objectBody("finance", "receivable", "AR-9701", Map.of("amount", 100)), adminToken)));
+                objectBody("finance", "receivable", "AR-9701", receivable), adminToken)));
         assertEquals(400, code(post("/api/enterprise/objects", Map.of(
                 "siteId", SITE_ID, "domain", "finance", "objectType", "unknown",
                 "code", "AR-9702", "name", "AR-9702", "attributes", Map.of()), adminToken)));
@@ -177,5 +194,99 @@ class EnterpriseDomainModelsIT extends AccessITBase {
                 "eventKey", "clear-2026-11-30-002",
                 "payload", Map.of());
         assertEquals(403, code(post("/api/enterprise/events", crossSite, adminToken)));
+    }
+
+    @Test
+    @DisplayName("领域属性按类型校验，缺失必填属性被拒绝")
+    void typedAttributeValidation() {
+        assertEquals(400, code(post("/api/enterprise/objects", objectBody("asset", "transformer", "TR-BAD",
+                Map.of("ratedKva", 100)), adminToken)));
+        assertEquals(0, create("asset", "transformer", "TR-OK", Map.of("ratedKva", 100, "voltageKv", 10)));
+    }
+
+    @Test
+    @DisplayName("规则只评估同站点或全局规则")
+    void ruleSiteScope() {
+        long objectId = createObject("asset", "transformer", "TR-SCOPE",
+                Map.of("ratedKva", 2000, "voltageKv", 10));
+        ResponseEntity<Map> siteRule = post("/api/enterprise/rules", Map.of(
+                "siteId", SITE_ID,
+                "domain", "asset",
+                "ruleType", "topology_integrity",
+                "code", "scope-site",
+                "name", "本站点规则",
+                "expression", Map.of("field", "ratedKva", "exceeds", 1000)), adminToken);
+        assertEquals(0, code(siteRule));
+
+        ResponseEntity<Map> otherSiteRule = post("/api/enterprise/rules", Map.of(
+                "siteId", OTHER_SITE_ID,
+                "domain", "asset",
+                "ruleType", "topology_integrity",
+                "code", "scope-other",
+                "name", "其他站点规则",
+                "expression", Map.of("field", "ratedKva", "exceeds", 1)), adminToken);
+        assertEquals(0, code(otherSiteRule));
+
+        ResponseEntity<Map> evaluated = get("/api/enterprise/rules/evaluate?domain=asset"
+                + "&ruleType=topology_integrity&objectId=" + objectId, adminToken);
+        assertEquals(0, code(evaluated));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> results = (List<Map<String, Object>>) evaluated.getBody().get("data");
+        assertEquals(1, results.size());
+        assertEquals("scope-site", results.get(0).get("code"));
+    }
+
+    @Test
+    @DisplayName("过期关系不参与查询，关系可停用")
+    void relationValidityAndLifecycle() {
+        long from = createObject("asset", "transformer", "TR-REL", Map.of("ratedKva", 100, "voltageKv", 10));
+        long to = createObject("asset", "breaker", "BR-REL",
+                Map.of("status", "closed", "operations", 1));
+        ResponseEntity<Map> created = post("/api/enterprise/relations", Map.of(
+                "domain", "asset",
+                "relationType", "electrical_connection",
+                "fromObjectId", from,
+                "toObjectId", to,
+                "attributes", Map.of("phase", "ABC"),
+                "validFrom", "2020-01-01",
+                "validTo", "2020-12-31"), adminToken);
+        assertEquals(0, code(created));
+        long relationId = ((Number) ((Map<?, ?>) created.getBody().get("data")).get("id")).longValue();
+
+        ResponseEntity<Map> before = get("/api/enterprise/relations?domain=asset&objectId=" + from, adminToken);
+        assertEquals(0, code(before));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> empty = (List<Map<String, Object>>) before.getBody().get("data");
+        assertEquals(0, empty.size());
+
+        ResponseEntity<Map> retired = put("/api/enterprise/relations/" + relationId,
+                Map.of("status", "retired"), adminToken);
+        assertEquals(0, code(retired));
+        assertEquals("retired", ((Map<?, ?>) retired.getBody().get("data")).get("status"));
+    }
+
+    @Test
+    @DisplayName("版本 CAS 冲突返回 409")
+    void optimisticVersionConflict() {
+        long id = createObject("asset", "transformer", "TR-CAS", Map.of("ratedKva", 100, "voltageKv", 10));
+        Map<String, Object> payload = objectBody("asset", "transformer", "TR-CAS",
+                Map.of("ratedKva", 200, "voltageKv", 10));
+        assertEquals(0, code(put("/api/enterprise/objects/" + id + "?expectedVersion=1", payload, adminToken)));
+        assertEquals(409, code(put("/api/enterprise/objects/" + id + "?expectedVersion=1", payload, adminToken)));
+    }
+
+    @Test
+    @DisplayName("事件对象与事件站点不一致返回 400")
+    void eventObjectSiteMismatch() {
+        long objectId = createObjectAtSite(OTHER_SITE_ID, "market", "ancillary_service", "REG-OTHER",
+                Map.of("market", "ISO", "product", "reserve"));
+        Map<String, Object> event = Map.of(
+                "siteId", SITE_ID,
+                "domain", "market",
+                "eventType", "market_clearing",
+                "objectId", objectId,
+                "eventKey", "mismatch-001",
+                "payload", Map.of());
+        assertEquals(400, code(post("/api/enterprise/events", event, adminToken)));
     }
 }

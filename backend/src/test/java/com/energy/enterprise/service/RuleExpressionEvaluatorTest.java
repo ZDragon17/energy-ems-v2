@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -51,5 +52,16 @@ class RuleExpressionEvaluatorTest {
     void unknownConditionRejected() {
         assertFalse(RuleExpressionEvaluator.evaluate(
                 Map.of("script", "Runtime.getRuntime().halt(1)"), attributes).matched());
+        assertThrows(com.energy.common.exception.BusinessException.class,
+                () -> RuleExpressionEvaluator.validate(Map.of("script", "Runtime.getRuntime().halt(1)")));
+    }
+
+    @Test
+    @DisplayName("空表达式与非法 all 数组在定义阶段被拒绝")
+    void invalidExpressionRejected() {
+        assertThrows(com.energy.common.exception.BusinessException.class,
+                () -> RuleExpressionEvaluator.validate(Map.of()));
+        assertThrows(com.energy.common.exception.BusinessException.class,
+                () -> RuleExpressionEvaluator.validate(Map.of("all", "not-an-array")));
     }
 }

@@ -7,7 +7,9 @@ import com.energy.common.result.Result;
 import com.energy.enterprise.dto.DomainEventRequest;
 import com.energy.enterprise.dto.DomainObjectRequest;
 import com.energy.enterprise.dto.DomainRelationRequest;
+import com.energy.enterprise.dto.DomainRelationUpdateRequest;
 import com.energy.enterprise.dto.DomainRuleRequest;
+import com.energy.enterprise.dto.DomainRuleUpdateRequest;
 import com.energy.enterprise.entity.DomainEvent;
 import com.energy.enterprise.entity.DomainObject;
 import com.energy.enterprise.entity.DomainRelation;
@@ -75,6 +77,13 @@ public class DomainModelController {
         return Result.success(domainModelService.createRelation(req));
     }
 
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PutMapping("/relations/{id}")
+    public Result<DomainRelation> updateRelation(@PathVariable Long id,
+                                                 @RequestBody DomainRelationUpdateRequest req) {
+        return Result.success(domainModelService.updateRelation(id, req));
+    }
+
     @GetMapping("/relations")
     public Result<List<DomainRelation>> relations(@RequestParam String domain,
                                                   @RequestParam Long objectId,
@@ -86,6 +95,12 @@ public class DomainModelController {
     @PostMapping("/rules")
     public Result<DomainRule> createRule(@RequestBody DomainRuleRequest req) {
         return Result.success(domainModelService.createRule(req));
+    }
+
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @PutMapping("/rules/{id}")
+    public Result<DomainRule> updateRule(@PathVariable Long id, @RequestBody DomainRuleUpdateRequest req) {
+        return Result.success(domainModelService.updateRule(id, req));
     }
 
     @GetMapping("/rules/evaluate")
