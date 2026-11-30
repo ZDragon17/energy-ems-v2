@@ -22,6 +22,7 @@
 |---|---|
 | [RELEASE-STATUS.md](RELEASE-STATUS.md) | 发布状态、CI 证据、上线边界与剩余风险 |
 | [architecture/ARCHITECTURE-OVERVIEW.md](architecture/ARCHITECTURE-OVERVIEW.md) | 架构分层、模块边界与协议链路 |
+| [architecture/ENTERPRISE-DOMAIN-MODELS.md](architecture/ENTERPRISE-DOMAIN-MODELS.md) | V96 企业能源领域模型基座：九类缺口的对象/关系/规则/事件覆盖与边界 |
 | [protocol/PROTOCOL-STANDARDS.md](protocol/PROTOCOL-STANDARDS.md) | MQTT/Modbus/IEC104/SunSpec/OCPP 接入口径 |
 | [operations/platform-ops.md](operations/platform-ops.md) | 部署、备份、恢复与平台运维 |
 | [operations/HORIZONTAL-SCALE.md](operations/HORIZONTAL-SCALE.md) | 双实例运行口径与验收 |

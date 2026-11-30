@@ -30,10 +30,16 @@ class ModuleCatalogTest {
             "/carbon", "/demand", "/oneline", "/oneline-view",
             "/compute/points");
 
+    private static final List<String> ENTERPRISE_C_PATHS = List.of(
+            "/admin/enterprise-models");
+
     @Test
     @DisplayName("种子全部 C 菜单路径都能被 ModuleCatalog.moduleOf 解析")
     void everySeededPathResolves() {
         for (String path : SEEDED_C_PATHS) {
+            assertTrue(ModuleCatalog.moduleOf(path).isPresent(), "菜单路径未登记积木: " + path);
+        }
+        for (String path : ENTERPRISE_C_PATHS) {
             assertTrue(ModuleCatalog.moduleOf(path).isPresent(), "菜单路径未登记积木: " + path);
         }
     }

@@ -1,6 +1,6 @@
 # Release Status
 
-> 更新时间：2026-11-28 · 基线：48fc7fa · 分支：codex/system-closure-20261106 · Linux CI：46140500379
+> 更新时间：2026-11-30 · 基线：V96（待提交）· 分支：codex/system-closure-20261106 · 上一次 Linux CI：46140500379
 
 ## 结论
 
@@ -15,6 +15,10 @@
 - OCPP V94 已补防双计费唯一索引、计费补偿、回执清理、权限收敛和菜单模块登记。
 - V95 影子设备映射层已落地（`shadow_device_mapping` + `/api/revenue/shadow-device-mappings`），
   外部计量系统设备编号与平台设备按口径映射，active 唯一性由部分唯一索引兜底，集成回归通过。
+- V96 企业能源领域模型基座已落地：九类常规 EMS 模型缺口通过 `domain_object/domain_relation/domain_rule/domain_event`
+  统一承载，`/api/enterprise/**` 与 `/admin/enterprise-models` 已接入模块门禁。
+  这是**可配置骨架**，现场协议、机构接口和业务参数仍需按项目接入，详见
+  [architecture/ENTERPRISE-DOMAIN-MODELS.md](architecture/ENTERPRISE-DOMAIN-MODELS.md)。
 
 ## 验收执行包
 
@@ -30,6 +34,7 @@
 | 灾备演练 | 未验收 | 目标环境完成 V94 升级、恢复演练、回退演练，并记录 RTO/RPO。 |
 | 容量/高可用 | 未验收 | 合同峰值压测、节点故障演练、双实例或托管高可用形态确认。 |
 | 安全门禁 | 部分 | 补 SAST、SCA/SBOM、secret scanning、覆盖率阈值和告警阻断。 |
+| 企业领域模型现场化 | 未验收 | V96 模型基座已回归；真实资产拓扑、市场接口、ERP/总账、SCADA/DCS 与 OTA Agent 需现场接入验收。 |
 
 ## 已知限制
 

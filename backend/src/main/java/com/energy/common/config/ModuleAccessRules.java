@@ -72,6 +72,9 @@ public final class ModuleAccessRules {
             pub("/api/auth/profile"),
             // 虚拟电厂
             any("/api/vpp/**", "vpp"),
+            // 企业领域模型（资产拓扑/市场/财务/控制/OTA/数据质量/多能源/AI/外部集成）：
+            // 主数据与规则读写随平台管理模块，读端点另有服务层租户/站点守卫
+            any("/api/enterprise/**", ADMIN),
             // 光储充：概览/营收/储能/充电桩看板；充电定价也在后台站点管理页配置
             any("/api/dashboard/evcs-*", "evcs"),
             any("/api/dashboard/chargers", "evcs"),
