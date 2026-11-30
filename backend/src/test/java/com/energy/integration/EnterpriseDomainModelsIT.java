@@ -288,6 +288,23 @@ class EnterpriseDomainModelsIT extends AccessITBase {
     }
 
     @Test
+    @DisplayName("未填生效日的重复关系被 409 拒绝（空值安全唯一键）")
+    void duplicateRelationWithoutValidFromRejected() {
+        long from = createObject("asset", "transformer", "TR-DUP", Map.of("ratedKva", 100, "voltageKv", 10));
+        long to = createObject("asset", "breaker", "BR-DUP",
+                Map.of("status", "closed", "operations", 1));
+        java.util.function.Supplier<ResponseEntity<Map>> create = () -> post(
+                "/api/enterprise/relations", Map.of(
+                        "domain", "asset",
+                        "relationType", "electrical_connection",
+                        "fromObjectId", from,
+                        "toObjectId", to,
+                        "attributes", Map.of("phase", "ABC")), adminToken);
+        assertEquals(0, code(create.get()));
+        assertEquals(409, code(create.get()), "同一两端、同一生效期间的重复关系应被拒绝");
+    }
+
+    @Test
     @DisplayName("版本 CAS 冲突返回 409")
     void optimisticVersionConflict() {
         long id = createObject("asset", "transformer", "TR-CAS", Map.of("ratedKva", 100, "voltageKv", 10));
