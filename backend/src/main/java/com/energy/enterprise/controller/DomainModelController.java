@@ -51,7 +51,7 @@ public class DomainModelController {
     @GetMapping("/objects")
     public Result<Page<DomainObject>> objects(@RequestParam(required = false) String domain,
                                               @RequestParam(required = false) String objectType,
-                                              @RequestParam(required = false) Long siteId,
+                                              @RequestParam Long siteId,
                                               @RequestParam(defaultValue = "1") long page,
                                               @RequestParam(defaultValue = "20") long size) {
         return Result.success(domainModelService.pageObjects(domain, objectType, siteId, page, size));

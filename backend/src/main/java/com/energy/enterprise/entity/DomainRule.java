@@ -4,10 +4,11 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.energy.common.mybatis.JsonbTypeHandler;
+import com.energy.common.mybatis.JsonbMapTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 /**
  * 声明式领域规则（domain_rule，V96）。
@@ -31,8 +32,9 @@ public class DomainRule {
 
     private String name;
 
-    @TableField(typeHandler = JsonbTypeHandler.class)
-    private String expression;
+    /** 声明式表达式（jsonb ↔ Map） */
+    @TableField(typeHandler = JsonbMapTypeHandler.class)
+    private Map<String, Object> expression;
 
     private String severity;
 

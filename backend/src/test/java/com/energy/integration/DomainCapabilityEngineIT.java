@@ -174,6 +174,68 @@ class DomainCapabilityEngineIT extends AccessITBase {
     }
 
     @Test
+    @DisplayName("数据质量：同一小时内重复检测合并为一条发现项")
+    void dataQualityFindingIsDeduplicated() {
+        Map<String, Object> request = Map.of(
+                "siteId", SITE_ID, "metric", "soc", "kind", "anomaly",
+                "history", List.of(50, 51, 49, 50, 50, 200));
+        assertEquals(0, code(post("/api/enterprise/data-quality/findings", request, adminToken)));
+        assertEquals(0, code(post("/api/enterprise/data-quality/findings", request, adminToken)));
+        Integer findings = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM data_quality_finding WHERE site_id = ? AND metric = 'soc'",
+                Integer.class, SITE_ID);
+        assertEquals(1, findings, "同一窗口的重复检测应合并为一条");
+    }
+
+    @Test
+    @DisplayName("总账：同一科目同方向多行分录可正常过账")
+    void ledgerAcceptsSameAccountSameDirectionLines() {
+        assertEquals(0, code(post("/api/enterprise/finance/accounts", Map.of(
+                "code", "T9002", "name", "测试科目二", "accountType", "asset"), adminToken)));
+        assertEquals(0, code(post("/api/enterprise/finance/periods?siteId=" + SITE_ID
+                + "&period=2026-12", Map.of(), adminToken)));
+        List<Map<String, Object>> lines = List.of(
+                Map.of("accountCode", "T9002", "direction", "debit", "amount", 60),
+                Map.of("accountCode", "T9002", "direction", "debit", "amount", 40),
+                Map.of("accountCode", "T9002", "direction", "credit", "amount", 100));
+        Map<String, Object> posting = Map.of(
+                "siteId", SITE_ID, "period", "2026-12",
+                "entryDate", "2026-12-01", "sourceType", "manual", "lines", lines);
+        ResponseEntity<Map> posted = post("/api/enterprise/finance/entries", posting, adminToken);
+        assertEquals(0, code(posted), String.valueOf(posted.getBody()));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> entries = (List<Map<String, Object>>) posted.getBody().get("data");
+        assertEquals(3, entries.size());
+    }
+
+    @Test
+    @DisplayName("市场清算：重复清算覆盖结果并保留历史快照")
+    void marketClearingKeepsSupersededSnapshot() {
+        Map<String, Object> request = new java.util.LinkedHashMap<>();
+        request.put("siteId", SITE_ID);
+        request.put("period", "2026-10");
+        request.put("market", "ISO");
+        request.put("product", "reserve");
+        request.put("baselineMethod", "simple_average");
+        request.put("baselineSamples", List.of(100, 120, 90, 110, 80, 95));
+        request.put("scheduledKwh", 100);
+        request.put("measuredKwh", 130);
+        request.put("deadbandKwh", 20);
+        request.put("penaltyCoefficient", 0.5);
+        assertEquals(0, code(post("/api/enterprise/market/clearings", request, adminToken)));
+        request.put("measuredKwh", 150);
+        assertEquals(0, code(post("/api/enterprise/market/clearings", request, adminToken)));
+        Integer results = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM market_clearing_result WHERE site_id = ? AND period = '2026-10'",
+                Integer.class, SITE_ID);
+        assertEquals(1, results, "同周期同品种只保留一条清算结果");
+        Integer snapshots = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM domain_event WHERE site_id = ? AND event_type = 'market_clearing'",
+                Integer.class, SITE_ID);
+        assertEquals(1, snapshots, "被覆盖的口径应留痕为领域事件");
+    }
+
+    @Test
     @DisplayName("多能源：焓值、损耗折算与平衡核对")
     void energyBalanceCompute() {
         Map<String, Object> request = Map.of(

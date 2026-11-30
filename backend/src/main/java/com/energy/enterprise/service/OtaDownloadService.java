@@ -135,6 +135,10 @@ public class OtaDownloadService {
         OtaDownloadEngine.RollbackDecision decision = OtaDownloadEngine.autoRollback(
                 request.getSuccessRate(), request.getLatencyPenaltyMs(),
                 request.getMinSuccessRate(), request.getMaxLatencyPenaltyMs());
+        if (!decision.rollback() && !"verified".equals(entity.getStatus())) {
+            throw new BusinessException(409, "会话未通过校验，不能标记完成（当前状态 "
+                    + entity.getStatus() + "）");
+        }
         Map<String, Object> health = Map.of(
                 "successRate", request.getSuccessRate() == null ? BigDecimal.ZERO : request.getSuccessRate(),
                 "latencyPenaltyMs", request.getLatencyPenaltyMs(),

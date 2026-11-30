@@ -25,6 +25,9 @@ public class GlEntry {
 
     private String entryNo;
 
+    /** 凭证内行号（从 1 起）：允许同科目同方向出现多行（V98 纠错） */
+    private Integer lineNo;
+
     private LocalDate entryDate;
 
     private String sourceType;

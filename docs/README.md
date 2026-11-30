@@ -28,6 +28,7 @@
 | [operations/HORIZONTAL-SCALE.md](operations/HORIZONTAL-SCALE.md) | 双实例运行口径与验收 |
 | [operations/ENTERPRISE-ACCEPTANCE-PLAN.md](operations/ENTERPRISE-ACCEPTANCE-PLAN.md) | 企业级验收总包：影子结算、恢复演练与责任闭环 |
 | [product/PRODUCT-CAPABILITY-MATRIX.md](product/PRODUCT-CAPABILITY-MATRIX.md) | 产品能力、自动化证据与生产边界 |
+| [product/SCENE-PACK-BASE-CAPABILITY.md](product/SCENE-PACK-BASE-CAPABILITY.md) | 场景包/场景运行时与本底座的能力对齐、缺口清单与落地路径 |
 | [walkthrough/energy-ems-walkthrough.html](walkthrough/energy-ems-walkthrough.html) | 可分发的完整走查单页（V94 基线） |
 
 ## 维护规则

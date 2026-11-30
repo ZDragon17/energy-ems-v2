@@ -38,6 +38,21 @@ public class FinanceLedgerService {
     private final GlEntryMapper entryMapper;
     private final DomainCapabilitySupport support;
 
+    /** 过账前校验科目存在且启用（防孤儿分录） */
+    private void requireAccounts(List<GeneralLedgerEngine.EntryLine> lines) {
+        java.util.Set<String> codes = new java.util.HashSet<>();
+        for (GeneralLedgerEngine.EntryLine line : lines) {
+            codes.add(line.accountCode());
+        }
+        for (String code : codes) {
+            GlAccount account = accountMapper.selectOne(new LambdaQueryWrapper<GlAccount>()
+                    .eq(GlAccount::getCode, code));
+            if (account == null || !Boolean.TRUE.equals(account.getEnabled())) {
+                throw new BusinessException(400, "总账科目不存在或已停用: " + code);
+            }
+        }
+    }
+
     /** 登记总账科目。 */
     public GlAccount createAccount(DomainCapabilityRequests.GlAccountRequest request) {
         if (request == null || request.getCode() == null || request.getCode().isBlank()) {
@@ -121,14 +136,17 @@ public class FinanceLedgerService {
         }
         GeneralLedgerEngine.PostingResult posting =
                 GeneralLedgerEngine.post(entryNo, request.getEntryDate(), lines);
+        requireAccounts(lines);
         LocalDate entryDate = request.getEntryDate() == null ? LocalDate.now() : request.getEntryDate();
         List<GlEntry> entities = new ArrayList<>(posting.lines().size());
+        int lineNo = 0;
         for (GeneralLedgerEngine.EntryLine line : posting.lines()) {
             GlEntry entity = new GlEntry();
             entity.setTenantId(support.currentTenantId());
             entity.setSiteId(siteId);
             entity.setPeriod(request.getPeriod());
             entity.setEntryNo(entryNo);
+            entity.setLineNo(++lineNo);
             entity.setEntryDate(entryDate);
             entity.setSourceType(request.getSourceType() == null ? "manual" : request.getSourceType());
             entity.setSourceId(request.getSourceId());
@@ -185,14 +203,17 @@ public class FinanceLedgerService {
         String reversalNo = request.getEntryNo() + "-R" + (System.currentTimeMillis() % 100000);
         GeneralLedgerEngine.PostingResult posting = GeneralLedgerEngine.reverse(
                 reversalNo, request.getEntryDate(), lines);
+        requireAccounts(lines);
         LocalDate entryDate = request.getEntryDate() == null ? LocalDate.now() : request.getEntryDate();
         List<GlEntry> entities = new ArrayList<>(posting.lines().size());
+        int lineNo = 0;
         for (GeneralLedgerEngine.EntryLine line : posting.lines()) {
             GlEntry entity = new GlEntry();
             entity.setTenantId(support.currentTenantId());
             entity.setSiteId(siteId);
             entity.setPeriod(request.getPeriod() == null ? originals.get(0).getPeriod() : request.getPeriod());
             entity.setEntryNo(reversalNo);
+            entity.setLineNo(++lineNo);
             entity.setEntryDate(entryDate);
             entity.setSourceType("reversal");
             entity.setSourceId(request.getEntryNo());
@@ -211,8 +232,12 @@ public class FinanceLedgerService {
             entity.setCreateTime(LocalDateTime.now());
             entities.add(entity);
         }
-        for (GlEntry entity : entities) {
-            entryMapper.insert(entity);
+        try {
+            for (GlEntry entity : entities) {
+                entryMapper.insert(entity);
+            }
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(409, "冲销凭证号冲突，请重试");
         }
         for (GlEntry original : originals) {
             entryMapper.update(null, new LambdaUpdateWrapper<GlEntry>()

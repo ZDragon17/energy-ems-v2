@@ -4,7 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.exception.BusinessException;
 import com.energy.enterprise.dto.DomainCapabilityRequests;
 import com.energy.enterprise.engine.MarketClearingEngine;
+import com.energy.enterprise.entity.DomainEvent;
 import com.energy.enterprise.entity.MarketClearingResult;
+import com.energy.enterprise.mapper.DomainEventMapper;
 import com.energy.enterprise.mapper.MarketClearingResultMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,6 +31,7 @@ import java.util.Map;
 public class MarketClearingService {
 
     private final MarketClearingResultMapper resultMapper;
+    private final DomainEventMapper eventMapper;
     private final DomainCapabilitySupport support;
     private final ObjectMapper objectMapper;
 
@@ -84,6 +87,11 @@ public class MarketClearingService {
         entity.setInputSnapshot(snapshot(input));
         entity.setStatus("cleared");
         entity.setUpdateTime(LocalDateTime.now());
+        if (!insert) {
+            // 覆盖写会销毁上一版快照：先把被覆盖的旧口径留痕到领域事件，
+            // 否则"历史口径由 input_snapshot 留痕"的说法不成立。
+            recordSuperseded(entity);
+        }
         try {
             if (insert) {
                 resultMapper.insert(entity);
@@ -94,6 +102,33 @@ public class MarketClearingService {
             throw new BusinessException(409, "该周期该品种的清算结果已存在");
         }
         return entity;
+    }
+
+    /** 把被覆盖的清算口径登记为领域事件（event_key 唯一，重复清算不重复留痕）。 */
+    private void recordSuperseded(MarketClearingResult superseded) {
+        DomainEvent event = new DomainEvent();
+        event.setTenantId(support.currentTenantId());
+        event.setSiteId(superseded.getSiteId());
+        event.setDomain("market");
+        event.setEventType("market_clearing");
+        event.setEventKey("market-clearing-" + superseded.getSiteId() + "-"
+                + superseded.getPeriod() + "-" + superseded.getMarket() + "-"
+                + superseded.getProduct() + "-" + superseded.getId());
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("baselineKwh", superseded.getBaselineKwh());
+        payload.put("deviationKwh", superseded.getDeviationKwh());
+        payload.put("assessmentKwh", superseded.getAssessmentKwh());
+        payload.put("penaltyAmount", superseded.getPenaltyAmount());
+        payload.put("algorithmVersion", superseded.getAlgorithmVersion());
+        payload.put("inputSnapshot", superseded.getInputSnapshot());
+        event.setPayload(toJson(payload));
+        event.setOutcome("superseded");
+        event.setCreateTime(LocalDateTime.now());
+        try {
+            eventMapper.insert(event);
+        } catch (DuplicateKeyException ignored) {
+            // 同一清算行的历史快照只留一份
+        }
     }
 
     /** 查询清算结果列表。 */
@@ -117,6 +152,14 @@ public class MarketClearingService {
                 "penaltyCoefficient", zero(input.penaltyCoefficient()));
         try {
             return objectMapper.writeValueAsString(data);
+        } catch (JsonProcessingException e) {
+            throw new BusinessException(500, "清算快照序列化失败");
+        }
+    }
+
+    private String toJson(Map<String, Object> payload) {
+        try {
+            return objectMapper.writeValueAsString(payload);
         } catch (JsonProcessingException e) {
             throw new BusinessException(500, "清算快照序列化失败");
         }

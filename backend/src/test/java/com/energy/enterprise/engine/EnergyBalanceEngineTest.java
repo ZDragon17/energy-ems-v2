@@ -25,6 +25,15 @@ class EnergyBalanceEngineTest {
     }
 
     @Test
+    @DisplayName("超出焓值表的温度直接报错，不做平推外推")
+    void enthalpyOutOfTableRangeRejected() {
+        assertThrows(BusinessException.class,
+                () -> EnergyBalanceEngine.saturatedSteamEnthalpy(new BigDecimal("400")));
+        assertThrows(BusinessException.class,
+                () -> EnergyBalanceEngine.saturatedSteamEnthalpy(new BigDecimal("-10")));
+    }
+
+    @Test
     @DisplayName("热水比焓按比热近似")
     void hotWaterEnthalpy() {
         EnergyBalanceEngine.EnthalpyResult result = EnergyBalanceEngine.enthalpy(

@@ -66,12 +66,13 @@ public final class EnergyBalanceEngine {
     /** 饱和蒸汽焓近似（温度超表按端点外推）。 */
     public static BigDecimal saturatedSteamEnthalpy(BigDecimal temperatureC) {
         double temperature = temperatureC.doubleValue();
-        if (temperature <= STEAM_ENTHALPY[0][0]) {
-            return BigDecimal.valueOf(STEAM_ENTHALPY[0][1]).setScale(4, RoundingMode.HALF_UP);
-        }
         int last = STEAM_ENTHALPY.length - 1;
-        if (temperature >= STEAM_ENTHALPY[last][0]) {
-            return BigDecimal.valueOf(STEAM_ENTHALPY[last][1]).setScale(4, RoundingMode.HALF_UP);
+        if (temperature < STEAM_ENTHALPY[0][0] || temperature > STEAM_ENTHALPY[last][0]) {
+            // 表外不做平推外推：360℃ 以上真实焓值与端点相差 200 kJ/kg 以上，
+            // 平推会给出看似合理却错误的热力结果。
+            throw new BusinessException("温度超出饱和蒸汽焓值表范围 ("
+                    + STEAM_ENTHALPY[0][0] + "℃ ~ " + STEAM_ENTHALPY[last][0] + "℃): "
+                    + temperatureC);
         }
         for (int index = 0; index < last; index++) {
             double lowTemp = STEAM_ENTHALPY[index][0];

@@ -7,7 +7,6 @@ import com.energy.device.service.CommandGuard;
 import com.energy.enterprise.engine.InterlockEngine;
 import com.energy.enterprise.entity.DomainObject;
 import com.energy.enterprise.mapper.DomainObjectMapper;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -44,7 +43,7 @@ public class ControlInterlockService implements CommandGuard {
                 .orderByAsc(DomainObject::getId));
         List<InterlockEngine.Condition> conditions = new ArrayList<>(objects.size());
         for (DomainObject object : objects) {
-            Map<String, Object> attributes = readAttributes(object.getAttributes());
+            Map<String, Object> attributes = attributes(object.getAttributes());
             String field = str(attributes.get("field"));
             String operator = str(attributes.get("operator"));
             String expected = str(attributes.get("expected"));
@@ -70,7 +69,7 @@ public class ControlInterlockService implements CommandGuard {
                 .eq(DomainObject::getObjectType, "device_capability")
                 .eq(DomainObject::getStatus, "active"));
         for (DomainObject capability : capabilities) {
-            Map<String, Object> attributes = readAttributes(capability.getAttributes());
+            Map<String, Object> attributes = attributes(capability.getAttributes());
             Object capabilityDevice = attributes.remove("deviceId");
             if (capabilityDevice == null || !matchesDevice(capabilityDevice, deviceId)) {
                 continue;
@@ -125,16 +124,11 @@ public class ControlInterlockService implements CommandGuard {
         }
     }
 
-    private Map<String, Object> readAttributes(String json) {
-        if (json == null || json.isBlank()) {
+    private Map<String, Object> attributes(Map<String, Object> source) {
+        if (source == null || source.isEmpty()) {
             return Map.of();
         }
-        try {
-            return objectMapperJson.readValue(json, new TypeReference<Map<String, Object>>() {
-            });
-        } catch (Exception e) {
-            return Map.of();
-        }
+        return new HashMap<>(source);
     }
 
     private static String str(Object value) {

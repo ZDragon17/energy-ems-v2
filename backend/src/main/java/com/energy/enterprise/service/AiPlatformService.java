@@ -9,7 +9,6 @@ import com.energy.enterprise.entity.DomainObject;
 import com.energy.enterprise.mapper.DomainEventMapper;
 import com.energy.enterprise.mapper.DomainObjectMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -67,9 +66,9 @@ public class AiPlatformService {
         if (run == null) {
             run = newRun(siteId, request.getFeatureCode(), transition.to());
         } else {
-            Map<String, Object> attributes = new LinkedHashMap<>(readAttributes(run.getAttributes()));
+            Map<String, Object> attributes = new LinkedHashMap<>(run.getAttributes());
             attributes.put("status", transition.to());
-            run.setAttributes(toJson(attributes));
+            run.setAttributes(attributes);
             run.setUpdateTime(LocalDateTime.now());
         }
         objectMapper.insertOrUpdate(run);
@@ -160,7 +159,7 @@ public class AiPlatformService {
         run.setName(featureCode);
         Map<String, Object> attributes = new LinkedHashMap<>();
         attributes.put("status", state);
-        run.setAttributes(toJson(attributes));
+        run.setAttributes(attributes);
         run.setStatus("active");
         run.setVersion(1);
         run.setCreateTime(LocalDateTime.now());
@@ -182,20 +181,8 @@ public class AiPlatformService {
         eventMapper.insert(event);
     }
 
-    private Map<String, Object> readAttributes(String json) {
-        if (json == null || json.isBlank()) {
-            return Map.of();
-        }
-        try {
-            return objectMapperJson.readValue(json, new TypeReference<Map<String, Object>>() {
-            });
-        } catch (Exception e) {
-            return Map.of();
-        }
-    }
-
-    private String attribute(String json, String key) {
-        Object value = readAttributes(json).get(key);
+    private String attribute(Map<String, Object> attributes, String key) {
+        Object value = attributes == null ? null : attributes.get(key);
         return value == null ? null : String.valueOf(value);
     }
 

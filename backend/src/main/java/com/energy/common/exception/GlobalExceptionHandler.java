@@ -153,8 +153,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Void> handleUnreadable(HttpMessageNotReadableException e) {
         String reason = rootReason(e);
-        log.warn("event=req.body.unreadable reason={}", reason);
-        return Result.fail(400, "请求体格式错误（JSON 解析失败）: " + reason);
+        // 根因只进日志，不回吐给调用方：内部类名与解析细节对客户端无价值，
+        // 且会泄露实现结构；可定位性由日志承担。
+        log.warn("event=req.body.unreadable reason={}", reason, e);
+        return Result.fail(400, "请求体格式错误（JSON 解析失败）");
     }
 
     /**

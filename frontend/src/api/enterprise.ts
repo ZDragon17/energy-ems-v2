@@ -71,6 +71,67 @@ export function saveDomainObject(data: DomainObject, version?: number) {
   return data.id ? request.put<unknown, DomainObject>(path, data) : request.post<unknown, DomainObject>(path, data)
 }
 
+export function acceptOtaChunk(sessionId: number, offset: number, length: number) {
+  return request.post<unknown, OtaSession>(`/enterprise/ota/sessions/${sessionId}/chunks`,
+          { offset, length })
+}
+
+export function verifyOtaSession(sessionId: number, computedSha256: string) {
+  return request.post<unknown, OtaSession>(`/enterprise/ota/sessions/${sessionId}/verify`,
+          { computedSha256 })
+}
+
+export function completeOtaSession(sessionId: number) {
+  return request.post<unknown, OtaSession>(`/enterprise/ota/sessions/${sessionId}/complete`)
+}
+
+export function rollbackOtaSession(sessionId: number, data: {
+  successRate: number
+  latencyPenaltyMs: number
+  minSuccessRate?: number
+  maxLatencyPenaltyMs?: number
+}) {
+  return request.post<unknown, OtaSession>(`/enterprise/ota/sessions/${sessionId}/rollback`, data)
+}
+
+export function getOtaResumeOffset(sessionId: number) {
+  return request.get<unknown, { resumeOffset: number }>(`/enterprise/ota/sessions/${sessionId}/resume`)
+}
+
+export function reverseGlEntry(data: {
+  siteId: number
+  period: string
+  entryNo: string
+  entryDate: string
+  reason: string
+}) {
+  return request.post<unknown, GlEntry[]>('/enterprise/finance/entries/reversal', data)
+}
+
+export function resolveDataQualityFinding(id: number, status: string, resolution?: string) {
+  return request.put<unknown, DataQualityFinding>(`/enterprise/data-quality/findings/${id}/resolve`,
+          {}, { params: { status, resolution } })
+}
+
+export function nextFeatureVersion(siteId: number, featureCode: string) {
+  return request.get<unknown, Record<string, unknown>>('/enterprise/ai/features/version',
+          { params: { siteId, featureCode } })
+}
+
+export function completeSyncJob(jobId: number, success: boolean, httpStatus = 200, networkError = false) {
+  return request.post<unknown, IntegrationSyncJob>(`/enterprise/integration/jobs/${jobId}/complete`,
+          {}, { params: { success, httpStatus, networkError } })
+}
+
+export function verifyIntegrationCallback(data: {
+  secret: string
+  timestamp: number
+  payload: string
+  signature: string
+}) {
+  return request.post<unknown, Record<string, unknown>>('/enterprise/integration/callbacks/verify', data)
+}
+
 export function saveDomainRelation(data: DomainRelation) {
   return data.id
     ? request.put<unknown, DomainRelation>(`/enterprise/relations/${data.id}`, data)
@@ -94,6 +155,7 @@ export interface MarketClearing {
   market: string
   product: string
   baselineMethod: string
+  highX?: number
   baselineSamples: number[]
   scheduledKwh: number
   measuredKwh: number

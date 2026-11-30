@@ -39,7 +39,10 @@ public class DomainCapabilitySupport {
             throw new BusinessException(403, e.getMessage());
         }
         Site site = siteMapper.selectById(siteId);
-        if (site == null || !site.getTenantId().equals(currentTenantId())) {
+        // 平台超管跨租户（与账单/站点等既有平台语义一致）：此时归属校验交给行级过滤旁路后的
+        // 站点本身承担，平台侧可管理各租户的领域模型。
+        boolean crossTenant = TenantContext.isCrossTenant();
+        if (site == null || (!crossTenant && !site.getTenantId().equals(currentTenantId()))) {
             throw new BusinessException(403, "无权访问站点: " + siteId);
         }
         return siteId;

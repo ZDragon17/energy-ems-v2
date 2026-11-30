@@ -44,6 +44,14 @@ class DataQualityEngineTest {
     }
 
     @Test
+    @DisplayName("满 5 条样本即可判定，不多要一条")
+    void fiveSamplesAreEnough() {
+        List<BigDecimal> history = new java.util.ArrayList<>(HISTORY);
+        history.add(new BigDecimal("500"));
+        assertTrue(DataQualityEngine.detectAnomaly(history, null).detected());
+    }
+
+    @Test
     @DisplayName("漂移按相对偏移率判定")
     void driftDetection() {
         DataQualityEngine.DriftResult drifted = DataQualityEngine.detectDrift(

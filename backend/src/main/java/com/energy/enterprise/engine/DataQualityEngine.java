@@ -66,7 +66,7 @@ public final class DataQualityEngine {
      * @param threshold 稳健 Z 分数阈值，默认 3.5
      */
     public static AnomalyResult detectAnomaly(List<BigDecimal> history, BigDecimal threshold) {
-        if (history == null || history.size() < MIN_SAMPLES + 1) {
+        if (history == null || history.size() < MIN_SAMPLES) {
             return new AnomalyResult(false, BigDecimal.ZERO, null, null, null,
                     "样本不足 " + MIN_SAMPLES + " 条，不做判定");
         }

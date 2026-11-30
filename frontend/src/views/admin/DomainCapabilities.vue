@@ -20,6 +20,9 @@
               <el-option label="最高 X 个均值" value="high_x_of_x" />
             </el-select>
           </el-form-item>
+          <el-form-item v-if="market.baselineMethod === 'high_x_of_x'" label="X 值">
+            <el-input-number v-model="market.highX" :min="1" />
+          </el-form-item>
           <el-form-item label="基线样本"><el-input v-model="market.samples" placeholder="100,120,90,110,80,95" /></el-form-item>
           <el-form-item label="计划电量"><el-input-number v-model="market.scheduledKwh" /></el-form-item>
           <el-form-item label="实测电量"><el-input-number v-model="market.measuredKwh" /></el-form-item>
@@ -53,7 +56,9 @@
           <el-form-item label="版本"><el-input v-model="ota.version" /></el-form-item>
           <el-form-item label="固件大小"><el-input-number v-model="ota.totalSize" /></el-form-item>
           <el-form-item label="分片大小"><el-input-number v-model="ota.chunkSize" /></el-form-item>
-          <el-form-item label="sha256"><el-input v-model="ota.checksumSha256" /></el-form-item>
+          <el-form-item label="sha256">
+            <el-input v-model="ota.checksumSha256" placeholder="64 位十六进制（固件哈希）" maxlength="64" />
+          </el-form-item>
           <el-form-item>
             <el-button type="primary" :loading="busy" @click="runOtaPlan">建立下载计划</el-button>
             <el-button :loading="busy" @click="runOtaList">查询会话</el-button>
@@ -71,6 +76,12 @@
               <el-option label="漂移检测" value="drift" />
               <el-option label="完整度" value="completeness" />
             </el-select>
+          </el-form-item>
+          <el-form-item v-if="quality.kind === 'drift'" label="基线均值">
+            <el-input-number v-model="quality.baselineMean" />
+          </el-form-item>
+          <el-form-item v-if="quality.kind === 'drift'" label="当前均值">
+            <el-input-number v-model="quality.currentMean" />
           </el-form-item>
           <el-form-item label="样本序列"><el-input v-model="quality.history" placeholder="100,102,98,101,99,100" /></el-form-item>
           <el-form-item>
@@ -185,6 +196,7 @@ const market = reactive({
   market: 'ISO',
   product: 'frequency',
   baselineMethod: 'simple_average',
+  highX: 2,
   samples: '100,120,90,110,80,95',
   scheduledKwh: 100,
   measuredKwh: 130,
@@ -209,7 +221,9 @@ const ota = reactive({
 const quality = reactive({
   metric: 'powerKw',
   kind: 'anomaly',
-  history: '100,102,98,101,99,100'
+  history: '100,102,98,101,99,100',
+  baselineMean: 100,
+  currentMean: 105
 })
 
 const energy = reactive({
@@ -277,6 +291,7 @@ function runMarket() {
     product: market.product,
     baselineMethod: market.baselineMethod,
     baselineSamples: numbers(market.samples),
+    highX: market.baselineMethod === 'high_x_of_x' ? market.highX : undefined,
     scheduledKwh: market.scheduledKwh,
     measuredKwh: market.measuredKwh,
     deadbandKwh: market.deadbandKwh,
@@ -328,7 +343,9 @@ function runQualityDetect() {
     siteId: siteId.value,
     metric: quality.metric,
     kind: quality.kind,
-    history: numbers(quality.history)
+    history: numbers(quality.history),
+    baselineMean: quality.kind === 'drift' ? quality.baselineMean : undefined,
+    currentMean: quality.kind === 'drift' ? quality.currentMean : undefined
   }))
 }
 

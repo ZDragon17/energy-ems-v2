@@ -4,11 +4,12 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.energy.common.mybatis.JsonbTypeHandler;
+import com.energy.common.mybatis.JsonbMapTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 /**
  * 领域对象关系（domain_relation，V96）。
@@ -32,8 +33,9 @@ public class DomainRelation {
 
     private Long toObjectId;
 
-    @TableField(typeHandler = JsonbTypeHandler.class)
-    private String attributes;
+    /** 结构化属性（jsonb ↔ Map） */
+    @TableField(typeHandler = JsonbMapTypeHandler.class)
+    private Map<String, Object> attributes;
 
     private String status;
 

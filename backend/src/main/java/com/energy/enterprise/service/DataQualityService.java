@@ -40,7 +40,9 @@ public class DataQualityService {
         }
         Long siteId = support.requireSiteOwned(request.getSiteId());
         String kind = request.getKind() == null ? "anomaly" : request.getKind();
-        LocalDateTime windowEnd = LocalDateTime.now();
+        // 窗口按整小时截断：同一小时内的重复检测落到同一窗口，
+        // 否则每次调用的窗口都不同，唯一键形同虚设、发现项会重复堆积。
+        LocalDateTime windowEnd = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS);
         LocalDateTime windowStart = windowEnd.minusHours(24);
 
         BigDecimal observed = null;

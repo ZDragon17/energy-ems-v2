@@ -158,7 +158,7 @@ public class DomainModelService {
         relation.setFromObjectId(req.getFromObjectId());
         relation.setToObjectId(req.getToObjectId());
         DomainSchemaValidator.validateRelation(req.getDomain(), req.getRelationType(), req.getAttributes());
-        relation.setAttributes(toJson(req.getAttributes()));
+        relation.setAttributes(req.getAttributes());
         relation.setStatus("active");
         relation.setValidFrom(req.getValidFrom());
         relation.setValidTo(req.getValidTo());
@@ -204,7 +204,7 @@ public class DomainModelService {
         }
         DomainSchemaValidator.validateRelation(relation.getDomain(), relation.getRelationType(), req.getAttributes());
         if (req.getAttributes() != null) {
-            relation.setAttributes(toJson(req.getAttributes()));
+            relation.setAttributes(req.getAttributes());
         }
         if (req.getStatus() != null) {
             relation.setStatus(req.getStatus());
@@ -230,7 +230,7 @@ public class DomainModelService {
         rule.setCode(req.getCode());
         rule.setName(req.getName() == null ? req.getCode() : req.getName());
         validateExpression(req.getExpression());
-        rule.setExpression(toJson(req.getExpression()));
+        rule.setExpression(req.getExpression());
         rule.setSeverity(req.getSeverity() == null ? "info" : req.getSeverity());
         rule.setEnabled(req.getEnabled() == null || req.getEnabled());
         rule.setVersion(1);
@@ -258,9 +258,9 @@ public class DomainModelService {
                         .or().eq(DomainRule::getSiteId, object.getSiteId()))
                 .eq(DomainRule::getEnabled, true)
                 .orderByAsc(DomainRule::getId));
-        Map<String, Object> attributes = fromJson(object.getAttributes());
+        Map<String, Object> attributes = object.getAttributes();
         return rules.stream().map(rule -> {
-            Map<String, Object> expression = fromJson(rule.getExpression());
+            Map<String, Object> expression = rule.getExpression();
             RuleExpressionEvaluator.RuleEvaluation evaluation =
                     RuleExpressionEvaluator.evaluate(expression, attributes);
             Map<String, Object> result = new java.util.LinkedHashMap<>();
@@ -286,7 +286,7 @@ public class DomainModelService {
         }
         if (req.getExpression() != null) {
             validateExpression(req.getExpression());
-            rule.setExpression(toJson(req.getExpression()));
+            rule.setExpression(req.getExpression());
         }
         if (req.getSeverity() != null) {
             rule.setSeverity(req.getSeverity());
@@ -433,18 +433,6 @@ public class DomainModelService {
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> fromJson(String value) {
-        if (value == null || value.isBlank()) {
-            return Map.of();
-        }
-        try {
-            return objectMapperJson.readValue(value, Map.class);
-        } catch (JsonProcessingException e) {
-            throw new BusinessException(500, "属性反序列化失败");
-        }
-    }
-
     private static Long currentTenantId() {
         Long tenantId = TenantContext.getTenantId();
         if (tenantId == null) {
@@ -464,7 +452,8 @@ public class DomainModelService {
     private void requireSiteOwnedVisible(Long siteId) {
         requireSiteVisible(siteId);
         Site site = siteMapper.selectById(siteId);
-        if (site == null || !Objects.equals(site.getTenantId(), currentTenantId())) {
+        boolean crossTenant = TenantContext.isCrossTenant();
+        if (site == null || (!crossTenant && !Objects.equals(site.getTenantId(), currentTenantId()))) {
             throw new BusinessException(403, "无权访问站点: " + siteId);
         }
     }
@@ -472,7 +461,7 @@ public class DomainModelService {
     private void validateAndApplyAttributes(DomainObject entity, DomainObjectRequest req) {
         DomainSchemaValidator.validateObject(req.getDomain(), req.getObjectType(), req.getAttributes());
         entity.setName(req.getName());
-        entity.setAttributes(toJson(req.getAttributes()));
+        entity.setAttributes(req.getAttributes());
     }
 
     private void validateExpression(Map<String, Object> expression) {
