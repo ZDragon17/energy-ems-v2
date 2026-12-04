@@ -118,12 +118,20 @@ class DomainCapabilityEngineIT extends AccessITBase {
         assertEquals(0, code(post(closePeriod, Map.of(), adminToken)));
         assertEquals(409, code(post("/api/enterprise/finance/entries", posting, adminToken)));
 
-        Map<String, Object> reversalRequest = Map.of(
+        // 决策 A1：已封账账期不允许直接写入红字冲销，必须落入已开启的后续账期
+        Map<String, Object> closedReversal = Map.of(
                 "siteId", SITE_ID, "period", "2026-11", "entryNo", entryNo,
                 "entryDate", "2026-11-30", "reason", "红字发票冲销");
+        assertEquals(409, code(post("/api/enterprise/finance/entries/reversal", closedReversal, adminToken)));
+
+        String openNextPeriod = "/api/enterprise/finance/periods?siteId=" + SITE_ID + "&period=2026-12";
+        assertEquals(0, code(post(openNextPeriod, Map.of(), adminToken)));
+        Map<String, Object> reversalRequest = Map.of(
+                "siteId", SITE_ID, "period", "2026-12", "entryNo", entryNo,
+                "entryDate", "2026-12-01", "reason", "红字发票冲销");
         ResponseEntity<Map> reversal = post(
                 "/api/enterprise/finance/entries/reversal", reversalRequest, adminToken);
-        assertEquals(0, code(reversal));
+        assertEquals(0, code(reversal), String.valueOf(reversal.getBody()));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> reversed = (List<Map<String, Object>>) reversal.getBody().get("data");
         assertEquals(2, reversed.size());
@@ -154,6 +162,9 @@ class DomainCapabilityEngineIT extends AccessITBase {
         String verifyPath = "/api/enterprise/ota/sessions/" + sessionId + "/verify";
         assertEquals(409, code(post(verifyPath,
                 Map.of("computedSha256", "b".repeat(64)), adminToken)));
+        String persistedStatus = jdbcTemplate.queryForObject(
+                "SELECT status FROM ota_download_session WHERE id = ?", String.class, sessionId);
+        assertEquals("failed", persistedStatus, "校验失败的 failed 状态必须落库而非随 409 异常回滚");
     }
 
     @Test

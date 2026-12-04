@@ -18,7 +18,10 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 月需量正式结算（F1，2026-11-06 业务确认口径）。
@@ -73,23 +76,19 @@ public class MonthlyDemandService {
     }
 
     /**
-     * 月内逐日需量价必须存在且一致（不含 38 元缺省兜底）。
-     * <p>复审 PF-02：按「取价源」memo 化——同源连续日期复用上次结果，
-     * 查询量 31×3 → 31×2+3（省 resolveDemandPrice 的重复查询约 1/3）。</p>
+     * 月内逐日需量价必须存在且一致。优先使用日快照，活表同方案只取一次明确需量价。
      */
     private BigDecimal resolveMonthPrice(Long siteId, YearMonth ym) {
         BigDecimal monthPrice = null;
-        String lastSourceKey = null;
-        BigDecimal lastPrice = null;
+        Map<Long, BigDecimal> schemePrices = new HashMap<>();
         for (LocalDate d = ym.atDay(1); !d.isAfter(ym.atEndOfMonth()); d = d.plusDays(1)) {
-            String sourceKey = resolveDemandPriceSourceKey(siteId, d);
-            BigDecimal price;
-            if (sourceKey != null && sourceKey.equals(lastSourceKey) && lastPrice != null) {
-                price = lastPrice;
-            } else {
-                price = resolveDemandPrice(siteId, d);
-                lastSourceKey = sourceKey;
-                lastPrice = price;
+            TariffSnapshotView snapshot = tariffSnapshotService.findForDate(siteId, d);
+            BigDecimal price = snapshot == null ? null : snapshot.demandPricePerKw();
+            if (price == null) {
+                TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, d);
+                if (scheme != null) {
+                    price = schemePrices.computeIfAbsent(scheme.getId(), this::querySchemePrice);
+                }
             }
             if (price == null || price.signum() <= 0) {
                 throw new BusinessException(422, "站点 " + siteId + " " + d
@@ -105,29 +104,10 @@ public class MonthlyDemandService {
         return monthPrice;
     }
 
-    /** 取价源标识（快照价/方案 id）：相同视为同价源，跨日 memo 复用。 */
-    private String resolveDemandPriceSourceKey(Long siteId, LocalDate date) {
-        TariffSnapshotView snap = tariffSnapshotService.findForDate(siteId, date);
-        if (snap != null && snap.demandPricePerKw() != null) {
-            return "snap:" + snap.demandPricePerKw();
-        }
-        TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
-        return scheme == null ? null : "scheme:" + scheme.getId();
-    }
-
-    /** 单日明确需量价：快照优先，回退 tariff_demand 活表；均缺返回 null（绝不回退 38） */
-    private BigDecimal resolveDemandPrice(Long siteId, LocalDate date) {
-        TariffSnapshotView snap = tariffSnapshotService.findForDate(siteId, date);
-        if (snap != null && snap.demandPricePerKw() != null) {
-            return snap.demandPricePerKw();
-        }
-        TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId, date);
-        if (scheme == null) {
-            return null;
-        }
+    private BigDecimal querySchemePrice(Long schemeId) {
         List<BigDecimal> rows = jdbcTemplate.query(
                 "SELECT price_per_kw FROM tariff_demand WHERE scheme_id = ? AND demand_type = 'max' LIMIT 1",
-                (rs, i) -> rs.getBigDecimal("price_per_kw"), scheme.getId());
+                (rs, i) -> rs.getBigDecimal("price_per_kw"), schemeId);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
@@ -139,30 +119,27 @@ public class MonthlyDemandService {
         LocalDateTime monthEnd = ym.atDay(1).plusMonths(1).atStartOfDay();
         Duration maxGap = Duration.ofSeconds(Math.max(1, demandProperties.getMaxSampleGapSeconds()));
 
-        BigDecimal siteMax = BigDecimal.ZERO;
+        BigDecimal[] siteWindows = new BigDecimal[ym.lengthOfMonth() * 96];
+        Arrays.fill(siteWindows, BigDecimal.ZERO);
         for (String sn : sns) {
             List<DemandWindowIntegrator.PowerSample> samples = jdbcTemplate.query(
                     "SELECT time, value FROM device_telemetry WHERE device_sn = ? AND metric = 'activePower' "
                             + "AND time >= ? AND time <= ? ORDER BY time",
                     (rs, i) -> new DemandWindowIntegrator.PowerSample(
                             rs.getTimestamp("time").toLocalDateTime(), rs.getBigDecimal("value")),
-                    sn, Timestamp.valueOf(monthStart.minus(maxGap)), Timestamp.valueOf(monthEnd));
+                    sn, Timestamp.valueOf(monthStart.minus(maxGap)), Timestamp.valueOf(monthEnd.plus(maxGap)));
 
-            BigDecimal meterMax = null;
-            for (LocalDateTime ws = monthStart; ws.isBefore(monthEnd); ws = ws.plusMinutes(15)) {
-                LocalDateTime we = ws.plusMinutes(15);
-                BigDecimal avg = DemandWindowIntegrator.windowAverageKw(samples, ws, we, maxGap);
+            LocalDateTime ws = monthStart;
+            for (int i = 0; i < siteWindows.length; i++, ws = ws.plusMinutes(15)) {
+                BigDecimal avg = DemandWindowIntegrator.windowAverageKw(samples, ws, ws.plusMinutes(15), maxGap);
                 if (avg == null) {
                     throw new BusinessException(422, "站点 " + siteId + " 进线 " + sn + " 的 15 分钟窗口 "
                             + ws + " 数据不完整（缺基线/封口或采样间隔超过 "
                             + demandProperties.getMaxSampleGapSeconds() + " 秒），拒绝出具正式月单");
                 }
-                if (meterMax == null || avg.compareTo(meterMax) > 0) {
-                    meterMax = avg;
-                }
+                siteWindows[i] = siteWindows[i].add(avg);
             }
-            siteMax = siteMax.add(meterMax);
         }
-        return siteMax.setScale(6, RoundingMode.HALF_UP);
+        return Arrays.stream(siteWindows).max(BigDecimal::compareTo).orElseThrow().setScale(6, RoundingMode.HALF_UP);
     }
 }

@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -285,8 +286,17 @@ public class BillingJobService {
         }
         // 站点授权前置（复核 R12）：同 runDailyBill，幂等复用不经过 executor 内权限检查
         com.energy.common.context.TenantContext.assertSiteVisible(siteId);
-        int effective = billVersion > 1 ? billVersion : resolveMonthlyVersion(siteId, month, 1);
-        return executeIdempotent("monthly_bill", siteId, month, effective, () -> {
+        if (billVersion <= 1) {
+            BillingJobRecord top = latestSuccessfulMonth(siteId, month);
+            if (top != null) {
+                if (monthlyDailyFingerprint(siteId, month).equals(extractFp(top.getResultSnippet()))) {
+                    metrics.billingJob("monthly_bill", "idempotent-hit");
+                    return top;
+                }
+                billVersion = top.getBillVersion() + 1;
+            }
+        }
+        return executeIdempotent("monthly_bill", siteId, month, billVersion, () -> {
             var bill = billMonthlyService.generate(siteId, month);
             // 月单提交后日单受写保护，指纹包含月单事务内补齐的日单。
             return "fp=" + monthlyDailyFingerprint(siteId, month) + ";total=" + bill.getTotalFee();
@@ -302,17 +312,8 @@ public class BillingJobService {
         return end < 0 ? resultSnippet.substring(3) : resultSnippet.substring(3, end);
     }
 
-    /**
-     * 解析本次月账单应使用的轮次：最新成功记录的指纹与当前日账单状态一致则复用其轮次
-     * （幂等），不一致（含历史记录无指纹）则递增。
-     *
-     * @param siteId      站点
-     * @param month       账单月
-     * @param defaultVersion 基准轮次（通常 1）
-     * @return 实际执行轮次
-     */
-    private int resolveMonthlyVersion(Long siteId, String month, int defaultVersion) {
-        BillingJobRecord top = jobMapper.selectOne(
+    private BillingJobRecord latestSuccessfulMonth(Long siteId, String month) {
+        return jobMapper.selectOne(
                 new LambdaQueryWrapper<BillingJobRecord>()
                         .eq(BillingJobRecord::getJobType, "monthly_bill")
                         .eq(BillingJobRecord::getSiteId, siteId)
@@ -320,13 +321,6 @@ public class BillingJobService {
                         .eq(BillingJobRecord::getStatus, "success")
                         .orderByDesc(BillingJobRecord::getBillVersion)
                         .last("LIMIT 1"));
-        if (top == null) {
-            return defaultVersion;
-        }
-        String currentFp = monthlyDailyFingerprint(siteId, month);
-        String storedFp = extractFp(top.getResultSnippet());
-        // 指纹一致 → 复用（后续 executeIdempotent 幂等命中）；不一致/无指纹（历史记录）→ 轮次+1 重汇总
-        return currentFp.equals(storedFp) ? top.getBillVersion() : top.getBillVersion() + 1;
     }
 
     /**
@@ -341,19 +335,15 @@ public class BillingJobService {
         List<com.energy.billing.entity.BillDaily> bills = billDailyService.listActiveBetween(
                 siteId, ym.atDay(1), ym.atEndOfMonth());
         StringBuilder sb = new StringBuilder();
-        bills.stream()
-                .sorted(java.util.Comparator.comparing(com.energy.billing.entity.BillDaily::getBillDate))
-                .forEach(d -> sb.append(d.getBillDate()).append(':')
-                        .append(d.getBillVersion()).append(':')
-                        .append(d.getTotalFee()).append('|'));
+        for (var day : bills) {
+            sb.append(day.getBillDate()).append(':')
+                    .append(day.getBillVersion()).append(':')
+                    .append(day.getTotalFee()).append('|');
+        }
         try {
             byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
                     .digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder();
-            for (int i = 0; i < 8; i++) {
-                hex.append(String.format("%02x", hash[i]));
-            }
-            return hex.toString();
+            return HexFormat.of().formatHex(hash, 0, 8);
         } catch (java.security.NoSuchAlgorithmException e) {
             return String.valueOf(sb.hashCode());
         }

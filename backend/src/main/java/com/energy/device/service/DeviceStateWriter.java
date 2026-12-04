@@ -3,9 +3,9 @@ package com.energy.device.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
-
-import java.time.Duration;
 
 /**
  * 设备实时状态缓存写入（复核 R02 拆分）。
@@ -15,13 +15,17 @@ import java.time.Duration;
  * 断路器永远不计数/不开闸——Redis 故障时仍逐帧等待超时。拆 bean 后调用跨代理边，
  * 状态机 CLOSED→OPEN→HALF_OPEN 才真实生效。</p>
  *
- * <p>put+expire 非原子：expire 失败（连接断/进程异常）会留下永不过期的脏状态 key，
- * 实时面板从此永远读到陈旧值——expire 失败即删除补偿，宁可丢实时缓存也不留脏数据。</p>
+ * <p>在 Redis 内一次写指标并刷新 TTL，避免写入和过期设置之间留下无 TTL 的状态。</p>
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DeviceStateWriter {
+
+    private static final RedisScript<Long> WRITE_STATE = new DefaultRedisScript<>("""
+            redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+            return redis.call('EXPIRE', KEYS[1], ARGV[3])
+            """, Long.class);
 
     private final StringRedisTemplate stringRedisTemplate;
 
@@ -36,13 +40,7 @@ public class DeviceStateWriter {
     @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(name = "redisState", fallbackMethod = "writeStateFallback")
     public void writeState(String sn, String metric, String plainValue, long stateTtlSeconds) {
         String key = DeviceInstanceService.STATE_KEY_PREFIX + sn;
-        stringRedisTemplate.opsForHash().put(key, metric, plainValue);
-        try {
-            stringRedisTemplate.expire(key, Duration.ofSeconds(stateTtlSeconds));
-        } catch (Exception e) {
-            stringRedisTemplate.delete(key);
-            throw e;
-        }
+        stringRedisTemplate.execute(WRITE_STATE, java.util.List.of(key), metric, plainValue, Long.toString(stateTtlSeconds));
     }
 
     /**

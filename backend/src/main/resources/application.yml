@@ -114,8 +114,8 @@ energy:
     enabled: ${ENERGY_CLUSTER_ENABLED:false}
     channel: ${ENERGY_CLUSTER_CHANNEL:ems:cluster:v1}
   telemetry:
-    # 遥测批量落库：有界队列 + 定时冲刷。队列满丢最旧并计数，
-    # 丢弃帧按站点计日落 telemetry_drop_log，HTTP 上报回 507 触发重发；
+    # 遥测批量落库：有界队列 + 定时冲刷。队列满拒绝新帧（不淘汰已入队帧）并计数，
+    # 被拒帧按站点计日落 telemetry_drop_log，HTTP 上报回 507 触发重发；
     # V86 唯一索引保证重发帧不重复，存在丢弃的账期拒绝封账（Phase 1 计量完整性）。
     buffer-capacity: 20000
     flush-batch: 500

@@ -15,14 +15,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
 /**
  * 数据质量服务：把引擎检测结果落成发现项，并支持处置闭环。
  *
- * <p>同一（站点、指标、类型、窗口）只保留一条发现项，重复检测覆盖同一行，
- * 避免同一段时间刷出多条告警。</p>
+ * <p>同一（租户、站点、指标、类型、整小时窗口）只保留一条发现项；
+ * 加行锁避免并发覆盖，且对已处置（handled/ignored）的发现项保留处置态。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -43,7 +44,7 @@ public class DataQualityService {
         String kind = request.getKind() == null ? "anomaly" : request.getKind();
         // 窗口按整小时截断：同一小时内的重复检测落到同一窗口，
         // 否则每次调用的窗口都不同，唯一键形同虚设、发现项会重复堆积。
-        LocalDateTime windowEnd = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS);
+        LocalDateTime windowEnd = LocalDateTime.now().truncatedTo(ChronoUnit.HOURS);
         LocalDateTime windowStart = windowEnd.minusHours(24);
 
         BigDecimal observed = null;
@@ -103,13 +104,8 @@ public class DataQualityService {
             default -> throw new BusinessException("未知检测类型: " + kind);
         }
 
-        DataQualityFinding entity = findingMapper.selectOne(
-                new LambdaQueryWrapper<DataQualityFinding>()
-                        .eq(DataQualityFinding::getSiteId, siteId)
-                        .eq(DataQualityFinding::getMetric, request.getMetric())
-                        .eq(DataQualityFinding::getKind, kind)
-                        .eq(DataQualityFinding::getWindowStart, windowStart)
-                        .eq(DataQualityFinding::getWindowEnd, windowEnd));
+        DataQualityFinding entity = findingMapper.lockByIdentity(
+                st.tenantId(), siteId, request.getMetric(), kind, windowStart, windowEnd);
         boolean insert = entity == null;
         if (insert) {
             entity = new DataQualityFinding();
@@ -165,9 +161,10 @@ public class DataQualityService {
 
     /** 查询未处置发现项。 */
     public List<DataQualityFinding> listOpen(Long siteId) {
-        support.requireSiteOwned(siteId);
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(siteId);
         return findingMapper.selectList(new LambdaQueryWrapper<DataQualityFinding>()
-                .eq(DataQualityFinding::getSiteId, siteId)
+                .eq(DataQualityFinding::getTenantId, st.tenantId())
+                .eq(DataQualityFinding::getSiteId, st.siteId())
                 .eq(DataQualityFinding::getStatus, "open")
                 .orderByDesc(DataQualityFinding::getId));
     }

@@ -1,6 +1,7 @@
 package com.energy.iot.auth;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
 import com.energy.common.spi.DeviceKeyAdmin;
@@ -11,6 +12,7 @@ import cn.dev33.satoken.context.SaHolder;
 import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -32,6 +34,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    private static final long LAST_USED_INTERVAL_MINUTES = 1;
 
     private final DeviceApiKeyMapper apiKeyMapper;
     private final DeviceInstanceMapper deviceInstanceMapper;
@@ -81,25 +84,33 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
      * @param plainKey 明文 Key
      * @return 命中的 Key 实体；无效返回 null
      */
-    public DeviceApiKey verify(String plainKey) {        if (plainKey == null || !plainKey.startsWith("ak_")) {
+    public DeviceApiKey verify(String plainKey) {
+        if (plainKey == null || !plainKey.startsWith("ak_")) {
             return null;
         }
-        DeviceApiKey key = apiKeyMapper.selectOne(
-                new LambdaQueryWrapper<DeviceApiKey>()
-                        .eq(DeviceApiKey::getKeyHash, sha256(plainKey))
-                        .eq(DeviceApiKey::getStatus, "active"));
-        if (key == null) {
+        return recordUse(apiKeyMapper.selectOne(new LambdaQueryWrapper<DeviceApiKey>()
+                .eq(DeviceApiKey::getKeyHash, sha256(plainKey))
+                .eq(DeviceApiKey::getStatus, "active")));
+    }
+
+    private DeviceApiKey recordUse(DeviceApiKey key) {
+        LocalDateTime now = LocalDateTime.now();
+        if (key == null || (key.getExpireAt() != null && key.getExpireAt().isBefore(now))) {
             return null;
         }
-        if (key.getExpireAt() != null && key.getExpireAt().isBefore(LocalDateTime.now())) {
-            return null;
-        }
-        // 惰性刷使用时间（失败不阻断认证主流程）
-        try {
-            key.setLastUsedAt(LocalDateTime.now());
-            apiKeyMapper.updateById(key);
-        } catch (Exception ignored) {
-            // 认证路径上不因审计字段失败而拒绝设备
+        LocalDateTime cutoff = now.minusMinutes(LAST_USED_INTERVAL_MINUTES);
+        if (key.getLastUsedAt() == null || key.getLastUsedAt().isBefore(cutoff)) {
+            try {
+                if (apiKeyMapper.update(new LambdaUpdateWrapper<DeviceApiKey>()
+                        .eq(DeviceApiKey::getId, key.getId())
+                        .eq(DeviceApiKey::getStatus, "active")
+                        .and(w -> w.isNull(DeviceApiKey::getLastUsedAt).or().lt(DeviceApiKey::getLastUsedAt, cutoff))
+                        .set(DeviceApiKey::getLastUsedAt, now)) > 0) {
+                    key.setLastUsedAt(now);
+                }
+            } catch (Exception ignored) {
+                // 使用时间写入失败不影响已完成的认证。
+            }
         }
         return key;
     }
@@ -110,12 +121,8 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
      */
     @Override
     public boolean verifyForSn(String plainKey, String sn) {
-        DeviceApiKey key = verify(plainKey);
-        if (key == null || sn == null) {
-            return false;
-        }
-        DeviceInstance device = deviceInstanceMapper.selectById(key.getDeviceId());
-        return device != null && sn.equals(device.getSn());
+        return plainKey != null && plainKey.startsWith("ak_") && sn != null
+                && recordUse(apiKeyMapper.findActiveForSn(sha256(plainKey), sn)) != null;
     }
 
     /**
@@ -128,10 +135,8 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
         if (key == null) {
             throw new BusinessException(404, "Key 不存在: " + keyId);
         }
-        assertTenantOwns(key.getTenantId(), "Key " + keyId);
-        key.setStatus("revoked");
-        key.setUpdateTime(LocalDateTime.now());
-        apiKeyMapper.updateById(key);
+        assertKeyAccess(key);
+        revokeActive(new LambdaUpdateWrapper<DeviceApiKey>().eq(DeviceApiKey::getId, keyId));
     }
 
     /**
@@ -140,15 +145,17 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
      * @param keyId 旧 KeyID
      * @return 新明文 Key
      */
+    @Transactional
     public String rotate(Long keyId) {
         DeviceApiKey old = apiKeyMapper.selectById(keyId);
         if (old == null || !"active".equals(old.getStatus())) {
             throw new BusinessException(404, "旧 Key 不存在或已吊销: " + keyId);
         }
-        assertTenantOwns(old.getTenantId(), "Key " + keyId);
-        String plain = issue(old.getDeviceId(), old.getTenantId());
-        revoke(keyId);
-        return plain;
+        assertKeyAccess(old);
+        if (revokeActive(new LambdaUpdateWrapper<DeviceApiKey>().eq(DeviceApiKey::getId, keyId)) == 0) {
+            throw new BusinessException(404, "旧 Key 不存在或已吊销: " + keyId);
+        }
+        return issue(old.getDeviceId(), old.getTenantId());
     }
 
     /**
@@ -162,6 +169,14 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
             throw new BusinessException(404, "设备不存在: " + deviceId);
         }
         assertTenantOwns(device.getTenantId(), "设备 " + deviceId);
+        TenantContext.assertSiteVisible(device.getSiteId());
+    }
+
+    private void assertKeyAccess(DeviceApiKey key) {
+        assertTenantOwns(key.getTenantId(), "Key " + key.getId());
+        if (TenantContext.getVisibleSiteIds() != null) {
+            assertDeviceOwned(key.getDeviceId());
+        }
     }
 
     /** 资源归属校验：非 SUPER_ADMIN 只能操作本租户资源（fail-closed：无登录态且无租户上下文即拒绝） */
@@ -181,7 +196,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
      * @param deviceId 设备ID
      * @return Key 列表
      */
-    public java.util.List<DeviceApiKey> listByDevice(Long deviceId) {
+    public List<DeviceApiKey> listByDevice(Long deviceId) {
         DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
         if (device == null) {
             throw new BusinessException(404, "设备不存在: " + deviceId);
@@ -205,16 +220,13 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
      */
     @Override
     public int revokeActiveKeysForDevice(Long deviceId) {
-        List<DeviceApiKey> keys = apiKeyMapper.selectList(
-                new LambdaQueryWrapper<DeviceApiKey>()
-                        .eq(DeviceApiKey::getDeviceId, deviceId)
-                        .eq(DeviceApiKey::getStatus, "active"));
-        for (DeviceApiKey key : keys) {
-            key.setStatus("revoked");
-            key.setUpdateTime(LocalDateTime.now());
-            apiKeyMapper.updateById(key);
-        }
-        return keys.size();
+        return revokeActive(new LambdaUpdateWrapper<DeviceApiKey>().eq(DeviceApiKey::getDeviceId, deviceId));
+    }
+
+    private int revokeActive(LambdaUpdateWrapper<DeviceApiKey> scope) {
+        return apiKeyMapper.update(scope.eq(DeviceApiKey::getStatus, "active")
+                .set(DeviceApiKey::getStatus, "revoked")
+                .set(DeviceApiKey::getUpdateTime, LocalDateTime.now()));
     }
 
     private String sha256(String input) {

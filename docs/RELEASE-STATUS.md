@@ -1,6 +1,6 @@
 # Release Status
 
-> 更新时间：2026-11-30 · 基线：V97（待提交）· 分支：codex/system-closure-20261106 · 上一次 Linux CI：46140500379
+> 更新时间：2026-12-02 · 基线：V100（待提交）· 分支：codex/system-closure-20261106 · 上一次 Linux CI：46140500379
 
 ## 结论
 
@@ -30,6 +30,12 @@
   总账分录唯一键改按行号（允许同科目同方向多行）、数据质量窗口按小时截断去重、
   焓值表外报错、OTA 未校验不可完成、市场清算覆盖前留痕、超管跨租户写入归属站点租户、
   请求体解析根因只进日志；前端补齐红字冲销/OTA 分片校验回滚/质量处置/AI 特征版本/外部系统完成与验签。
+- V98–V100 企业领域加固与架构收口批：
+  - 新增 `V100__enterprise_concurrency_hardening.sql`（`gl_accounting_period.next_entry_seq` 单调序号 + `uk_gl_entry_reversal_once` 防双冲销部分唯一索引）。
+  - 加固 `FinanceLedgerService`（账期行锁单调凭证号、红字冲销强制落入 `open` 账期与状态 CAS、超管跨租户科目显式租户过滤）、`MarketClearingService`（覆写前先写旧快照留痕、跨多次覆盖逐次留痕与目标租户归属）、`OtaDownloadService`（`verify` 失败保留 `failed` 终态再抛 409 + 会话行锁）、`IntegrationSyncService`（非事务建单防 PG `25P02` + 终态不可回写）、`AiPlatformService`（目标租户归属 + 实验分流 `ON CONFLICT DO NOTHING` 幂等 + 状态机一致性）、`DataQualityService`（窗口行锁）、`DomainModelService`（规则/关系/事件超管跨租户隔离 + 规则版本 CAS）。
+  - `DashboardQueryService` 拆分为 `DashboardTelemetrySupport`、`OverviewDashboardQueryService`、`EvcsDashboardQueryService` 与薄门面（对外签名零变化）。
+  - `ModuleDependencyArchTest` 撤除 `FreezingArchRule` 冻结账本，升级为全仓严格无环断言；`deploy/restore-check.sql` 补 `[7/7]` V95–V100 恢复校验。
+  - 本机实跑验证：`mvn -B clean verify` UT 629/629、IT 404（0 失败 0 错误；未启外部 broker 时 2 条 broker 用例跳过）、前端 Vitest + build 通过、部署/容量/验收脚本 31/31 与 7/7 与 self-test 通过。
 
 ## 验收执行包
 

@@ -23,12 +23,10 @@ public class DemandCalculator {
      * @param pricePerKw  需量单价 元/kW·月
      * @return 需量电费（元，保留 2 位小数）
      */
-    public BigDecimal calculate(double maxDemandKw, double pricePerKw) {
-        if (maxDemandKw <= 0 || pricePerKw <= 0) {
+    public BigDecimal calculate(BigDecimal maxDemandKw, BigDecimal pricePerKw) {
+        if (maxDemandKw.signum() <= 0 || pricePerKw.signum() <= 0) {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
-        return BigDecimal.valueOf(maxDemandKw)
-                .multiply(BigDecimal.valueOf(pricePerKw))
-                .setScale(2, RoundingMode.HALF_UP);
+        return maxDemandKw.multiply(pricePerKw).setScale(2, RoundingMode.HALF_UP);
     }
 }

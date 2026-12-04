@@ -2,11 +2,9 @@ package com.energy.integration;
 
 import com.energy.common.context.TenantContext;
 import com.energy.device.dto.TelemetryReportRequest;
-import com.energy.device.entity.DeviceInstance;
 import com.energy.device.service.DeviceStateWriter;
 import com.energy.device.service.TelemetryService;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,19 +13,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
-import org.springframework.data.redis.core.HashOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -65,19 +62,14 @@ class DeviceStateBreakerIT extends AbstractIT {
         @Primary
         StringRedisTemplate stubRedisTemplate() {
             StringRedisTemplate tpl = mock(StringRedisTemplate.class);
-            HashOperations<String, Object, Object> hash = mock(HashOperations.class);
-            when(tpl.opsForHash()).thenReturn(hash);
-            // HashOperations.put 是 void 方法：stub 必须走 doAnswer（when() 不收 void）
-            org.mockito.Mockito.doAnswer(inv -> {
-                String key = inv.getArgument(0, String.class);
-                boolean probe = key != null && key.endsWith(PROBE_SN);
-                if (probe && FAIL_INJECT.get()) {
+            when(tpl.execute(any(RedisScript.class), any(), any(Object[].class))).thenAnswer(inv -> {
+                List<String> keys = inv.getArgument(1);
+                if (keys.getFirst().endsWith(PROBE_SN) && FAIL_INJECT.get()) {
                     REDIS_PUT_CALLS.incrementAndGet();
                     throw new IllegalStateException("redis down (injected for probe)");
                 }
-                // 其余 SN（模拟器/真实设备帧）正常成功：不向断路器窗口计入无关故障
-                return null;
-            }).when(hash).put(anyString(), any(), any());
+                return 1L;
+            });
             return tpl;
         }
     }

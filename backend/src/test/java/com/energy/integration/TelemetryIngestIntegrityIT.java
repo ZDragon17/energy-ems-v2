@@ -65,6 +65,7 @@ class TelemetryIngestIntegrityIT extends AbstractIT {
         jdbcTemplate.update("DELETE FROM telemetry_drop_log WHERE site_id = ?", SITE_ID);
         jdbcTemplate.update("DELETE FROM billing_period WHERE site_id = ?", SITE_ID);
         jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", SN);
+        jdbcTemplate.update("DELETE FROM device_instance WHERE sn = ?", SN);
         jdbcTemplate.update("DELETE FROM site WHERE id = ?", SITE_ID);
     }
 
@@ -89,6 +90,22 @@ class TelemetryIngestIntegrityIT extends AbstractIT {
                 "SELECT COUNT(*) FROM device_telemetry WHERE device_sn = ? AND metric = ? AND time = ?",
                 Integer.class, SN, "importKwh", ts);
         assertEquals(2, afterExtra, "同刻不同读数须保留，唯一键含 value 才能兼容该语义");
+    }
+
+    @Test
+    void telemetryWithReusedSerialUsesTheActiveDeviceSite() {
+        jdbcTemplate.update("""
+                INSERT INTO device_instance(tenant_id, site_id, product_id, name, sn, deleted)
+                VALUES (1, 1, (SELECT min(id) FROM product_template), 'Retired meter', ?, 1),
+                       (1, ?, (SELECT min(id) FROM product_template), 'Active meter', ?, 0)
+                """, SN, SITE_ID, SN);
+        jdbcTemplate.update("""
+                INSERT INTO device_telemetry(time, device_sn, metric, value)
+                VALUES ('2026-11-15 00:00:00', ?, 'activePower', 75)
+                """, SN);
+
+        assertEquals(SITE_ID, jdbcTemplate.queryForObject(
+                "SELECT site_id FROM device_telemetry WHERE device_sn = ?", Long.class, SN));
     }
 
     @Test

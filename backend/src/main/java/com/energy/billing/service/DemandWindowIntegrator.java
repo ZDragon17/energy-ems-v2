@@ -40,27 +40,9 @@ public final class DemandWindowIntegrator {
         if (sorted == null || sorted.size() < 2 || ws == null || we == null || !we.isAfter(ws)) {
             return null;
         }
-        // 基线：最后一个 t <= ws 的采样
-        int base = -1;
-        for (int i = 0; i < sorted.size(); i++) {
-            if (!sorted.get(i).time().isAfter(ws)) {
-                base = i;
-            } else {
-                break;
-            }
-        }
-        if (base < 0) {
-            return null;
-        }
-        // 封口：第一个 t >= we 的采样
-        int end = -1;
-        for (int i = base; i < sorted.size(); i++) {
-            if (!sorted.get(i).time().isBefore(we)) {
-                end = i;
-                break;
-            }
-        }
-        if (end < 0) {
+        int base = sampleBoundary(sorted, ws, true) - 1;
+        int end = sampleBoundary(sorted, we, false);
+        if (base < 0 || end == sorted.size()) {
             return null;
         }
 
@@ -74,32 +56,43 @@ public final class DemandWindowIntegrator {
             }
             LocalDateTime s = a.time().isBefore(ws) ? ws : a.time();
             LocalDateTime e = b.time().isAfter(we) ? we : b.time();
-            if (!e.isAfter(s)) {
-                continue;
+            BigDecimal pA = interpolate(a, b, s, gap);
+            BigDecimal pB = interpolate(a, b, e, gap);
+            area = area.add(pA.add(pB, MC).divide(BigDecimal.valueOf(2), MC)
+                    .multiply(seconds(Duration.between(s, e)), MC), MC);
+        }
+        return area.divide(seconds(Duration.between(ws, we)), MC);
+    }
+
+    private static int sampleBoundary(List<PowerSample> samples, LocalDateTime time, boolean afterEqual) {
+        int low = 0;
+        int high = samples.size();
+        while (low < high) {
+            int mid = low + (high - low) / 2;
+            int order = samples.get(mid).time().compareTo(time);
+            if (order < 0 || (afterEqual && order == 0)) {
+                low = mid + 1;
+            } else {
+                high = mid;
             }
-            BigDecimal pA = interpolate(a, b, s);
-            BigDecimal pB = interpolate(a, b, e);
-            BigDecimal seconds = BigDecimal.valueOf(Duration.between(s, e).getSeconds());
-            area = area.add(pA.add(pB, MC).divide(BigDecimal.valueOf(2), MC).multiply(seconds, MC), MC);
         }
-        BigDecimal windowSeconds = BigDecimal.valueOf(Duration.between(ws, we).getSeconds());
-        if (windowSeconds.signum() <= 0) {
-            return null;
-        }
-        return area.divide(windowSeconds, MC);
+        return low;
+    }
+
+    private static BigDecimal seconds(Duration elapsed) {
+        return elapsed.getNano() == 0 ? BigDecimal.valueOf(elapsed.getSeconds())
+                : BigDecimal.valueOf(elapsed.getSeconds()).add(BigDecimal.valueOf(elapsed.getNano(), 9));
     }
 
     /** 线性插值：a.time -> b.time 之间 t 时刻的功率 */
-    private static BigDecimal interpolate(PowerSample a, PowerSample b, LocalDateTime t) {
-        long total = Duration.between(a.time(), b.time()).getSeconds();
-        long off = Duration.between(a.time(), t).getSeconds();
-        if (off <= 0) {
+    private static BigDecimal interpolate(PowerSample a, PowerSample b, LocalDateTime t, Duration gap) {
+        if (t.equals(a.time())) {
             return a.kw();
         }
-        if (off >= total) {
+        if (t.equals(b.time())) {
             return b.kw();
         }
-        BigDecimal frac = BigDecimal.valueOf(off).divide(BigDecimal.valueOf(total), MC);
-        return a.kw().add(b.kw().subtract(a.kw(), MC).multiply(frac, MC), MC);
+        BigDecimal fraction = seconds(Duration.between(a.time(), t)).divide(seconds(gap), MC);
+        return a.kw().add(b.kw().subtract(a.kw(), MC).multiply(fraction, MC), MC);
     }
 }

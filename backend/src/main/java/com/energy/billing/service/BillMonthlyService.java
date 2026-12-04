@@ -6,7 +6,6 @@ import com.energy.billing.engine.BillingPeriodService;
 import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillMonthly;
 import com.energy.billing.export.BillMonthlyExcelRow;
-import com.energy.billing.mapper.BillDailyMapper;
 import com.energy.billing.mapper.BillMonthlyMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
@@ -23,6 +22,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 月账单服务。
@@ -43,7 +43,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class BillMonthlyService {
 
-    private final BillDailyMapper billDailyMapper;
     private final BillMonthlyMapper billMonthlyMapper;
     private final BillDailyService billDailyService;
     private final BillingPeriodService periodService;
@@ -91,11 +90,7 @@ public class BillMonthlyService {
             throw new BusinessException(409, "账期已封账，禁止生成月账单: " + ym);
         }
 
-        List<BillDaily> list = billDailyMapper.selectList(new LambdaQueryWrapper<BillDaily>()
-                .eq(BillDaily::getSiteId, siteId)
-                .eq(BillDaily::getStatus, BillDaily.STATUS_ACTIVE)
-                .ge(BillDaily::getBillDate, start)
-                .le(BillDaily::getBillDate, end));
+        List<BillDaily> list = billDailyService.listActiveBetween(siteId, start, end);
 
         // 缺日补跑：补齐完整月缺失日账单（保持账期锁检查；严格计量下无数据日整体失败）
         list = backfillMissingDailies(siteId, ym, list);
@@ -126,8 +121,7 @@ public class BillMonthlyService {
             demandFee = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
             log.warn("月账单不出正式需量账（站点未配置已确认进线表）: siteId={} month={}", siteId, yyyyMM);
         } else {
-            demandFee = demandCalculator.calculate(formal.maxDemandKw().doubleValue(),
-                    formal.pricePerKw().doubleValue());
+            demandFee = demandCalculator.calculate(formal.maxDemandKw(), formal.pricePerKw());
             log.info("月需量正式结算: siteId={} month={} maxDemandKw={} pricePerKw={} demandFee={}",
                     siteId, yyyyMM, formal.maxDemandKw(), formal.pricePerKw(), demandFee);
         }
@@ -150,12 +144,9 @@ public class BillMonthlyService {
 
     @Transactional
     public BillMonthly close(Long billId) {
-        BillMonthly bill = requireMonthlyBill(billId);
+        BillMonthly bill = requireOwnedBill(billMonthlyMapper.selectById(billId));
         periodService.lockSite(bill.getSiteId());
-        bill = billMonthlyMapper.lockById(billId);
-        if (bill == null) {
-            throw new BusinessException(404, "月账单不存在");
-        }
+        bill = requireOwnedBill(billMonthlyMapper.lockById(billId));
         if (bill.getBillingPeriodId() != null) {
             return bill;
         }
@@ -185,14 +176,15 @@ public class BillMonthlyService {
         if (changed != 1) {
             throw new BusinessException(409, "月账单已变化，请刷新后重试");
         }
-        return requireMonthlyBill(billId);
+        return requireOwnedBill(billMonthlyMapper.selectById(billId));
     }
 
-    private BillMonthly requireMonthlyBill(Long billId) {
-        BillMonthly bill = billMonthlyMapper.selectById(billId);
-        if (bill == null) {
+    private BillMonthly requireOwnedBill(BillMonthly bill) {
+        if (bill == null || (!TenantContext.isCrossTenant()
+                && !Objects.equals(TenantContext.getTenantId(), bill.getTenantId()))) {
             throw new BusinessException(404, "月账单不存在");
         }
+        TenantContext.assertSiteVisible(bill.getSiteId());
         return bill;
     }
 
@@ -234,11 +226,7 @@ public class BillMonthlyService {
         }
         if (backfilled > 0) {
             log.info("月账单汇总前自动补跑缺失日账单: siteId={} {} 补 {} 天", siteId, ym, backfilled);
-            return billDailyMapper.selectList(new LambdaQueryWrapper<BillDaily>()
-                    .eq(BillDaily::getSiteId, siteId)
-                    .eq(BillDaily::getStatus, BillDaily.STATUS_ACTIVE)
-                    .ge(BillDaily::getBillDate, monthStart)
-                    .le(BillDaily::getBillDate, ym.atEndOfMonth()));
+            return billDailyService.listActiveBetween(siteId, monthStart, requiredEnd);
         }
         return existing;
     }
@@ -301,17 +289,8 @@ public class BillMonthlyService {
      * @return 月账单列表
      */
     public List<BillMonthly> list(Long siteId, Integer year) {
-        TenantContext.assertSiteVisible(siteId);
         LambdaQueryWrapper<BillMonthly> q = new LambdaQueryWrapper<>();
-        if (siteId != null) {
-            q.eq(BillMonthly::getSiteId, siteId);
-        } else {
-            // 未指定站点时按可见集合过滤（null=超管不过滤）
-            java.util.Set<Long> visible = TenantContext.getVisibleSiteIds();
-            if (visible != null) {
-                q.in(BillMonthly::getSiteId, visible.isEmpty() ? java.util.Set.of(-1L) : visible);
-            }
-        }
+        applySiteScope(q, siteId);
         if (year != null) {
             q.likeRight(BillMonthly::getBillMonth, String.format("%04d-", year));
         }
@@ -380,15 +359,7 @@ public class BillMonthlyService {
      */
     public List<BillMonthlyExcelRow> excelRows(Long siteId, Integer year, String yyyyMM) {
         LambdaQueryWrapper<BillMonthly> q = new LambdaQueryWrapper<>();
-        TenantContext.assertSiteVisible(siteId);
-        if (siteId != null) {
-            q.eq(BillMonthly::getSiteId, siteId);
-        } else {
-            java.util.Set<Long> visible = TenantContext.getVisibleSiteIds();
-            if (visible != null) {
-                q.in(BillMonthly::getSiteId, visible.isEmpty() ? java.util.Set.of(-1L) : visible);
-            }
-        }
+        applySiteScope(q, siteId);
         if (yyyyMM != null && !yyyyMM.isBlank()) {
             YearMonth ym;
             try {

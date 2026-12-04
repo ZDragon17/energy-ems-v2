@@ -1,6 +1,7 @@
 package com.energy.evcs.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.energy.common.context.TenantContext;
 import com.energy.evcs.entity.ChargeSession;
 import com.energy.evcs.mapper.ChargeSessionMapper;
@@ -13,7 +14,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -347,16 +347,12 @@ public class ChargeSessionService {
         if (status != null && !status.isBlank()) {
             qw.eq(ChargeSession::getStatus, status);
         }
-        qw.orderByAsc(ChargeSession::getStatus).orderByDesc(ChargeSession::getStartTime);
-        List<ChargeSession> all = sessionMapper.selectList(qw);
-        // 数据量小（每桩每日会话个位数）直接内存分页，与全站扫描量级匹配；
-        // from 钳非负（R134 实证：page=0 会算出 -5 穿透 subList 炸 500）
-        int from = (int) Math.max(0, (page - 1) * size);
-        List<ChargeSession> slice = from >= all.size() ? List.of() : all.subList(from, (int) Math.min(all.size(), from + size));
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("records", slice);
-        out.put("total", all.size());
-        return out;
+        if (size <= 0) {
+            return Map.of("records", List.of(), "total", sessionMapper.selectCount(qw));
+        }
+        qw.orderByAsc(ChargeSession::getStatus).orderByDesc(ChargeSession::getStartTime, ChargeSession::getId);
+        Page<ChargeSession> result = sessionMapper.selectPage(new Page<>(Math.max(1, page), Math.min(500, size)), qw);
+        return Map.of("records", result.getRecords(), "total", result.getTotal());
     }
 
     private static Long currentTenantId() {

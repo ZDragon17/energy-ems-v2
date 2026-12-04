@@ -126,6 +126,27 @@ class SiteReadAuthorizationIT extends AbstractIT {
     }
 
     @Test
+    void chargePageHandlesBoundsAndKeepsVisibleTotal() {
+        String path = "/api/evcs/sessions?";
+        jdbcTemplate.update("""
+                INSERT INTO charge_session(tenant_id, site_id, device_id, device_sn, status, start_time)
+                SELECT ?, ?, ?, sn, 'finished', '2026-08-04 10:00:00'
+                FROM device_instance CROSS JOIN generate_series(1, 500) WHERE id = ?
+                """, tenant, siteA, deviceA, deviceA);
+        Map<String, Object> first = data(get(path + "page=0&size=9223372036854775807", token));
+        Map<String, Object> last = data(get(path + "page=2&size=500", token));
+        assertEquals(501, ((Number) first.get("total")).intValue());
+        assertEquals(500, records(first).size());
+        assertEquals(1, records(last).size());
+        assertFalse(records(first).contains(records(last).getFirst()));
+        for (String query : List.of("page=9223372036854775807&size=500", "page=1&size=-1", "page=1&size=0")) {
+            Map<String, Object> empty = data(get(path + query, token));
+            assertEquals(501, ((Number) empty.get("total")).intValue());
+            assertTrue(records(empty).isEmpty());
+        }
+    }
+
+    @Test
     void emptyChargeScopeReturnsEmptyPageForDefaultAndZero() {
         for (String query : List.of("", "?siteId=0")) {
             Map<String, Object> page = data(get("/api/evcs/sessions" + query, emptyToken));

@@ -6,12 +6,13 @@ import com.energy.device.mapper.DeviceInstanceMapper;
 import com.energy.device.mapper.ProductTemplateMapper;
 import com.energy.tariff.mapper.TariffTouPeriodMapper;
 import com.energy.tariff.service.TariffQueryService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.Timestamp;
@@ -52,8 +53,21 @@ class DashboardQueryServiceTest {
     @Mock
     private TariffQueryService tariffQueryService;
 
-    @InjectMocks
+    @Mock
+    private StringRedisTemplate stringRedisTemplate;
+
     private DashboardQueryService service;
+
+    @BeforeEach
+    void setUp() {
+        DashboardTelemetrySupport support = new DashboardTelemetrySupport(
+                jdbcTemplate, deviceInstanceMapper, productTemplateMapper, stringRedisTemplate);
+        OverviewDashboardQueryService overview = new OverviewDashboardQueryService(
+                jdbcTemplate, support, stringRedisTemplate);
+        EvcsDashboardQueryService evcs = new EvcsDashboardQueryService(
+                jdbcTemplate, support, tariffTouPeriodMapper, tariffQueryService);
+        service = new DashboardQueryService(support, overview, evcs);
+    }
 
     private void stubDevices() {
         ProductTemplate template = new ProductTemplate();
