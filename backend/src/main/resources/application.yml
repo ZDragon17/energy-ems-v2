@@ -123,6 +123,8 @@ energy:
     # 单轮抽干至多 N 批（队列清空即止）。应用层写入上限 = flush-batch × N / (flush-interval-ms/1000)。
     # 显式声明而非只靠代码默认值，便于容量基线文档与门禁对齐（docs/capacity/CAPACITY-BASELINE.md）。
     flush-max-batches: ${ENERGY_TELEMETRY_FLUSH_MAX_BATCHES:8}
+    # 失败批次最多连续尝试轮数（含首轮）：仍失败按丢弃记账并放行后续帧，防止永久失败批次堵死摄入
+    retry-attempts: ${ENERGY_TELEMETRY_RETRY_ATTEMPTS:3}
   strategy:
     # 策略执行引擎（dry-run 审计）开关：默认关闭，真实下发接入前仅测试/手动触发
     execute-enabled: false

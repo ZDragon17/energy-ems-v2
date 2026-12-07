@@ -51,6 +51,7 @@ class TelemetryBufferOverloadTest {
         ReflectionTestUtils.setField(buffer, "queue", queue);
         ReflectionTestUtils.setField(buffer, "flushBatch", 2);
         ReflectionTestUtils.setField(buffer, "flushMaxBatches", 2);
+        ReflectionTestUtils.setField(buffer, "retryAttempts", 2);
         DeviceInstance device = new DeviceInstance();
         device.setId(7L);
         device.setSn("SN-OVL");
@@ -105,6 +106,29 @@ class TelemetryBufferOverloadTest {
                 eq(List.of(first, second)), eq(2), any());
         writes.verify(jdbc).batchUpdate(startsWith("INSERT INTO device_telemetry"),
                 eq(List.of(third, fourth)), eq(2), any());
+    }
+
+    @Test
+    void permanentlyFailingRetryBatchDoesNotBlockLaterFramesOrDropLogs() {
+        var first = frame(1);
+        var healthy = frame(2);
+        assertTrue(buffer.offer(first));
+        doAnswer(invocation -> {
+            if (buffer.droppedFrames() == 0L) {
+                throw new DataAccessResourceFailureException("write failed");
+            }
+            return null;
+        }).when(transactions).executeWithoutResult(any());
+
+        buffer.flush(); // 首轮失败，first 进入 retryBatch
+        assertTrue(buffer.offer(healthy));
+        buffer.flush(); // 重试仍失败，达到上限后记丢弃并放行后续帧
+        assertEquals(1L, buffer.droppedFrames());
+
+        runTransactionCallbacks();
+        buffer.flush();
+        var writes = inOrder(jdbc);
+        writes.verify(jdbc).batchUpdate(startsWith("INSERT INTO device_telemetry"), eq(List.of(healthy)), eq(1), any());
     }
 
     private void runTransactionCallbacks() {
