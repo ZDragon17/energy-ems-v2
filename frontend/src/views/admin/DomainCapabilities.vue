@@ -182,10 +182,11 @@
         <pre class="result">{{ result }}</pre>
       </el-tab-pane>
 
-      <el-tab-pane label="控制联锁" name="control">
+      <el-tab-pane label="下发门禁" name="control">
+        <p>依据设备与站点的配置值判定普通命令是否可下发。设备安全由现场保护系统负责。</p>
         <el-form label-width="120px" class="form">
           <el-form-item label="设备 ID"><el-input-number v-model="deviceId" :min="1" /></el-form-item>
-          <el-form-item><el-button type="primary" :loading="busy" @click="runInterlock">判定联锁</el-button></el-form-item>
+          <el-form-item><el-button type="primary" :loading="busy" @click="runInterlock">检查下发条件</el-button></el-form-item>
         </el-form>
         <pre class="result">{{ result }}</pre>
       </el-tab-pane>

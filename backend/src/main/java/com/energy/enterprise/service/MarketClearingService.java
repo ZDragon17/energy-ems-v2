@@ -17,18 +17,22 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 市场清算服务：调用清算引擎并落库清算结果。
  *
- * <p>同（站点、周期、市场、品种）只保留一条清算结果，重复清算覆盖同一行，
- * 不产生重复结算记录；历史口径由 algorithm_version 与 input_snapshot 留痕。</p>
+ * <p>同（站点、周期、市场、品种）只保留一条当前清算结果，重复清算时
+ * 先行加锁并把被覆盖的旧口径完整快照写入领域事件，再覆写当前结果。</p>
  */
 @Service
 @RequiredArgsConstructor
 public class MarketClearingService {
+
+    private static final AtomicLong SUPERSEDED_SEQ = new AtomicLong(0);
 
     private final MarketClearingResultMapper resultMapper;
     private final DomainEventMapper eventMapper;
@@ -41,8 +45,8 @@ public class MarketClearingService {
         if (request == null || request.getPeriod() == null || request.getPeriod().isBlank()) {
             throw new BusinessException("清算周期不能为空");
         }
-        Long siteId = support.requireSiteOwned(request.getSiteId());
-        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(siteId);
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+        Long siteId = st.siteId();
         String market = request.getMarket() == null ? "ISO" : request.getMarket();
         String product = request.getProduct() == null ? "energy" : request.getProduct();
 
@@ -55,11 +59,8 @@ public class MarketClearingService {
                 request.getCapacityObligationKw(), request.getCapacityPricePerKw());
         MarketClearingEngine.ClearingResult result = MarketClearingEngine.clear(input);
 
-        MarketClearingResult entity = resultMapper.selectOne(new LambdaQueryWrapper<MarketClearingResult>()
-                .eq(MarketClearingResult::getSiteId, siteId)
-                .eq(MarketClearingResult::getPeriod, request.getPeriod())
-                .eq(MarketClearingResult::getMarket, market)
-                .eq(MarketClearingResult::getProduct, product));
+        MarketClearingResult entity = resultMapper.lockByIdentity(
+                st.tenantId(), siteId, request.getPeriod(), market, product);
         boolean insert = entity == null;
         if (insert) {
             entity = new MarketClearingResult();
@@ -69,6 +70,9 @@ public class MarketClearingService {
             entity.setMarket(market);
             entity.setProduct(product);
             entity.setCreateTime(LocalDateTime.now());
+        } else {
+            // 必须在覆写 entity 字段之前留痕被覆盖的旧快照，否则审计事件记录的是新值而非历史值
+            recordSuperseded(entity);
         }
         entity.setBaselineMethod(input.baselineMethod());
         entity.setBaselineKwh(result.baselineKwh());
@@ -88,11 +92,6 @@ public class MarketClearingService {
         entity.setInputSnapshot(snapshot(input));
         entity.setStatus("cleared");
         entity.setUpdateTime(LocalDateTime.now());
-        if (!insert) {
-            // 覆盖写会销毁上一版快照：先把被覆盖的旧口径留痕到领域事件，
-            // 否则"历史口径由 input_snapshot 留痕"的说法不成立。
-            recordSuperseded(entity);
-        }
         try {
             if (insert) {
                 resultMapper.insert(entity);
@@ -105,38 +104,38 @@ public class MarketClearingService {
         return entity;
     }
 
-    /** 把被覆盖的清算口径登记为领域事件（event_key 唯一，重复清算不重复留痕）。 */
+    /** 把被覆盖的旧清算口径登记为领域事件（按站点所属租户归属，支持多次覆盖逐次留痕）。 */
     private void recordSuperseded(MarketClearingResult superseded) {
         DomainEvent event = new DomainEvent();
-        event.setTenantId(support.currentTenantId());
+        event.setTenantId(superseded.getTenantId());
         event.setSiteId(superseded.getSiteId());
         event.setDomain("market");
         event.setEventType("market_clearing");
         event.setEventKey("market-clearing-" + superseded.getSiteId() + "-"
                 + superseded.getPeriod() + "-" + superseded.getMarket() + "-"
-                + superseded.getProduct() + "-" + superseded.getId());
-        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+                + superseded.getProduct() + "-" + superseded.getId() + "-"
+                + System.nanoTime() + "-" + SUPERSEDED_SEQ.incrementAndGet());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("measuredKwh", superseded.getMeasuredKwh());
         payload.put("baselineKwh", superseded.getBaselineKwh());
         payload.put("deviationKwh", superseded.getDeviationKwh());
         payload.put("assessmentKwh", superseded.getAssessmentKwh());
         payload.put("penaltyAmount", superseded.getPenaltyAmount());
+        payload.put("capacityPayment", superseded.getCapacityPayment());
         payload.put("algorithmVersion", superseded.getAlgorithmVersion());
         payload.put("inputSnapshot", superseded.getInputSnapshot());
         event.setPayload(toJson(payload));
         event.setOutcome("superseded");
         event.setCreateTime(LocalDateTime.now());
-        try {
-            eventMapper.insert(event);
-        } catch (DuplicateKeyException ignored) {
-            // 同一清算行的历史快照只留一份
-        }
+        eventMapper.insertIgnore(event);
     }
 
     /** 查询清算结果列表。 */
     public List<MarketClearingResult> list(Long siteId, String period) {
-        support.requireSiteOwned(siteId);
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(siteId);
         LambdaQueryWrapper<MarketClearingResult> query = new LambdaQueryWrapper<MarketClearingResult>()
-                .eq(MarketClearingResult::getSiteId, siteId)
+                .eq(MarketClearingResult::getTenantId, st.tenantId())
+                .eq(MarketClearingResult::getSiteId, st.siteId())
                 .eq(MarketClearingResult::getPeriod, period)
                 .orderByDesc(MarketClearingResult::getId);
         return resultMapper.selectList(query);

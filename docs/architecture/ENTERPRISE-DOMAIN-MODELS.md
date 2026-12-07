@@ -23,15 +23,14 @@ V96 只解决「概念可登记」，V97 把八项能力变成真正会算的引
 |---|---|---|
 | 市场清算 | `MarketClearingEngine` | 基线（简单平均/最高 X 个均值）→ 偏差 → 死区 + 惩罚系数考核；容量市场按义务容量独立结算 |
 | 总账过账 | `GeneralLedgerEngine` | 复式记账借贷必平（容差 0.01），多币种按汇率折本位币；红字以冲销分录表达并关联原分录 |
-| 控制联锁 | `InterlockEngine` | 属性 + 比较符（equals/not_equals/gt/gte/lt/lte/in）判定，阻断性条件不满足即拒绝下发 |
+| 配置值下发门禁 | `InterlockEngine` | 配置属性与比较符（equals/not_equals/gt/gte/lt/lte/in）判定，阻断性条件不满足即拒绝下发 |
 | OTA 设备侧协议 | `OtaDownloadEngine` | 分片计划 → 严格连续接收 → 断点续传位置 → 哈希与签名校验 → 健康不达标自动回滚 |
 | 数据质量 | `DataQualityEngine` | 完整度、MAD 稳健 Z 分数异常检测、相对漂移率、线性/保持插值 |
 | 多能源热力 | `EnergyBalanceEngine` | 饱和蒸汽焓值表插值、压力体积修正、管网损耗与设备效率折算、能量平衡容差核对 |
 | AI 平台 | `AiPlatformEngine` | 特征版本递增、训练状态机、确定性实验分流、PSI 漂移监控 |
 | 外部系统 | `IntegrationSyncEngine` | 幂等作业、固定间隔/指数退避调度、失败分级、HMAC-SHA256 回调验签与重放窗口 |
 
-安全联锁已真实接入命令下发链路：device 域通过 `CommandGuard` SPI 调用 enterprise 域判定
-（依赖反转，不新增模块环），联锁不满足时拒绝下发且不写命令日志。
+普通设备命令通过 `CommandGuard` SPI 检查设备与站点的配置值。阻断条件缺少配置值或规则缺少必填字段时拒绝下发，不写命令日志。这个门禁只读取配置，不读取实时遥测。现场设备安全由现场保护系统负责。OCPP 远程启停走独立链路，目前不经过该门禁。
 
 ## 1.2 已知边界
 
@@ -81,6 +80,7 @@ V96 只解决「概念可登记」，V97 把八项能力变成真正会算的引
 - `PUT /api/enterprise/rules/{id}`：更新规则定义与启用状态。
 - `PUT /api/enterprise/relations/{id}`：更新关系状态与有效期。
 - `POST /api/enterprise/events`：幂等事件登记。
+- `GET /api/enterprise/finance/accounts`：只列出当前租户或经授权所选站点所属租户的启用科目，按科目编码排序；默认 `page=1&size=100`，每页最多 200 条。返回体仍是列表，旧客户端如需全量应逐页取数。
 
 API 归属 `admin` 模块；写操作要求 SUPER_ADMIN/admin 角色；服务层同时校验租户归属与站点可见性。
 平台菜单入口 `/admin/enterprise-models` 由 V96 种子写入 SUPER_ADMIN。
@@ -112,7 +112,7 @@ API 归属 `admin` 模块；写操作要求 SUPER_ADMIN/admin 角色；服务层
 | `GlobalExceptionHandler` 回吐解析根因 | 内部类名/结构泄露给客户端 | 根因只进日志，客户端仍返回通用文案 |
 | 超管跨租户写入落入操作者租户 | 平台代管时数据归属错误租户 | 新增 `requireSiteAndTenant`：写入归属站点所属租户；读取按跨租户特权放行 |
 | `objects` 的 `siteId` 声明可选但实际必填 | 契约与行为不一致 | 改为必填 `@RequestParam Long siteId` |
-| `LicenseServiceTest` 篡改末两位固定 "xx" | 原码末两位恰为 "xx" 时断言随机失败 | 改为末位替换为必异字符 |
+| `LicenseService` 接受非规范 Base64Url 签名；旧测试固定替换末两位 | 不同签名文本可能解码出相同字节；旧测试还可能没有改到原码 | 验签拒绝非规范文本；固定测试数据，分别覆盖改变签名字节和只改变编码两种情形 |
 
 前端能力页补齐：总账红字冲销、OTA 分片/续传/校验/完成/回滚、数据质量处置、AI 特征版本、
 外部系统作业完成与回调验签；市场清算补 `highX`、数据质量补漂移均值、OTA 补 sha256 校验提示。

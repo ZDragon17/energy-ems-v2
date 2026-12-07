@@ -25,7 +25,8 @@ import java.util.Map;
  * 外部系统同步服务：幂等作业、重试退避与回调验签。
  *
  * <p>同一（租户、外部系统、幂等键）只允许一条作业，重复提交直接复用；
- * 失败按引擎分级，可重试的按指数退避安排下一次执行，不可重试的直接终止。</p>
+ * 单行创建不包大事务，避免唯一冲突导致 PostgreSQL 事务进入 25P02 aborted 状态；
+ * 作业进入 succeeded/failed 终态后拒绝重复回写。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -35,26 +36,24 @@ public class IntegrationSyncService {
     private final DomainCapabilitySupport support;
     private final ObjectMapper objectMapper;
 
-    /** 创建同步作业（幂等）。 */
-    @Transactional
+    /** 创建同步作业（幂等，显式按目标租户隔离）。 */
     public IntegrationSyncJob createJob(DomainCapabilityRequests.IntegrationSync request) {
-        if (request == null || request.getSystemCode() == null) {
-            throw new BusinessException("外部系统标识不能为空");
-        }
-        if (request.getSystemCode().isBlank()) {
+        if (request == null || request.getSystemCode() == null || request.getSystemCode().isBlank()) {
             throw new BusinessException("外部系统标识不能为空");
         }
         if (request.getIdempotencyKey() == null || request.getIdempotencyKey().isBlank()) {
             throw new BusinessException("幂等键不能为空");
         }
         Long siteId = null;
-        Long siteTenantId = null;
+        Long targetTenantId;
         if (request.getSiteId() != null) {
             DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
             siteId = st.siteId();
-            siteTenantId = st.tenantId();
+            targetTenantId = st.tenantId();
+        } else {
+            targetTenantId = support.currentTenantId();
         }
-        IntegrationSyncJob existing = findJob(request.getSystemCode(), request.getIdempotencyKey());
+        IntegrationSyncJob existing = findJob(targetTenantId, request.getSystemCode(), request.getIdempotencyKey());
         if (existing != null) {
             return existing;
         }
@@ -62,7 +61,7 @@ public class IntegrationSyncService {
         IntegrationSyncEngine.ScheduleResult schedule = IntegrationSyncEngine.schedule(
                 request.getIntervalSeconds(), 0, now, now);
         IntegrationSyncJob job = new IntegrationSyncJob();
-        job.setTenantId(siteTenantId == null ? support.currentTenantId() : siteTenantId);
+        job.setTenantId(targetTenantId);
         job.setSiteId(siteId);
         job.setSystemCode(request.getSystemCode());
         job.setDirection(request.getDirection() == null ? "outbound" : request.getDirection());
@@ -76,18 +75,19 @@ public class IntegrationSyncService {
         job.setCreateTime(LocalDateTime.now());
         try {
             jobMapper.insert(job);
+            return job;
         } catch (DuplicateKeyException e) {
-            IntegrationSyncJob concurrent = findJob(request.getSystemCode(), request.getIdempotencyKey());
+            IntegrationSyncJob concurrent = findJob(
+                    targetTenantId, request.getSystemCode(), request.getIdempotencyKey());
             if (concurrent != null) {
                 return concurrent;
             }
             throw new BusinessException(409, "同步作业创建冲突");
         }
-        return job;
     }
 
     /**
-     * 完成一次同步尝试。
+     * 完成一次同步尝试（行锁 + 终态守卫）。
      *
      * @param jobId 作业ID
      * @param success 是否成功
@@ -98,7 +98,10 @@ public class IntegrationSyncService {
     @Transactional
     public IntegrationSyncJob completeJob(Long jobId, boolean success,
             String responsePayload, int httpStatus, boolean networkError) {
-        IntegrationSyncJob job = requireJob(jobId);
+        IntegrationSyncJob job = lockJob(jobId);
+        if ("succeeded".equals(job.getStatus()) || "failed".equals(job.getStatus())) {
+            throw new BusinessException(409, "同步作业已进入终态(" + job.getStatus() + ")，不可重复回写");
+        }
         if (success) {
             job.setStatus("succeeded");
             job.setResponseDigest(IntegrationSyncEngine.digest(responsePayload));
@@ -141,9 +144,10 @@ public class IntegrationSyncService {
 
     /** 查询站点下的同步作业。 */
     public List<IntegrationSyncJob> listJobs(Long siteId, String systemCode) {
-        support.requireSiteOwned(siteId);
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(siteId);
         LambdaQueryWrapper<IntegrationSyncJob> query = new LambdaQueryWrapper<IntegrationSyncJob>()
-                .eq(IntegrationSyncJob::getSiteId, siteId)
+                .eq(IntegrationSyncJob::getTenantId, st.tenantId())
+                .eq(IntegrationSyncJob::getSiteId, st.siteId())
                 .orderByDesc(IntegrationSyncJob::getId);
         if (systemCode != null && !systemCode.isBlank()) {
             query.eq(IntegrationSyncJob::getSystemCode, systemCode);
@@ -155,17 +159,18 @@ public class IntegrationSyncService {
         return (job.getAttempts() == null ? 0 : job.getAttempts()) + 1;
     }
 
-    private IntegrationSyncJob findJob(String systemCode, String idempotencyKey) {
+    private IntegrationSyncJob findJob(Long tenantId, String systemCode, String idempotencyKey) {
         return jobMapper.selectOne(new LambdaQueryWrapper<IntegrationSyncJob>()
+                .eq(IntegrationSyncJob::getTenantId, tenantId)
                 .eq(IntegrationSyncJob::getSystemCode, systemCode)
                 .eq(IntegrationSyncJob::getIdempotencyKey, idempotencyKey));
     }
 
-    private IntegrationSyncJob requireJob(Long jobId) {
+    private IntegrationSyncJob lockJob(Long jobId) {
         if (jobId == null) {
             throw new BusinessException("必须指定同步作业");
         }
-        IntegrationSyncJob job = jobMapper.selectById(jobId);
+        IntegrationSyncJob job = jobMapper.lockById(jobId);
         if (job == null || !support.canReadTenant(job.getTenantId())) {
             throw new BusinessException(404, "同步作业不存在");
         }

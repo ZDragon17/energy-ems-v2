@@ -4,7 +4,7 @@
 -- （同一脚本要对升级前/升级后两个归档都有效）。版本特定校验由 --expected-version 负责。
 -- 每条断言失败即退出（psql 以 ON_ERROR_STOP=1 运行），证据写入 verify.log。
 
-\echo '-- [1/6] 核心业务表存在且有数据'
+\echo '-- [1/7] 核心业务表存在且有数据'
 DO $$
 DECLARE
   t text;
@@ -20,7 +20,7 @@ BEGIN
   END LOOP;
 END $$;
 
-\echo '-- [2/6] Flyway 历史有成功记录且无重复 rank'
+\echo '-- [2/7] Flyway 历史有成功记录且无重复 rank'
 DO $$
 DECLARE
   ok_count bigint;
@@ -34,7 +34,7 @@ BEGIN
   IF dup_count > 0 THEN RAISE EXCEPTION '恢复校验失败：Flyway installed_rank 有 % 个重复', dup_count; END IF;
 END $$;
 
-\echo '-- [3/6] 遥测 hypertable 结构完好（TimescaleDB 归档）'
+\echo '-- [3/7] 遥测 hypertable 结构完好（TimescaleDB 归档）'
 DO $$
 DECLARE
   is_hyper boolean;
@@ -49,7 +49,7 @@ EXCEPTION WHEN undefined_table THEN
   RAISE NOTICE '源归档未安装 TimescaleDB，跳过 hypertable 校验';
 END $$;
 
-\echo '-- [4/6] 计量写入路径的幂等约束（V86+ 归档）'
+\echo '-- [4/7] 计量写入路径的幂等约束（V86+ 归档）'
 DO $$
 DECLARE
   n bigint;
@@ -60,7 +60,7 @@ BEGIN
   END IF;
 END $$;
 
-\echo '-- [5/6] 关键外键参照完整（账单行归属的站点存在）'
+\echo '-- [5/7] 关键外键参照完整（账单行归属的站点存在）'
 DO $$
 DECLARE
   orphan bigint;
@@ -76,7 +76,7 @@ EXCEPTION WHEN undefined_table THEN
 END $$;
 
 
-\echo '-- [6/6] V94 OCPP billing evidence (V94+ archives)'
+\echo '-- [6/7] V94 OCPP billing evidence (V94+ archives)'
 DO $$
 DECLARE
   has_v94 boolean;
@@ -115,6 +115,69 @@ BEGIN
   RAISE NOTICE 'V94 OCPP 证据：transactions=% bridged=% pendingCompensation=%', tx_count, bridged_count, pending_count;
 EXCEPTION WHEN undefined_table THEN
   RAISE NOTICE '源归档无 OCPP 表，跳过 V94 业务断言';
+END $$;
+
+\echo '-- [7/7] V95–V100 shadow mapping & enterprise domain checks (V95+ archives)'
+DO $$
+DECLARE
+  has_v95 boolean;
+  has_v97 boolean;
+  has_v100 boolean;
+  idx_count bigint;
+  col_exists boolean;
+  orphan bigint;
+BEGIN
+  SELECT EXISTS (
+    SELECT 1 FROM flyway_schema_history WHERE success AND version = '95'
+  ) INTO has_v95;
+  IF has_v95 THEN
+    SELECT count(*) INTO idx_count FROM pg_indexes
+     WHERE schemaname = current_schema() AND tablename = 'shadow_device_mapping'
+       AND indexname IN ('uk_shadow_mapping_active_external', 'uk_shadow_mapping_active_device');
+    IF idx_count < 2 THEN
+      RAISE EXCEPTION '恢复校验失败：V95 缺少 shadow_device_mapping active 唯一索引';
+    END IF;
+  ELSE
+    RAISE NOTICE '源归档低于 V95，跳过影子设备映射校验';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM flyway_schema_history WHERE success AND version = '97'
+  ) INTO has_v97;
+  IF has_v97 THEN
+    SELECT count(*) INTO idx_count FROM pg_indexes
+     WHERE schemaname = current_schema() AND tablename = 'gl_entry'
+       AND indexname = 'uk_gl_entry_identity';
+    IF idx_count = 0 THEN
+      RAISE EXCEPTION '恢复校验失败：缺少 uk_gl_entry_identity 唯一索引';
+    END IF;
+    SELECT count(*) INTO orphan FROM gl_entry g
+      LEFT JOIN site s ON s.id = g.site_id
+     WHERE g.site_id IS NOT NULL AND s.id IS NULL;
+    IF orphan > 0 THEN
+      RAISE EXCEPTION '恢复校验失败：gl_entry 有 % 行指向不存在的站点', orphan;
+    END IF;
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM flyway_schema_history WHERE success AND version = '100'
+  ) INTO has_v100;
+  IF has_v100 THEN
+    SELECT count(*) INTO idx_count FROM pg_indexes
+     WHERE schemaname = current_schema() AND tablename = 'gl_entry'
+       AND indexname = 'uk_gl_entry_reversal_once';
+    IF idx_count = 0 THEN
+      RAISE EXCEPTION '恢复校验失败：V100 缺少 uk_gl_entry_reversal_once 防双冲销索引';
+    END IF;
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name = 'gl_accounting_period' AND column_name = 'next_entry_seq'
+    ) INTO col_exists;
+    IF NOT col_exists THEN
+      RAISE EXCEPTION '恢复校验失败：V100 缺少 gl_accounting_period.next_entry_seq 列';
+    END IF;
+  END IF;
 END $$;
 
 \echo '恢复校验全部通过'

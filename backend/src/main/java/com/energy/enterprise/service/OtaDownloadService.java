@@ -21,8 +21,8 @@ import java.util.Map;
 /**
  * OTA 下载服务：计划、分片、断点续传、校验与自动回滚。
  *
- * <p>会话以（租户、SN、固件编码、版本）唯一；设备重连后用
- * {@code resumeOffset} 续传，服务端拒绝乱序与越界分片。</p>
+ * <p>会话以（租户、SN、固件编码、版本）唯一；分片、校验、完成与回滚均先加行锁串行化，
+ * 校验失败时持久化 {@code failed} 状态并返回 409。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -33,7 +33,6 @@ public class OtaDownloadService {
     private final ObjectMapper objectMapper;
 
     /** 建立下载计划。 */
-    @Transactional
     public OtaDownloadSession plan(DomainCapabilityRequests.OtaPlan request) {
         if (request == null) {
             throw new BusinessException("下载计划请求不能为空");
@@ -68,13 +67,13 @@ public class OtaDownloadService {
         return entity;
     }
 
-    /** 接收分片并推进续传位置。 */
+    /** 接收分片并推进续传位置（行锁串行化）。 */
     @Transactional
     public OtaDownloadSession acceptChunk(DomainCapabilityRequests.OtaChunk request) {
         if (request == null) {
             throw new BusinessException("分片请求不能为空");
         }
-        OtaDownloadSession entity = requireSession(request.getSessionId());
+        OtaDownloadSession entity = lockSession(request.getSessionId());
         OtaDownloadEngine.DownloadSession current = toEngineSession(entity);
         OtaDownloadEngine.ChunkResult result =
                 OtaDownloadEngine.acceptChunk(current, request.getOffset(), request.getLength());
@@ -85,21 +84,34 @@ public class OtaDownloadService {
         entity.setTransferredBytes(updated.transferredBytes());
         entity.setResumeOffset(updated.resumeOffset());
         entity.setStatus(updated.status());
+        entity.setFailureReason(null);
         entity.setUpdateTime(LocalDateTime.now());
         sessionMapper.updateById(entity);
         return entity;
     }
 
-    /** 校验下载完整性。 */
-    @Transactional
+    /** 校验下载完整性；完整下载首次校验失败时记录失败，不改写已校验或已结束状态。 */
+    @Transactional(noRollbackFor = BusinessException.class)
     public OtaDownloadSession verify(DomainCapabilityRequests.OtaVerify request) {
         if (request == null) {
             throw new BusinessException("校验请求不能为空");
         }
-        OtaDownloadSession entity = requireSession(request.getSessionId());
-        OtaDownloadEngine.VerifyResult result =
-                OtaDownloadEngine.verify(toEngineSession(entity), request.getComputedSha256());
+        OtaDownloadSession entity = lockSession(request.getSessionId());
+        if ("completed".equals(entity.getStatus()) || "rolled_back".equals(entity.getStatus())) {
+            throw new BusinessException(409, "会话已结束，不能重新校验");
+        }
+        OtaDownloadEngine.DownloadSession session = toEngineSession(entity);
+        OtaDownloadEngine.VerifyResult result = OtaDownloadEngine.verify(session, request.getComputedSha256());
+        if ("verified".equals(entity.getStatus())) {
+            if (!result.verified()) {
+                throw new BusinessException(409, result.reason());
+            }
+            return entity;
+        }
         if (!result.verified()) {
+            if (session.transferredBytes() != session.totalSize()) {
+                throw new BusinessException(409, result.reason());
+            }
             entity.setStatus("failed");
             entity.setFailureReason(result.reason());
             entity.setUpdateTime(LocalDateTime.now());
@@ -107,15 +119,16 @@ public class OtaDownloadService {
             throw new BusinessException(409, result.reason());
         }
         entity.setStatus("verified");
+        entity.setFailureReason(null);
         entity.setUpdateTime(LocalDateTime.now());
         sessionMapper.updateById(entity);
         return entity;
     }
 
-    /** 标记下载完成。 */
+    /** 标记下载完成（行锁保护状态机）。 */
     @Transactional
     public OtaDownloadSession complete(Long sessionId) {
-        OtaDownloadSession entity = requireSession(sessionId);
+        OtaDownloadSession entity = lockSession(sessionId);
         if (!"verified".equals(entity.getStatus())) {
             throw new BusinessException(409, "未通过校验的会话不能标记完成");
         }
@@ -126,13 +139,13 @@ public class OtaDownloadService {
         return entity;
     }
 
-    /** 自动回滚判定并落状态。 */
+    /** 自动回滚判定并落状态（行锁保护状态机）。 */
     @Transactional
     public OtaDownloadSession decideRollback(DomainCapabilityRequests.OtaRollback request) {
         if (request == null) {
             throw new BusinessException("回滚判定请求不能为空");
         }
-        OtaDownloadSession entity = requireSession(request.getSessionId());
+        OtaDownloadSession entity = lockSession(request.getSessionId());
         OtaDownloadEngine.RollbackDecision decision = OtaDownloadEngine.autoRollback(
                 request.getSuccessRate(), request.getLatencyPenaltyMs(),
                 request.getMinSuccessRate(), request.getMaxLatencyPenaltyMs());
@@ -151,6 +164,9 @@ public class OtaDownloadService {
         }
         entity.setStatus(decision.rollback() ? "rolled_back" : "completed");
         entity.setFailureReason(decision.rollback() ? decision.reason() : null);
+        if (!decision.rollback()) {
+            entity.setCompletedTime(LocalDateTime.now());
+        }
         entity.setUpdateTime(LocalDateTime.now());
         sessionMapper.updateById(entity);
         return entity;
@@ -158,9 +174,10 @@ public class OtaDownloadService {
 
     /** 查询某设备的下载会话。 */
     public List<OtaDownloadSession> listByDevice(Long siteId, String sn) {
-        support.requireSiteOwned(siteId);
+        DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(siteId);
         return sessionMapper.selectList(new LambdaQueryWrapper<OtaDownloadSession>()
-                .eq(OtaDownloadSession::getSiteId, siteId)
+                .eq(OtaDownloadSession::getTenantId, st.tenantId())
+                .eq(OtaDownloadSession::getSiteId, st.siteId())
                 .eq(OtaDownloadSession::getSn, sn)
                 .orderByDesc(OtaDownloadSession::getId));
     }
@@ -175,6 +192,18 @@ public class OtaDownloadService {
             throw new BusinessException("必须指定下载会话");
         }
         OtaDownloadSession entity = sessionMapper.selectById(sessionId);
+        return checkSessionAccess(entity);
+    }
+
+    private OtaDownloadSession lockSession(Long sessionId) {
+        if (sessionId == null) {
+            throw new BusinessException("必须指定下载会话");
+        }
+        OtaDownloadSession entity = sessionMapper.lockById(sessionId);
+        return checkSessionAccess(entity);
+    }
+
+    private OtaDownloadSession checkSessionAccess(OtaDownloadSession entity) {
         if (entity == null || !support.canReadTenant(entity.getTenantId())) {
             throw new BusinessException(404, "下载会话不存在");
         }

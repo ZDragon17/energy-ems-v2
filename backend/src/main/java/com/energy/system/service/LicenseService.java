@@ -195,7 +195,11 @@ public class LicenseService {
             payload = new String(payloadBytes, StandardCharsets.UTF_8);
             byte[] expected = trim(hmac(payloadBytes));
             byte[] actual = Base64.getUrlDecoder().decode(parts[1]);
-            if (!MessageDigest.isEqual(expected, actual)) {
+            byte[] canonicalActual = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(actual).getBytes(StandardCharsets.US_ASCII);
+            byte[] providedSignature = parts[1].getBytes(StandardCharsets.US_ASCII);
+            if (!MessageDigest.isEqual(canonicalActual, providedSignature)
+                    || !MessageDigest.isEqual(expected, actual)) {
                 throw new BusinessException(400, "激活码签名校验失败（伪造或拷贝不完整）");
             }
         } catch (IllegalArgumentException e) {

@@ -99,14 +99,25 @@ class TelemetryServiceValidateFrameTest {
     }
 
     @Test
-    @DisplayName("边界值合法：14 位整数（NUMERIC(18,4) 上界）通过校验进入缓冲判定")
-    void fourteenDigitValuePassesValidation() {
+    void databaseRoundingDoesNotAllowOutOfRangeValuesIntoBuffer() {
+        TelemetryService service = service();
+        for (String value : List.of("99999999999999.99995", "-99999999999999.99995")) {
+            BusinessException ex = assertThrows(BusinessException.class,
+                    () -> service.reportFromBroker(frame("SN-1", "powerKw", value), "mqtt"));
+            assertEquals(400, ex.getCode());
+        }
+        verify(telemetryBuffer, never()).offerWithStatus(any(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    @DisplayName("可舍入为 NUMERIC(18,4) 最大值的读数仍有效")
+    void highestRepresentableRoundedValuePassesValidation() {
         // SN 未注册（buffer offer 返回 false）→ 404「设备未注册」，
         // 证明校验已放行（否则报 400 而非 404）
         when(telemetryBuffer.offerWithStatus(any())).thenReturn(OfferResult.UNKNOWN_DEVICE);
         TelemetryService service = service();
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.report(frame("SN-1", "powerKw", "1".repeat(14))));
+                () -> service.report(frame("SN-1", "powerKw", "99999999999999.99994")));
         assertEquals(404, ex.getCode());
         verify(telemetryBuffer).offerWithStatus(any());
         assertEquals(Set.of(), service.recentlyExternallyReported(List.of("SN-1")));

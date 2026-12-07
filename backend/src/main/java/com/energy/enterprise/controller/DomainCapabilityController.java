@@ -79,8 +79,11 @@ public class DomainCapabilityController {
     }
 
     @GetMapping("/finance/accounts")
-    public Result<List<GlAccount>> listAccounts() {
-        return Result.success(financeService.listAccounts());
+    public Result<List<GlAccount>> listAccounts(
+            @RequestParam(required = false) Long siteId,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "100") long size) {
+        return Result.success(financeService.listAccounts(siteId, page, size));
     }
 
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)

@@ -28,6 +28,24 @@ tests:
               summary: "遥测帧丢弃（计费原始数据丢失）"
               description: "近 5 分钟丢弃 25 帧；检查 energy.telemetry.buffer.usage 水位与入库写入延迟。"
 
+  # ---------- 遥测冲刷失败 ----------
+  - interval: 15s
+    input_series:
+      - series: 'energy_telemetry_flush_failed_total'
+        values: '0 0 0 0 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: EmsTelemetryFlushFailed
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: EmsTelemetryFlushFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "遥测批量写入失败"
+              description: "过去 2 分钟遥测冲刷出现失败。检查数据库连通性、写入错误和缓冲水位。"
+
   # ---------- 缓冲水位 ----------
   - interval: 1m
     input_series:

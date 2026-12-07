@@ -179,7 +179,7 @@ public class DomainModelService {
         DomainObject object = requireObject(objectId);
         requireSiteOwnedVisible(object.getSiteId());
         LambdaQueryWrapper<DomainRelation> query = new LambdaQueryWrapper<DomainRelation>()
-                .eq(!TenantContext.isCrossTenant(), DomainRelation::getTenantId, currentTenantId())
+                .eq(DomainRelation::getTenantId, object.getTenantId())
                 .eq(DomainRelation::getDomain, domain)
                 .eq(inbound ? DomainRelation::getToObjectId : DomainRelation::getFromObjectId, objectId)
                 .eq(DomainRelation::getStatus, "active")
@@ -251,7 +251,7 @@ public class DomainModelService {
             throw new BusinessException(400, "对象不属于领域 " + domain);
         }
         List<DomainRule> rules = ruleMapper.selectList(new LambdaQueryWrapper<DomainRule>()
-                .eq(!TenantContext.isCrossTenant(), DomainRule::getTenantId, currentTenantId())
+                .eq(DomainRule::getTenantId, object.getTenantId())
                 .eq(DomainRule::getDomain, domain)
                 .eq(DomainRule::getRuleType, ruleType)
                 .and(wrapper -> wrapper.isNull(DomainRule::getSiteId)
@@ -294,9 +294,13 @@ public class DomainModelService {
         if (req.getEnabled() != null) {
             rule.setEnabled(req.getEnabled());
         }
-        rule.setVersion(rule.getVersion() + 1);
+        int expected = rule.getVersion() == null ? 1 : rule.getVersion();
         rule.setUpdateTime(LocalDateTime.now());
-        ruleMapper.updateById(rule);
+        int updated = ruleMapper.updateWithVersion(rule, rule.getTenantId(), expected);
+        if (updated == 0) {
+            throw new BusinessException(409, "领域规则版本冲突");
+        }
+        rule.setVersion(expected + 1);
         return rule;
     }
 
@@ -313,15 +317,16 @@ public class DomainModelService {
                 throw new BusinessException(400, "事件对象不归属事件站点");
             }
         }
+        Long targetTenantId = tenantOfSite(req.getSiteId());
         DomainEvent existing = eventMapper.selectOne(new LambdaQueryWrapper<DomainEvent>()
-                .eq(!TenantContext.isCrossTenant(), DomainEvent::getTenantId, currentTenantId())
+                .eq(DomainEvent::getTenantId, targetTenantId)
                 .eq(DomainEvent::getEventType, req.getEventType())
                 .eq(DomainEvent::getEventKey, req.getEventKey()));
         if (existing != null) {
             return existing;
         }
         DomainEvent event = new DomainEvent();
-        event.setTenantId(tenantOfSite(req.getSiteId()));
+        event.setTenantId(targetTenantId);
         event.setSiteId(req.getSiteId());
         event.setDomain(req.getDomain());
         event.setEventType(req.getEventType());
@@ -334,7 +339,7 @@ public class DomainModelService {
             eventMapper.insert(event);
         } catch (DuplicateKeyException e) {
             DomainEvent concurrent = eventMapper.selectOne(new LambdaQueryWrapper<DomainEvent>()
-                    .eq(!TenantContext.isCrossTenant(), DomainEvent::getTenantId, currentTenantId())
+                    .eq(DomainEvent::getTenantId, targetTenantId)
                     .eq(DomainEvent::getEventType, req.getEventType())
                     .eq(DomainEvent::getEventKey, req.getEventKey()));
             if (concurrent != null) {

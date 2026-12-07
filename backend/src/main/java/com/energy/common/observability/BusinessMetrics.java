@@ -37,6 +37,8 @@ public class BusinessMetrics {
     public static final String TELEMETRY_DROPPED = "energy.telemetry.dropped";
     /** 批量落库行数 */
     public static final String TELEMETRY_FLUSH_ROWS = "energy.telemetry.flush.rows";
+    /** 遥测批次落库失败或冲刷轮次异常中止次数 */
+    public static final String TELEMETRY_FLUSH_FAILED = "energy.telemetry.flush.failed";
     /** 批量落库耗时 */
     public static final String TELEMETRY_FLUSH_DURATION = "energy.telemetry.flush.duration";
     /** Redis 实时状态缓存降级次数（cause=circuit-open|redis-error） */
@@ -86,7 +88,9 @@ public class BusinessMetrics {
     private final AtomicInteger realtimeClients = new AtomicInteger(0);
 
     @PostConstruct
-    void registerGauges() {
+    void registerMeters() {
+        // 从启动起暴露零值，Prometheus 才能识别第一次冲刷失败引起的增量。
+        counter(TELEMETRY_FLUSH_FAILED, "遥测冲刷失败次数");
         Gauge.builder("energy.telemetry.buffer.usage", telemetryBufferUsage, AtomicInteger::get)
                 .description("遥测批量缓冲当前积压条数")
                 .register(registry);
@@ -112,6 +116,10 @@ public class BusinessMetrics {
 
     public void telemetryDropped() {
         counter(TELEMETRY_DROPPED, "遥测队列满丢弃帧数").increment();
+    }
+
+    public void telemetryFlushFailed() {
+        counter(TELEMETRY_FLUSH_FAILED, "遥测冲刷失败次数").increment();
     }
 
     public void telemetryFlushed(int rows, long costNanos) {

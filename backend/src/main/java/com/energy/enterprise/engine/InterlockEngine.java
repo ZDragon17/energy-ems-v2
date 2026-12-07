@@ -4,6 +4,7 @@ import com.energy.common.exception.BusinessException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -49,9 +50,11 @@ public final class InterlockEngine {
                 throw new BusinessException("联锁条件缺少字段名");
             }
             Object actual = values.get(condition.field());
-            boolean satisfied = compare(actual, condition.operator(), condition.expected());
-            String reason = condition.field() + "=" + actual + " " + condition.operator() + " "
-                    + condition.expected() + (satisfied ? " 满足" : " 不满足");
+            boolean missing = actual == null || actual instanceof String text && text.isBlank();
+            boolean satisfied = compare(actual, condition.operator(), condition.expected(), missing);
+            String reason = missing ? condition.field() + " 缺少配置值"
+                    : condition.field() + "=" + actual + " " + condition.operator() + " "
+                            + condition.expected() + (satisfied ? " 满足" : " 不满足");
             results.add(new ConditionResult(condition.code(), condition.field(), satisfied, reason));
             if (!satisfied && condition.blocking()) {
                 blockedBy.add(condition.code() == null ? condition.field() : condition.code());
@@ -60,25 +63,22 @@ public final class InterlockEngine {
         return new InterlockResult(blockedBy.isEmpty(), results, blockedBy);
     }
 
-    private static boolean compare(Object actual, String operator, String expected) {
-        String op = operator == null ? "equals" : operator.toLowerCase();
-        String actualText = actual == null ? "" : String.valueOf(actual);
+    private static boolean compare(Object actual, String operator, String expected, boolean missing) {
+        String op = operator == null ? "equals" : operator.toLowerCase(Locale.ROOT);
+        String actualText = String.valueOf(actual);
         return switch (op) {
-            case "equals" -> actualText.equals(expected);
-            case "not_equals" -> !actualText.equals(expected);
-            case "gt", ">" -> compareNumeric(actual, expected) > 0;
-            case "gte", ">=" -> compareNumeric(actual, expected) >= 0;
-            case "lt", "<" -> compareNumeric(actual, expected) < 0;
-            case "lte", "<=" -> compareNumeric(actual, expected) <= 0;
-            case "in" -> expected != null && expected.contains(actualText);
+            case "equals" -> !missing && actualText.equals(expected);
+            case "not_equals" -> !missing && !actualText.equals(expected);
+            case "gt", ">" -> !missing && compareNumeric(actual, expected) > 0;
+            case "gte", ">=" -> !missing && compareNumeric(actual, expected) >= 0;
+            case "lt", "<" -> !missing && compareNumeric(actual, expected) < 0;
+            case "lte", "<=" -> !missing && compareNumeric(actual, expected) <= 0;
+            case "in" -> !missing && expected != null && expected.contains(actualText);
             default -> throw new BusinessException("未知联锁比较符: " + operator);
         };
     }
 
     private static int compareNumeric(Object actual, String expected) {
-        if (actual == null) {
-            throw new BusinessException("联锁数值比较缺少数值");
-        }
         try {
             return new java.math.BigDecimal(String.valueOf(actual))
                     .compareTo(new java.math.BigDecimal(expected));

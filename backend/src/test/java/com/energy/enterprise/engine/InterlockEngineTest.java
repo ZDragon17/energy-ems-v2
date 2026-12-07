@@ -15,6 +15,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** 联锁判定引擎单测。 */
 class InterlockEngineTest {
 
+    @Test
+    void missingOrBlankConfigCannotSatisfyNotEquals() {
+        var rules = List.of(condition("guard", "gridSwitch", "not_equals", "open", true));
+        org.junit.jupiter.api.Assertions.assertFalse(InterlockEngine.evaluate(rules, Map.of()).allowed());
+        org.junit.jupiter.api.Assertions.assertFalse(InterlockEngine.evaluate(rules, Map.of("gridSwitch", " ")).allowed());
+    }
+
     private static InterlockEngine.Condition condition(String code, String field,
             String operator, String expected, boolean blocking) {
         return new InterlockEngine.Condition(code, field, operator, expected, blocking);

@@ -23,6 +23,8 @@ public class GlAccountingPeriod {
 
     private String status;
 
+    private Long nextEntrySeq;
+
     private LocalDateTime closeTime;
 
     private LocalDateTime postedTime;

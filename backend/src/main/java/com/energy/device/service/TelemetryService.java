@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class TelemetryService {
 
     private static final Set<String> STATE_METRICS = Set.of("soc", "activePower", "temperature");
+    private static final BigDecimal NUMERIC_OVERFLOW_THRESHOLD = new BigDecimal("99999999999999.99995");
     private static final long EXTERNAL_REPORT_WINDOW_MS = 600_000L;
     private static final int YIELD_BATCH_SIZE = 1_000;
     private static final int MAX_PENDING_YIELDS = 20_000;
@@ -59,7 +60,12 @@ public class TelemetryService {
      * @param req 上报请求
      */
     public void report(TelemetryReportRequest req) {
-        doReport(req, "mqtt");
+        doReport(req, "mqtt", false);
+    }
+
+    /** MQTT/Kafka 保留被拒帧并重投，过载尝试不计为实际丢失。 */
+    public void reportFromBroker(TelemetryReportRequest req, String source) {
+        doReport(req, source, true);
     }
 
     /**
@@ -73,7 +79,7 @@ public class TelemetryService {
         if (plainKey == null || !deviceKeyVerifier.verifyForSn(plainKey, req.getSn())) {
             throw new BusinessException(401, "遥测上报需有效的设备 API-Key");
         }
-        doReport(req, "http");
+        doReport(req, "http", false);
     }
 
     /**
@@ -81,7 +87,7 @@ public class TelemetryService {
      * 供 {@link #recentlyExternallyReported} 判定模拟器是否应让位真实设备。
      */
     public void reportFromSimulator(TelemetryReportRequest req) {
-        doReport(req, "simulator");
+        doReport(req, "simulator", false);
     }
 
     /** 返回让位窗口内的设备。Redis 批量查询失败时保留本机已知结果。 */
@@ -166,7 +172,7 @@ public class TelemetryService {
     }
 
     /** 快速路径主体：校验注册入批量缓冲 + 白名单指标进 Redis 实时状态缓存 */
-    private void doReport(TelemetryReportRequest req, String source) {
+    private void doReport(TelemetryReportRequest req, String source, boolean brokerRetainsFrame) {
         // DTO 级校验（P1）：MQTT/Kafka 路径程序化构造 DTO 绕过 HTTP @Valid，
         // 超长 metric / 超宽 value 直插入队会让 batchUpdate 抛 SQLException →
         // 整批好帧回灌队尾反复炸批，队列只进不出直至打满开始丢帧（毒帧冻结管道）。
@@ -174,7 +180,8 @@ public class TelemetryService {
         validateFrame(req);
         // 校验注册并入批量缓冲；区分"未注册"（404）与"队列满丢弃"（507，触发上游重发）。
         // Phase 1 诚实化：不再对丢弃返回成功——见十维度走查报告维度 1。
-        TelemetryBuffer.OfferResult offered = telemetryBuffer.offerWithStatus(req);
+        TelemetryBuffer.OfferResult offered = brokerRetainsFrame
+                ? telemetryBuffer.offerWithStatus(req, false) : telemetryBuffer.offerWithStatus(req);
         if (offered == TelemetryBuffer.OfferResult.UNKNOWN_DEVICE) {
             throw new BusinessException(404, "设备未注册: " + req.getSn());
         }
@@ -224,9 +231,10 @@ public class TelemetryService {
         if (metric == null || metric.isBlank() || metric.length() > 64 || !metric.matches("[A-Za-z0-9_.]+")) {
             throw new com.energy.common.exception.BusinessException(400, "遥测 metric 非法: " + metric);
         }
-        if (value == null || value.abs().toBigInteger().toString().length() > 14) {
+        // PostgreSQL rounds ties away from zero before checking NUMERIC(18,4) precision.
+        if (value == null || value.abs().compareTo(NUMERIC_OVERFLOW_THRESHOLD) >= 0) {
             throw new com.energy.common.exception.BusinessException(400,
-                    "遥测 value 超出 NUMERIC(18,4) 整数位宽: " + value);
+                    "遥测 value 在舍入后超出 NUMERIC(18,4) 范围");
         }
     }
 

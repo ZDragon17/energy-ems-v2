@@ -37,8 +37,7 @@ spring:
       group-id: ${KAFKA_GROUP:energy-admin}
       auto-offset-reset: earliest
       # at-most-once 语义（已知取舍）：auto-commit 每 5s 提交「已 poll」位移而非处理进度，
-      # 进程崩溃/rebalance 窗口内已拉取未处理的批次（≤500 条）不重投——遥测 QoS0 可容忍，
-      # 告警/工单事件丢失有轮询兜底；改 AckMode.RECORD 需同步幂等消费，见 TECH-DEBT
+      # 告警/工单事件丢失有轮询兜底。遥测监听器单独关闭自动提交，成功处理一条才提交位移。
       enable-auto-commit: true
     listener:
       # 消费异常不阻塞后续批次（单帧脏数据只记日志）；类型映射沿用监听器字符串签名
@@ -114,8 +113,8 @@ energy:
     enabled: ${ENERGY_CLUSTER_ENABLED:false}
     channel: ${ENERGY_CLUSTER_CHANNEL:ems:cluster:v1}
   telemetry:
-    # 遥测批量落库：有界队列 + 定时冲刷。队列满丢最旧并计数，
-    # 丢弃帧按站点计日落 telemetry_drop_log，HTTP 上报回 507 触发重发；
+    # 遥测批量落库：有界队列 + 定时冲刷。队列满拒绝新帧（不淘汰已入队帧）并计数，
+    # 被拒帧按站点计日落 telemetry_drop_log，HTTP 上报回 507 触发重发；
     # V86 唯一索引保证重发帧不重复，存在丢弃的账期拒绝封账（Phase 1 计量完整性）。
     buffer-capacity: 20000
     flush-batch: 500

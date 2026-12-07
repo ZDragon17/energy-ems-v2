@@ -3,6 +3,7 @@ package com.energy.system.service;
 import com.energy.system.entity.TenantModule;
 import com.energy.system.mapper.TenantModuleMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,7 @@ class LicenseServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new LicenseService(mapper, new ObjectMapper(),
+        service = new LicenseService(mapper, new ObjectMapper().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS),
                 org.mockito.Mockito.mock(com.energy.common.support.ClusterSignals.class),
                 "test-secret-0123456789-abcdef-0123456789");  // ≥32 字符（P2-7 fail-fast 下限）
         lenientWhen(mapper);
@@ -71,13 +72,22 @@ class LicenseServiceTest {
     @Test
     @DisplayName("篡改签名被拒")
     void tamperedSignatureRejected() {
-        String code = service.generate(7L, List.of("storage"), LocalDate.now().plusYears(1));
-        // 末位改成必定不同的字符：原先固定追加 "xx"，当原码末两位恰为 "xx" 时
-        // 篡改后与原码完全相同，断言会随机失效（概率随签名字符集而定）。
-        char last = code.charAt(code.length() - 1);
-        String tampered = code.substring(0, code.length() - 1) + (last == 'a' ? 'b' : 'a');
+        String code = service.codeFor(7L, List.of("storage"), LocalDate.of(2099, 1, 1));
+        int signatureStart = code.lastIndexOf('.') + 1;
+        char first = code.charAt(signatureStart);
+        String tampered = code.substring(0, signatureStart) + (first == 'A' ? 'B' : 'A')
+                + code.substring(signatureStart + 1);
         assertThrows(com.energy.common.exception.BusinessException.class,
                 () -> service.activate(7L, tampered));
+    }
+
+    @Test
+    @DisplayName("拒绝带填充的非规范签名文本")
+    void paddedSignatureRejected() {
+        String code = service.codeFor(7L, List.of("storage"), LocalDate.of(2099, 1, 1));
+        var error = assertThrows(com.energy.common.exception.BusinessException.class,
+                () -> service.activate(7L, code + "=="));
+        assertTrue(error.getMessage().contains("签名校验失败"));
     }
 
     @Test

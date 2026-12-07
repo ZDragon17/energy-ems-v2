@@ -23,6 +23,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 月账单服务。
@@ -150,12 +151,9 @@ public class BillMonthlyService {
 
     @Transactional
     public BillMonthly close(Long billId) {
-        BillMonthly bill = requireMonthlyBill(billId);
+        BillMonthly bill = requireOwnedBill(billMonthlyMapper.selectById(billId));
         periodService.lockSite(bill.getSiteId());
-        bill = billMonthlyMapper.lockById(billId);
-        if (bill == null) {
-            throw new BusinessException(404, "月账单不存在");
-        }
+        bill = requireOwnedBill(billMonthlyMapper.lockById(billId));
         if (bill.getBillingPeriodId() != null) {
             return bill;
         }
@@ -185,14 +183,15 @@ public class BillMonthlyService {
         if (changed != 1) {
             throw new BusinessException(409, "月账单已变化，请刷新后重试");
         }
-        return requireMonthlyBill(billId);
+        return requireOwnedBill(billMonthlyMapper.selectById(billId));
     }
 
-    private BillMonthly requireMonthlyBill(Long billId) {
-        BillMonthly bill = billMonthlyMapper.selectById(billId);
-        if (bill == null) {
+    private BillMonthly requireOwnedBill(BillMonthly bill) {
+        if (bill == null || (!TenantContext.isCrossTenant()
+                && !Objects.equals(TenantContext.getTenantId(), bill.getTenantId()))) {
             throw new BusinessException(404, "月账单不存在");
         }
+        TenantContext.assertSiteVisible(bill.getSiteId());
         return bill;
     }
 

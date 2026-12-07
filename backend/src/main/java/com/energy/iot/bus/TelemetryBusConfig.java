@@ -9,9 +9,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.kafka.annotation.EnableKafka;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.util.backoff.FixedBackOff;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -35,6 +40,20 @@ public class TelemetryBusConfig {
 
     @Value("${energy.bus.client-id:energy-admin-bus}")
     private String clientId;
+
+    @Bean
+    ConcurrentKafkaListenerContainerFactory<Object, Object> telemetryListenerContainerFactory(
+            ConsumerFactory<Object, Object> consumerFactory) {
+        var factory = new ConcurrentKafkaListenerContainerFactory<Object, Object>();
+        factory.setConsumerFactory(consumerFactory);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
+        // 拒收的记录留在容器里，在轮询之间重投，避免写库长期不可用时触发 max.poll.interval。
+        var retry = new DefaultErrorHandler(new FixedBackOff(250, FixedBackOff.UNLIMITED_ATTEMPTS));
+        retry.setClassifications(Map.of(TelemetryBusConsumer.BufferFullException.class, true), false);
+        retry.setSeekAfterError(false);
+        factory.setCommonErrorHandler(retry);
+        return factory;
+    }
 
     /**
      * 遥测总线生产者：小批量（linger 20ms）降低 topic 写入次数。
