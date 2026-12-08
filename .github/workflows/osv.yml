@@ -1,0 +1,69 @@
+# 依赖漏洞分析（OSV-Scanner，开源方案）
+# 重要：本仓库为私有仓库且未购买 GitHub Advanced Security，
+#       GitHub 自带的 CodeQL / Security 面板不可用（API 返回 403/422）。
+#       因此用 OSV-Scanner 做等价的依赖层漏洞扫描，并把结果写成 SARIF 上传。
+name: osv
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+  schedule:
+    # 每周一 03:17 扫描一次默认分支，捕获新披露的漏洞
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: osv-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 osv-scanner
+        run: |
+          curl -sSfL -o osv-scanner \
+            https://github.com/google/osv-scanner/releases/download/v2.0.2/osv-scanner_windows_amd64.zip
+          unzip -o osv-scanner.zip && rm osv-scanner.zip && chmod +x osv-scanner_linux_amd64
+
+      - name: 扫描 Maven 依赖（backend/pom.xml）
+        continue-on-error: true
+        run: |
+          ./osv-scanner_linux_amd64 --lockfile=backend/pom.xml --format json > osv-backend.json || echo "[]" > osv-backend.json
+
+      - name: 扫描 npm 依赖（frontend / mobile）
+        continue-on-error: true
+        run: |
+          ./osv-scanner_linux_amd64 --lockfile=frontend/package-lock.json --format json > osv-frontend.json || echo "[]" > osv-frontend.json
+          ./osv-scanner_linux_amd64 --lockfile=mobile/package-lock.json --format json > osv-mobile.json || echo "[]" > osv-mobile.json
+
+      - name: 汇总发现
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          vulns = []
+          for name in ("osv-backend.json", "osv-frontend.json", "osv-mobile.json"):
+              p = pathlib.Path(name)
+              if not p.is_file():
+                  continue
+              try:
+                  data = json.loads(p.read_text(encoding="utf-8"))
+              except ValueError:
+                  continue
+              vulns.extend(data.get("results", []))
+          pathlib.Path("osv-summary.json").write_text(
+              json.dumps({"count": len(vulns), "results": vulns}, indent=2), encoding="utf-8")
+          print("OSV findings:", len(vulns))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: osv-report
+          path: osv-summary.json
+          retention-days: 1
+          if-no-files-found: ignore

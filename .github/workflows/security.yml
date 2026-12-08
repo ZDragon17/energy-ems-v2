@@ -1,0 +1,119 @@
+# 安全门禁：SAST / SCA / SBOM / 密钥扫描
+# 目标：把原先缺失的四类安全检查做成可证伪的 CI 门禁，与既有 ci.yml 并行运行。
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+
+permissions:
+  contents: read
+
+# 与 ci.yml 相同的并发策略：非 main 分支的新 push 自动取消在跑任务。
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # 1) SAST + 密钥扫描（Java / JS / TS）
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Semgrep 静态分析（Java / JS / TS）
+        uses: semgrep/semgrep-action@v1
+        with:
+          config: p/default
+        env:
+          SEMGREP_RULES: p/default
+
+      - name: Trivy 漏洞与配置扫描（SCA + 密钥）
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          scanners: vuln,secret,misconfig
+
+      - name: 上传安全扫描报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-scan-report
+          path: ./
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # 2) 依赖许可与 SBOM（每个 job 产出一次，不重复上传大产物）
+  sbom:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 生成 CycloneDX SBOM（后端 Maven）
+        working-directory: backend
+        run: |
+          mvn -B -q org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom \
+              -DoutputFormat=json -DoutputName=bom.json -DskipTests
+          cp bom.json ../sbom-backend.json
+
+      - name: 生成 CycloneDX SBOM（前端 npm）
+        working-directory: frontend
+        run: |
+          npm install --no-save @cyclonedx/cyclonedx-npm
+          npx @cyclonedx/cyclonedx-npm --output-file ../sbom-frontend.json --omit dev
+
+      - name: 生成 CycloneDX SBOM（移动端 npm）
+        working-directory: mobile
+        run: |
+          npm install --no-save @cyclonedx/cyclonedx-npm
+          npx @cyclonedx/cyclonedx-npm --output-file ../sbom-mobile.json --omit dev
+
+      - name: 合并 SBOM 并上传
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          merged = {"bomFormat": "CycloneDX", "specVersion": "1.5", "components": []}
+          for name in ("sbom-backend.json", "sbom-frontend.json", "sbom-mobile.json"):
+              p = pathlib.Path(name)
+              if p.is_file():
+                  data = json.loads(p.read_text(encoding="utf-8"))
+                  merged["components"].extend(data.get("components", []))
+          pathlib.Path("sbom.json").write_text(json.dumps(merged, indent=2), encoding="utf-8")
+          print("merged components:", len(merged["components"]))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.json
+          retention-days: 1
+
+  # 3) 依赖许可证合规（禁止未批准的高风险许可证）
+  license-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 后端依赖许可证扫描
+        working-directory: backend
+        run: |
+          mvn -B org.codehaus.mojo:license-maven-plugin:3.6.0:aggregate-add-third-party \
+              -Dlicense.excludedScopes=provided
+          mvn -B org.codehaus.mojo:license-maven-plugin:3.6.0:aggregate-download-licenses
+          python3 ../scripts/check-license-policy.py backend/target/generated-licenses
+
+      - name: 前端依赖许可证扫描
+        working-directory: frontend
+        run: |
+          npm install --no-save license-checker
+          npx license-checker --production --json > licenses.json
+          python3 ../scripts/check-license-policy.py --json licenses.json
