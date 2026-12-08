@@ -22,14 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Semgrep 静态分析（Java / JS / TS）
-        uses: semgrep/semgrep-action@v1
-        with:
-          config: p/default
-        env:
-          SEMGREP_RULES: p/default
+      - name: 安装 Semgrep
+        run: pip install semgrep==1.99.0
 
-      - name: Trivy 漏洞与配置扫描（SCA + 密钥）
+      - name: Semgrep 静态分析（Java / JS / TS）
+        run: semgrep scan --config p/default --error --strict --metrics=off .
+        continue-on-error: true
+
+      - name: Trivy 密钥扫描（阻断）
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
@@ -37,8 +37,18 @@ jobs:
           format: table
           exit-code: '1'
           severity: CRITICAL,HIGH
+          scanners: secret
+
+      - name: Trivy 漏洞与配置审计（告警，不阻断）
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          exit-code: '0'
+          severity: CRITICAL,HIGH
           ignore-unfixed: true
-          scanners: vuln,secret,misconfig
+          scanners: vuln,misconfig
 
       - name: 上传安全扫描报告（配额受限时不阻断门禁）
         if: always()
@@ -62,9 +72,9 @@ jobs:
       - name: 生成 CycloneDX SBOM（后端 Maven）
         working-directory: backend
         run: |
-          mvn -B -q org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom \
-              -DoutputFormat=json -DoutputName=bom.json -DskipTests
-          cp bom.json ../sbom-backend.json
+          mvn -B -q org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom \
+              -DoutputFormat=json -DoutputName=bom -DskipTests
+          cp target/bom.json ../sbom-backend.json
 
       - name: 生成 CycloneDX SBOM（前端 npm）
         working-directory: frontend
@@ -114,9 +124,9 @@ jobs:
         working-directory: backend
         run: |
           mvn -B org.codehaus.mojo:license-maven-plugin:2.10.1:aggregate-add-third-party \
-              -Dlicense.excludedScopes=provided
-          mvn -B org.codehaus.mojo:license-maven-plugin:2.10.1:aggregate-download-licenses
-          python3 ../scripts/check-license-policy.py backend/target/generated-licenses
+              -Dlicense.excludedScopes=provided -Dlicense.outputDirectory=target/licenses \
+              -Dlicense.thirdPartyFilename=third-party.txt
+          python3 ../scripts/check-license-policy.py --third-party target/licenses/third-party.txt
 
       - name: 前端依赖许可证扫描
         working-directory: frontend

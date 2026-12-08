@@ -26,6 +26,12 @@ DENIED = {
     "BUSL-1.1",
 }
 
+# Substring patterns for full legal names emitted by license-maven-plugin
+DENIED_PATTERNS = (
+    "affero", "server side public license", "sspl", "business source license",
+    "noncommercial", "non-commercial",
+)
+
 # 需要人工评审（不阻断，但会在日志里点名）
 REVIEW = {
     "GPL-2.0", "GPL-2.0-only", "GPL-3.0", "GPL-3.0-only", "GPL-3.0-or-later",
@@ -67,14 +73,36 @@ def scan_json(path: Path) -> list[tuple[str, str]]:
     return found
 
 
+def scan_third_party(path: Path) -> list[tuple[str, str]]:
+    """Parse license-maven-plugin aggregate-add-third-party output.
+    Lines look like:  "The Apache Software License, Version 2.0"|org.apache.commons:commons-lang3:3.14.0|jar|https://...
+    Group (license) | artifacts (semicolon-separated) | type | url
+    """
+    found: list[tuple[str, str]] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip() or line.startswith("#") or line.startswith("-") or "|" not in line:
+            continue
+        parts = [x.strip().strip('"') for x in line.split("|")]
+        if len(parts) < 2:
+            continue
+        lic, artifacts = parts[0], parts[1]
+        for art in artifacts.split(";"):
+            art = art.strip()
+            if art:
+                found.append((art, normalise(lic)))
+    return found
+
+
 def main() -> int:
     args = sys.argv[1:]
     if not args:
-        print("usage: check-license-policy.py <dir> | --json <file>")
+        print("usage: check-license-policy.py <dir> | --json <file> | --third-party <file>")
         return 2
 
-    if args[0] == "--json":
+    if args[0] == "--json" and len(args) > 1:
         entries = scan_json(Path(args[1]))
+    elif args[0] == "--third-party" and len(args) > 1:
+        entries = scan_third_party(Path(args[1]))
     else:
         entries = scan_dir(Path(args[0]))
 
@@ -82,7 +110,10 @@ def main() -> int:
         print("FAIL: 没有扫描到任何许可证条目，门禁按失败处理（避免静默放行）。")
         return 1
 
-    denied = sorted({(pkg, lic) for pkg, lic in entries if lic.upper() in DENIED})
+    denied = sorted({
+        (pkg, lic) for pkg, lic in entries
+        if lic.upper() in DENIED or any(p in lic.lower() for p in DENIED_PATTERNS)
+    })
     review = sorted({(pkg, lic) for pkg, lic in entries if lic.upper() in REVIEW})
 
     for pkg, lic in review:
