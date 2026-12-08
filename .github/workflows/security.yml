@@ -40,8 +40,9 @@ jobs:
           ignore-unfixed: true
           scanners: vuln,secret,misconfig
 
-      - name: 上传安全扫描报告
+      - name: 上传安全扫描报告（配额受限时不阻断门禁）
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: security-scan-report
@@ -91,7 +92,13 @@ jobs:
           print("merged components:", len(merged["components"]))
           PY
 
-      - uses: actions/upload-artifact@v4
+      - name: 打印 SBOM 摘要（配额无关的可审计输出）
+        if: always()
+        run: python3 -c "import json;d=json.load(open('sbom.json'));print('SBOM components:',len(d.get('components',[])))"
+
+      - name: 上传 SBOM（配额受限时不阻断门禁）
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
         with:
           name: sbom
           path: sbom.json

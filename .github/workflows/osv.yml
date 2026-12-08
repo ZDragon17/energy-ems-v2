@@ -49,9 +49,15 @@ jobs:
           pathlib.Path('osv-summary.json').write_text(
               json.dumps({'count': len(vulns), 'results': vulns}, indent=2), encoding='utf-8')
           print('OSV findings:', len(vulns))
+          for v in vulns:
+              src = v.get('source', {})
+              print('  -', src.get('path') or src.get('name'), '->', len(v.get('vulnerabilities', [])), 'vulns')
           PY
 
-      - uses: actions/upload-artifact@v4
+      - name: 上传报告（配额受限时不阻断门禁）
+        continue-on-error: true
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: osv-report
           path: osv-summary.json
