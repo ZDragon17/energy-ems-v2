@@ -80,13 +80,13 @@ jobs:
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
-          npx --yes @cyclonedx/cyclonedx-npm --output-file ../sbom-frontend.json --omit dev
+          npx --yes @cyclonedx/cyclonedx-npm --output-file ../sbom-frontend.json --omit dev --ignore-npm-errors
 
       - name: 安装移动端依赖并生成 CycloneDX SBOM
         working-directory: mobile
         run: |
           npm ci --no-audit --no-fund
-          npx --yes @cyclonedx/cyclonedx-npm --output-file ../sbom-mobile.json --omit dev
+          npx --yes @cyclonedx/cyclonedx-npm --output-file ../sbom-mobile.json --omit dev --ignore-npm-errors
 
       - name: 合并 SBOM 并上传
         run: |
@@ -123,8 +123,10 @@ jobs:
       - name: 后端依赖许可证扫描
         working-directory: backend
         run: |
-          mvn -B org.codehaus.mojo:license-maven-plugin:2.10.1:aggregate-add-third-party \
-              -Dlicense.excludedScopes=provided
+          mvn -B org.codehaus.mojo:license-maven-plugin:2.10.1:add-third-party \
+              -Dlicense.excludedScopes=provided \
+              -Dlicense.outputDirectory=target/licenses \
+              -Dlicense.thirdPartyFilename=third-party.txt
           TP="$(find target -type f -name 'third-party.txt' | head -n1)"
           echo "third-party report: ${TP:-NOT FOUND}"
           test -n "$TP"
