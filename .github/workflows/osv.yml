@@ -27,8 +27,8 @@ jobs:
 
       - name: 安装 osv-scanner
         run: |
-          curl -sSfL https://raw.githubusercontent.com/google/osv-scanner/main/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          curl -sSfL -o osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          chmod +x osv-scanner && sudo mv osv-scanner /usr/local/bin/
           osv-scanner --version
 
       - name: 扫描全部依赖（backend / frontend / mobile）
