@@ -69,4 +69,18 @@ class TariffPeriodTest {
         assertFalse(p.contains(LocalTime.of(12, 0)), "右开区间：end 本身不命中");
         assertFalse(p.contains(LocalTime.of(23, 59, 59)));
     }
+
+    @Test
+    @DisplayName("带亚秒的 23:59:59.5 不算「到午夜」（截断成 86399 会把末尾 1 秒算成已覆盖）")
+    void should_notEndAtDayEnd_when_endHasSubSecond() {
+        TariffPeriod sameDay = new TariffPeriod("flat", LocalTime.of(12, 0),
+                LocalTime.of(23, 59, 59, 500_000_000), new BigDecimal("0.50"));
+        TariffPeriod crossDay = new TariffPeriod("flat", LocalTime.of(19, 0),
+                LocalTime.of(0, 0, 0, 500_000_000), new BigDecimal("0.65"));
+
+        assertFalse(sameDay.endsAtDayEnd(), "23:59:59.5 距午夜还差半秒，不是午夜收口");
+        assertEquals(11 * 3600L + 59 * 60L + 59L, sameDay.coveredSeconds(),
+                "按整秒截断到 23:59:59");
+        assertFalse(crossDay.endsAtDayEnd(), "跨天的 00:00:00.5 同样不是午夜收口");
+    }
 }

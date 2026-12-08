@@ -8,6 +8,7 @@ import java.time.LocalTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -87,8 +88,8 @@ class TouCoverageTest {
     }
 
     @Test
-    @DisplayName("时段重叠时缺口按 0 处理，不报负数")
-    void should_clampGap_when_periodsOverlap() {
+    @DisplayName("时段重叠：覆盖按并集算，重叠秒数单独可见（不报负数）")
+    void should_reportOverlap_when_periodsOverlap() {
         List<TariffPeriod> periods = List.of(
                 period("flat", LocalTime.of(0, 0), LocalTime.of(12, 0)),
                 period("peak", LocalTime.of(12, 0), LocalTime.of(23, 59, 59)),
@@ -97,8 +98,40 @@ class TouCoverageTest {
 
         TouCoverage coverage = TouCoverage.of(periods);
 
+        assertEquals(86400L, coverage.coveredSeconds(), "覆盖按并集算：当天仍被盖满");
         assertEquals(0L, coverage.gapSeconds());
         assertTrue(coverage.fullDay());
+        assertEquals(8 * 3600L, coverage.overlapSeconds(), "00:00-08:00 被两个时段同时兜住");
+        assertTrue(coverage.overlapping());
+    }
+
+    @Test
+    @DisplayName("重叠且没盖满：缺口按并集算（求和会把 18:00-24:00 的缺口算没）")
+    void should_reportGapFromUnion_when_periodsOverlapAndLeaveGap() {
+        List<TariffPeriod> periods = List.of(
+                period("flat", LocalTime.of(0, 0), LocalTime.of(12, 0)),
+                period("peak", LocalTime.of(6, 0), LocalTime.of(18, 0))
+        );
+
+        TouCoverage coverage = TouCoverage.of(periods);
+
+        assertEquals(64800L, coverage.coveredSeconds(), "并集 = 00:00-18:00");
+        assertEquals(21600L, coverage.gapSeconds(), "18:00-24:00 无人兜住");
+        assertEquals(21600L, coverage.overlapSeconds(), "06:00-12:00 被两个时段同时兜住");
+        assertFalse(coverage.fullDay());
+        assertTrue(coverage.overlapping());
+    }
+
+    @Test
+    @DisplayName("跨天时段（22:00-06:00）：尾段与头段都算在当天，覆盖 8 小时")
+    void should_coverBothEnds_when_periodCrossesMidnight() {
+        TouCoverage coverage = TouCoverage.of(List.of(
+                period("valley", LocalTime.of(22, 0), LocalTime.of(6, 0))
+        ));
+
+        assertEquals(8 * 3600L, coverage.coveredSeconds());
+        assertEquals(86400L - 8 * 3600L, coverage.gapSeconds());
+        assertEquals(0L, coverage.overlapSeconds());
     }
 
     @Test

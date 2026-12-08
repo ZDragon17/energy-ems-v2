@@ -231,12 +231,19 @@ public class TariffQueryService implements ITariffComputeService {
      *
      * <p>缺口秒数与覆盖秒数一并打印（折分钟的旧写法会把 1 秒缺口显示成 0 分钟，
      * 对账时看不出缺口有多大）。覆盖判定见 {@link TouCoverage}。</p>
+     *
+     * <p>时段重叠单独告警：重叠处按「首个命中的时段」计费，后面的时段永远命不中，
+     * 但覆盖判定仍会显示「盖满 24h」，运维从缺口上看不出这份配置有错。</p>
      */
     private void warnCoverageGaps(String source, List<TariffPeriod> periods) {
         TouCoverage coverage = TouCoverage.of(periods);
         if (!coverage.fullDay()) {
             log.warn("TOU 时段未覆盖 24h: {} 覆盖 {}s（缺 {}s）, 缺口时段电费按 0 计",
                     source, coverage.coveredSeconds(), coverage.gapSeconds());
+        }
+        if (coverage.overlapping()) {
+            log.warn("TOU 时段重叠: {} 重叠 {}s（重叠区间按首个命中的时段计费，其后时段不生效）",
+                    source, coverage.overlapSeconds());
         }
     }
 }

@@ -74,7 +74,7 @@
 
 ### 迁移校验和变更的处置（V86，2026-12-08）
 
-`V86__telemetry_ingest_idempotency.sql` 在 2026-12-08 改过内容（TimescaleDB 兼容），**迁移校验和随之变化**：
+`V86__telemetry_ingest_idempotency.sql` 在 2026-12-08 改过内容（TimescaleDB 兼容；独立复审后又加固了异常诊断与压缩作业暂停，**当日共两次内容变更，校验和变了两次**），**迁移校验和随之变化**：
 
 - **已应用过旧版 V86 的库**（本分支自建的开发/演练库）启动会报 `Migration checksum mismatch`；旧版 V86 在 TimescaleDB 2.17.x 上建唯一索引失败时，历史表里还会留下一行 `success = false` 的失败记录，同样要求先处置再启动。
 - **生产基线 main 最高 V59**，从未应用过 V86，不受影响；未应用过 V86 的新库直接正常启动。
@@ -106,7 +106,7 @@
      DELETE FROM flyway_schema_history WHERE version = '86';
      ```
 
-     重跑前确认三件事：① 已备份；② 目标库若是 TimescaleDB 2.17.x 且已有 90 天历史数据，重跑要走「解压全部压缩块 → 关压缩 → 建索引 → 恢复压缩与策略」路径，长事务 + 表锁 + 解压后的额外磁盘占用，**须在维护窗口执行并预留磁盘余量**（TimescaleDB 2.32+ 直接建索引，无此代价）；③ 迁移期间不要有别的实例在写同一个库。
+     重跑前确认三件事：① 已备份；② 目标库若是 TimescaleDB 2.17.x 且已有 90 天历史数据，重跑要走「解压全部压缩块 → 关压缩 → 建索引 → 恢复压缩与策略」路径，长事务 + 表锁 + 解压后的额外磁盘占用，**须在维护窗口执行并预留磁盘余量**（TimescaleDB 2.32+ 直接建索引，无此代价）；③ 迁移期间不要有别的实例在写同一个库（迁移自身会暂停该表的后台压缩作业并在结束时还原调度状态，其它实例的写入不受此保护）。
 4. 启动平台，确认日志出现 `Successfully applied 98 migrations to schema "public", now at version v100`，且无 checksum 报错。
 5. 核对唯一索引在位（索引名在迁移文件里固定）：
 
@@ -152,7 +152,7 @@
 - [ ] TimescaleDB 生产实例 + 压缩策略生效验证（V5 路径 A）
 - [ ] 数据库应用账号：非超级用户、非表 owner（RLS 生效前提）
 - [ ] V13 索引在生产执行时改 `CREATE INDEX CONCURRENTLY`（迁移文件内建索引为普通式，表大时会锁写；dev/空表无影响）
-- [ ] V86 迁移校验和变更（2026-12-08，TimescaleDB 兼容）的库级处置：**已应用过旧版 V86 的库**（分支自建的开发/演练库）启动前先 `flyway repair`（无 Flyway CLI 时删 `flyway_schema_history` 里 `version='86'` 的行让平台重跑，V86 幂等）；TimescaleDB 2.17.x 且已有 90 天历史数据的库须留维护窗口 + 磁盘余量。生产基线 main 最高 V59，不受影响。详见「迁移校验和变更的处置」
+- [ ] V86 迁移校验和变更（2026-12-08，TimescaleDB 兼容 + 复审后加固，**当日两次内容变更**）的库级处置：**已应用过任何一版旧 V86 的库**（分支自建的开发/演练库）启动前先 `flyway repair`（无 Flyway CLI 时删 `flyway_schema_history` 里 `version='86'` 的行让平台重跑，V86 幂等）；TimescaleDB 2.17.x 且已有 90 天历史数据的库须留维护窗口 + 磁盘余量。生产基线 main 最高 V59，不受影响。详见「迁移校验和变更的处置」
 - [x] EMQX 设备认证/授权：回调端点为 `/api/device-auth/emqx/authn`（认证）与 `/api/device-auth/emqx/authz`（授权），设备凭据 = SN + API-Key；主题授权按 `energy/{sn}/telemetry` 发布、`energy/{sn}/command` 订阅收紧，回调未命中即拒绝（`no_match = deny`）——配置件 `deploy/emqx/emqx.conf`（include `emqx-auth.hocon`）已由 compose 挂载生效；回滚 = 删除 compose 中 emqx 服务的两行 volumes（**匿名可发布的风险随之回来，回滚须同步收紧网关**）
 - [ ] EMQX 设备端凭据轮转机制：device_api_key 支持 rotate 接口，生产建立季度轮转 + 泄露即时 revoke 流程
 - [ ] Redis/PG 凭据走环境变量（备份脚本 PGPASSWORD 同）
