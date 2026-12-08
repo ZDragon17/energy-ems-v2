@@ -130,6 +130,7 @@ jobs:
           TP="$(find target -type f -name 'third-party.txt' | head -n1)"
           echo "third-party report: ${TP:-NOT FOUND}"
           test -n "$TP"
+          echo "--- head of $TP ---"; head -n 15 "$TP"; echo "--- end head ---"
           python3 ../scripts/check-license-policy.py --third-party "$TP"
 
       - name: 前端依赖许可证扫描

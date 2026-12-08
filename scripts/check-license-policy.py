@@ -74,22 +74,34 @@ def scan_json(path: Path) -> list[tuple[str, str]]:
 
 
 def scan_third_party(path: Path) -> list[tuple[str, str]]:
-    """Parse license-maven-plugin aggregate-add-third-party output.
-    Lines look like:  "The Apache Software License, Version 2.0"|org.apache.commons:commons-lang3:3.14.0|jar|https://...
-    Group (license) | artifacts (semicolon-separated) | type | url
+    """Parse license-maven-plugin add-third-party output.
+
+    Supports the default '|' table and the fallback ' - ' / ':' layouts.
+    Lines beginning with '#' or markdown rule characters are skipped.
     """
     found: list[tuple[str, str]] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.strip() or line.startswith("#") or line.startswith("-") or "|" not in line:
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or set(line) <= set("-= "):
             continue
-        parts = [x.strip().strip('"') for x in line.split("|")]
-        if len(parts) < 2:
-            continue
-        lic, artifacts = parts[0], parts[1]
-        for art in artifacts.split(";"):
-            art = art.strip()
-            if art:
-                found.append((art, normalise(lic)))
+        if "|" in line:
+            parts = [x.strip().strip('"') for x in line.split("|")]
+            if len(parts) < 2:
+                continue
+            lic, artifacts = parts[0], parts[1]
+            # Header row: skip
+            if lic.lower() in ("licenses", "license") and artifacts.lower().startswith("artifact"):
+                continue
+            for art in artifacts.split(";"):
+                art = art.strip()
+                if art:
+                    found.append((art, normalise(lic)))
+        elif " - " in line:
+            art, lic = line.split(" - ", 1)
+            found.append((art.strip(), normalise(lic)))
+        elif ":" in line:
+            art, lic = line.split(":", 1)
+            found.append((art.strip(), normalise(lic)))
     return found
 
 
