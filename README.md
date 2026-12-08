@@ -97,7 +97,7 @@ energy-ems-v2/
 │   │   ├── application-prod.yml    # prod：模拟器关、文档禁、V73 生产基线守卫
 │   │   ├── db/migration/           # Flyway 至 V100（V73 生产基线 / V79–V88 闭环与幂等 / V91–V94 OCPP / V95 影子映射 / V96–V100 企业领域模型与并发加固）
 │   │   └── mapper/                 # 自定义 SQL 的 XML（19 个 Mapper / 49 条语句；BaseMapper 通用方法仍由 MP 注入）
-│   └── src/test/                   # 110 UT 套件/651 例 + 97 IT 套件/415 例（本地 PostgreSQL、Redis、MQTT 与 Kafka 全量实跑，零跳过）
+│   └── src/test/                   # 111 UT 套件/657 例 + 97 IT 套件/415 例（本地 PostgreSQL、Redis、MQTT 与 Kafka 全量实跑，零跳过）
 ├── frontend/                   # Vue3 管理后台（44 页面，vitest + Playwright e2e）
 ├── mobile/                     # uni-app 移动端（H5 + 小程序）
 ├── deploy/
@@ -239,7 +239,7 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 
 | 层 | 规模 | 入口 |
 |---|---|---|
-| 后端 UT | 651 用例 / 110 套件（`mvn clean verify` 实跑，含严格无环检查） | `mvn test` |
+| 后端 UT | 657 用例 / 111 套件（`mvn clean verify` 实跑，含严格无环检查） | `mvn test` |
 | 后端 IT | 415 用例 / 97 套件（Zonky 内嵌 PG、独立 Redis、实际 MQTT/Kafka 代理，零跳过；未配置代理时相关用例会跳过） | `mvn verify`（failsafe） |
 | 前端单测 | 65 用例 / 7 spec 文件（实跑） | `npm test` |
 | 前端 e2e | 48 场景 / 7 spec 文件（实跑；含页面健康巡检与 `/admin/ocpp` 菜单可达） | `npx playwright test` |

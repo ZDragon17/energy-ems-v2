@@ -7,6 +7,7 @@ import com.energy.tariff.engine.StepPrice;
 import com.energy.tariff.engine.SteppedTariffEngine;
 import com.energy.tariff.engine.TariffPeriod;
 import com.energy.tariff.engine.TouBillResult;
+import com.energy.tariff.engine.TouCoverage;
 import com.energy.tariff.engine.TouTariffEngine;
 import com.energy.tariff.entity.TariffDemand;
 import com.energy.tariff.entity.TariffScheme;
@@ -224,14 +225,18 @@ public class TariffQueryService implements ITariffComputeService {
     /**
      * TOU 时段 24 小时覆盖检查：时段表未盖满一天的部分按 0 元漏算电费，留 warn 供对账。
      *
-     * <p>覆盖时长按 {@link TariffPeriod#coveredSeconds()} 精确到秒再折分钟：「到午夜」
+     * <p>覆盖时长按 {@link TariffPeriod#coveredSeconds()} 精确到秒：「到午夜」
      * 的时段（23:59:59 / 24:00 写法）按覆盖到当日最后一刻计，否则会把盖满 24 小时的
      * 时段表误报成「覆盖 1439 分钟」。</p>
+     *
+     * <p>缺口秒数与覆盖秒数一并打印（折分钟的旧写法会把 1 秒缺口显示成 0 分钟，
+     * 对账时看不出缺口有多大）。覆盖判定见 {@link TouCoverage}。</p>
      */
     private void warnCoverageGaps(String source, List<TariffPeriod> periods) {
-        long coveredSeconds = periods.stream().mapToLong(TariffPeriod::coveredSeconds).sum();
-        if (coveredSeconds < 24 * 3600L) {
-            log.warn("TOU 时段未覆盖 24h: {} 覆盖 {} 分钟, 缺口时段电费按 0 计", source, coveredSeconds / 60);
+        TouCoverage coverage = TouCoverage.of(periods);
+        if (!coverage.fullDay()) {
+            log.warn("TOU 时段未覆盖 24h: {} 覆盖 {}s（缺 {}s）, 缺口时段电费按 0 计",
+                    source, coverage.coveredSeconds(), coverage.gapSeconds());
         }
     }
 }
