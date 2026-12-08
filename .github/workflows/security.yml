@@ -30,7 +30,7 @@ jobs:
           SEMGREP_RULES: p/default
 
       - name: Trivy 漏洞与配置扫描（SCA + 密钥）
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -106,9 +106,9 @@ jobs:
       - name: 后端依赖许可证扫描
         working-directory: backend
         run: |
-          mvn -B org.codehaus.mojo:license-maven-plugin:3.6.0:aggregate-add-third-party \
+          mvn -B org.codehaus.mojo:license-maven-plugin:2.10.1:aggregate-add-third-party \
               -Dlicense.excludedScopes=provided
-          mvn -B org.codehaus.mojo:license-maven-plugin:3.6.0:aggregate-download-licenses
+          mvn -B org.codehaus.mojo:license-maven-plugin:2.10.1:aggregate-download-licenses
           python3 ../scripts/check-license-policy.py backend/target/generated-licenses
 
       - name: 前端依赖许可证扫描
