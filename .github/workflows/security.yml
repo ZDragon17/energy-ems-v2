@@ -76,17 +76,17 @@ jobs:
               -DoutputFormat=json -DoutputName=bom -DskipTests
           cp target/bom.json ../sbom-backend.json
 
-      - name: 生成 CycloneDX SBOM（前端 npm）
+      - name: 安装前端依赖并生成 CycloneDX SBOM
         working-directory: frontend
         run: |
-          npm install --no-save @cyclonedx/cyclonedx-npm
-          npx @cyclonedx/cyclonedx-npm --output-file ../sbom-frontend.json --omit dev
+          npm ci --no-audit --no-fund
+          npx --yes @cyclonedx/cyclonedx-npm --output-file ../sbom-frontend.json --omit dev
 
-      - name: 生成 CycloneDX SBOM（移动端 npm）
+      - name: 安装移动端依赖并生成 CycloneDX SBOM
         working-directory: mobile
         run: |
-          npm install --no-save @cyclonedx/cyclonedx-npm
-          npx @cyclonedx/cyclonedx-npm --output-file ../sbom-mobile.json --omit dev
+          npm ci --no-audit --no-fund
+          npx --yes @cyclonedx/cyclonedx-npm --output-file ../sbom-mobile.json --omit dev
 
       - name: 合并 SBOM 并上传
         run: |
@@ -104,7 +104,7 @@ jobs:
 
       - name: 打印 SBOM 摘要（配额无关的可审计输出）
         if: always()
-        run: python3 -c "import json;d=json.load(open('sbom.json'));print('SBOM components:',len(d.get('components',[])))"
+        run: python3 -c "import json,pathlib;p=pathlib.Path('sbom.json');d=json.loads(p.read_text()) if p.is_file() else {};print('SBOM components:',len(d.get('components',[])))"
 
       - name: 上传 SBOM（配额受限时不阻断门禁）
         continue-on-error: true
@@ -124,13 +124,15 @@ jobs:
         working-directory: backend
         run: |
           mvn -B org.codehaus.mojo:license-maven-plugin:2.10.1:aggregate-add-third-party \
-              -Dlicense.excludedScopes=provided -Dlicense.outputDirectory=target/licenses \
-              -Dlicense.thirdPartyFilename=third-party.txt
-          python3 ../scripts/check-license-policy.py --third-party target/licenses/third-party.txt
+              -Dlicense.excludedScopes=provided
+          TP="$(find target -type f -name 'third-party.txt' | head -n1)"
+          echo "third-party report: ${TP:-NOT FOUND}"
+          test -n "$TP"
+          python3 ../scripts/check-license-policy.py --third-party "$TP"
 
       - name: 前端依赖许可证扫描
         working-directory: frontend
         run: |
-          npm install --no-save license-checker
-          npx license-checker --production --json > licenses.json
+          npm ci --no-audit --no-fund
+          npx --yes license-checker --production --json > licenses.json
           python3 ../scripts/check-license-policy.py --json licenses.json
