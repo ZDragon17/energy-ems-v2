@@ -21,7 +21,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -224,14 +223,15 @@ public class TariffQueryService implements ITariffComputeService {
 
     /**
      * TOU 时段 24 小时覆盖检查：时段表未盖满一天的部分按 0 元漏算电费，留 warn 供对账。
+     *
+     * <p>覆盖时长按 {@link TariffPeriod#coveredSeconds()} 精确到秒再折分钟：「到午夜」
+     * 的时段（23:59:59 / 24:00 写法）按覆盖到当日最后一刻计，否则会把盖满 24 小时的
+     * 时段表误报成「覆盖 1439 分钟」。</p>
      */
     private void warnCoverageGaps(String source, List<TariffPeriod> periods) {
-        long coveredMinutes = periods.stream().mapToLong(p -> {
-            Duration d = Duration.between(p.start(), p.end());
-            return (d.isNegative() ? d.plusHours(24) : d).toMinutes();
-        }).sum();
-        if (coveredMinutes < 24 * 60L) {
-            log.warn("TOU 时段未覆盖 24h: {} 覆盖 {} 分钟, 缺口时段电费按 0 计", source, coveredMinutes);
+        long coveredSeconds = periods.stream().mapToLong(TariffPeriod::coveredSeconds).sum();
+        if (coveredSeconds < 24 * 3600L) {
+            log.warn("TOU 时段未覆盖 24h: {} 覆盖 {} 分钟, 缺口时段电费按 0 计", source, coveredSeconds / 60);
         }
     }
 }

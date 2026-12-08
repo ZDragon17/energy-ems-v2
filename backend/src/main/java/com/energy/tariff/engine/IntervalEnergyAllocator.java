@@ -158,7 +158,12 @@ public final class IntervalEnergyAllocator {
         if (periods != null) {
             for (TariffPeriod p : periods) {
                 boundaryTimes.add(p.start());
-                boundaryTimes.add(p.end());
+                if (!p.endsAtDayEnd()) {
+                    // 「到午夜」的时段不切分：它的结束边界就是账日窗口右端，切出来的小段
+                    // 起点落在时段之外（时段按右开区间命中），该段电量会被按 0 计费——
+                    // 每日固定少计约 1 秒电量（模拟闭环验收问题 2 的根因之一）。
+                    boundaryTimes.add(p.end());
+                }
             }
         }
         List<LocalDateTime> cuts = new ArrayList<>();

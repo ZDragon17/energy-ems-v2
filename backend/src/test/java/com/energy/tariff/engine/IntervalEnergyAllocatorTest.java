@@ -250,4 +250,67 @@ class IntervalEnergyAllocatorTest {
         assertTrue(split.complete(), split.rejectReason());
         assertEquals(0, new BigDecimal("20").compareTo(total(split.segments())), "重复上报不得多加电量");
     }
+
+    /**
+     * 「时段到 24:00」的两种写法都必须不切出落在时段之外的尾段：
+     * 否则尾段起点命中不了时段（按 0 计费），每日固定少计约 1 秒电量
+     * （模拟闭环验收问题 2 的根因）。
+     */
+    private static List<TariffPeriod> dayEndPeriods(LocalTime flatEnd) {
+        return List.of(
+                new TariffPeriod("valley", LocalTime.of(0, 0), LocalTime.of(8, 0), new BigDecimal("0.30")),
+                new TariffPeriod("peak", LocalTime.of(8, 0), LocalTime.of(12, 0), new BigDecimal("1.05")),
+                new TariffPeriod("flat", LocalTime.of(12, 0), flatEnd, new BigDecimal("0.50"))
+        );
+    }
+
+    private static DaySplit halfHourDay(List<TariffPeriod> periods) {
+        List<Reading> readings = new ArrayList<>();
+        readings.add(at(0, 0, "0"));
+        for (int i = 1; i <= 48; i++) {
+            readings.add(new Reading(DAY.plusMinutes(30L * i), new BigDecimal("0.5").multiply(BigDecimal.valueOf(i))));
+        }
+        return IntervalEnergyAllocator.split(readings, DAY, MAX_GAP, periods);
+    }
+
+    private static BigDecimal sumStartingAtOrAfterHour(DaySplit split, int hour) {
+        BigDecimal sum = BigDecimal.ZERO;
+        for (Segment s : split.segments()) {
+            if (s.start().toLocalDate().equals(DAY.toLocalDate()) && s.start().getHour() >= hour) {
+                sum = sum.add(s.kwh());
+            }
+        }
+        return sum;
+    }
+
+    @Test
+    @DisplayName("跨午夜守恒：平段收口 23:59:59 时不切出 1 秒尾段，全日电量守恒 24 kWh")
+    void should_conserve24Kwh_when_flatEndsAt235959() {
+        DaySplit split = halfHourDay(dayEndPeriods(LocalTime.of(23, 59, 59)));
+
+        assertTrue(split.complete(), split.rejectReason());
+        assertEquals(0, new BigDecimal("24").compareTo(total(split.segments())), "总量必须守恒为 24 kWh");
+        assertEquals(0, new BigDecimal("12").compareTo(sumStartingAtOrAfterHour(split, 12)),
+                "12:00 之后的平段电量应恰好 12 kWh");
+        for (Segment s : split.segments()) {
+            assertFalse(s.start().equals(LocalDateTime.of(DAY.toLocalDate(), LocalTime.of(23, 59, 59))),
+                    "不得切出起点落在时段之外的 1 秒尾段: " + s);
+        }
+        Segment last = split.segments().get(split.segments().size() - 1);
+        assertEquals(DAY.plusDays(1), last.end(), "最后一段应收到账日窗口右端（午夜）");
+    }
+
+    @Test
+    @DisplayName("跨午夜守恒：平段收口 LocalTime.MAX（PG 24:00 读回）时全日电量守恒 24 kWh")
+    void should_conserve24Kwh_when_flatEndsAtLocalTimeMax() {
+        DaySplit split = halfHourDay(dayEndPeriods(LocalTime.MAX));
+
+        assertTrue(split.complete(), split.rejectReason());
+        assertEquals(0, new BigDecimal("24").compareTo(total(split.segments())), "总量必须守恒为 24 kWh");
+        assertEquals(0, new BigDecimal("12").compareTo(sumStartingAtOrAfterHour(split, 12)));
+        for (Segment s : split.segments()) {
+            assertFalse(s.start().equals(LocalDateTime.of(DAY.toLocalDate(), LocalTime.MAX)),
+                    "不得切出起点落在时段之外的尾段: " + s);
+        }
+    }
 }
