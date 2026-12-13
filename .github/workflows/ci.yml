@@ -100,27 +100,54 @@ jobs:
               print(f'{suite}: {counts["tests"]} executed')
           PY
 
-      - name: 上传测试报告（UT + IT 双份，复核 R05）
+      - name: 汇总测试报告（UT + IT 双份，失败时输出明细）
         if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-reports
-          path: |
-            backend/target/surefire-reports/*.xml
-            backend/target/failsafe-reports/*.xml
-          if-no-files-found: ignore
-          retention-days: 3
+        working-directory: backend
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
 
-      - name: 保存已验证的后端产物
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
+          lines = ["### Backend Test Summary", "", "| Kind | Suites | Tests | Failures | Errors | Skipped |", "|---|---:|---:|---:|---:|---:|"]
+          failed_cases = []
+          for kind, folder in (("UT (Surefire)", "target/surefire-reports"), ("IT (Failsafe)", "target/failsafe-reports")):
+              xmls = sorted(Path(folder).glob("TEST-*.xml"))
+              suites = len(xmls)
+              tests = failures = errors = skipped = 0
+              for xml_path in xmls:
+                  root = ElementTree.parse(xml_path).getroot()
+                  tests += int(root.attrib.get("tests", 0))
+                  failures += int(root.attrib.get("failures", 0))
+                  errors += int(root.attrib.get("errors", 0))
+                  skipped += int(root.attrib.get("skipped", 0))
+                  for tc in root.findall("testcase"):
+                      for tag in ("failure", "error"):
+                          node = tc.find(tag)
+                          if node is not None:
+                              failed_cases.append(
+                                  f"[{kind}] {tc.attrib.get('classname')}#{tc.attrib.get('name')} ({tag}): "
+                                  f"{(node.attrib.get('message') or (node.text or '')[:300]).strip()}"
+                              )
+              row = f"| {kind} | {suites} | {tests} | {failures} | {errors} | {skipped} |"
+              lines.append(row)
+              print(f"{kind}: suites={suites} tests={tests} failures={failures} errors={errors} skipped={skipped}")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          if failed_cases:
+              print("=== Failed / Errored Test Cases ===")
+              for item in failed_cases:
+                  print(" -", item)
+          PY
+
+      - name: 缓存已验证的后端 JAR（供同提交下游 job 加速）
+        uses: actions/cache/save@v4
         with:
-          name: energy-admin-jar
           path: backend/target/energy-admin.jar
-          if-no-files-found: ignore
-          retention-days: 3
-          compression-level: 9
+          key: ci-energy-admin-jar-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   frontend:
     runs-on: ubuntu-latest
@@ -146,15 +173,11 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: 保存待验证的 Web 产物
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
+      - name: 缓存待验证的 Web 产物（供同提交下游 job 加速）
+        uses: actions/cache/save@v4
         with:
-          name: energy-web-dist
           path: frontend/dist
-          if-no-files-found: ignore
-          retention-days: 3
-          compression-level: 9
+          key: ci-energy-web-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   browser-e2e:
     runs-on: ubuntu-latest
@@ -188,38 +211,50 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
+      - name: 尝试复用同提交已验证后端 JAR（缓存加速）
+        id: jar-cache
+        uses: actions/cache/restore@v4
         with:
-          name: energy-admin-jar
-          path: backend/target
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
+          path: backend/target/energy-admin.jar
+          key: ci-energy-admin-jar-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-energy-admin-jar-${{ github.sha }}-
+      - name: 尝试复用同提交已验证前端 dist（缓存加速）
+        id: dist-cache
+        uses: actions/cache/restore@v4
         with:
-          name: energy-web-dist
           path: frontend/dist
-      - name: 检查构建制品是否可用
-        id: artifacts
+          key: ci-energy-web-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-energy-web-dist-${{ github.sha }}-
+      - name: 准备后端 JAR（缺缓存时本 job 自构建）
         run: |
-          if [[ -f backend/target/energy-admin.jar && -d frontend/dist && -n "$(ls -A frontend/dist)" ]]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
+          if [[ -s backend/target/energy-admin.jar ]]; then
+            echo "复用同提交已验证后端 JAR: $(ls -lh backend/target/energy-admin.jar)"
           else
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::制品不可用（存储配额），跳过浏览器回归，待配额恢复后重跑。"
+            echo "未命中同提交 JAR 缓存，在 browser-e2e 内自行构建后端 JAR..."
+            mvn -B -f backend/pom.xml package -DskipTests
           fi
-      - name: 安装 Web 依赖和 Chromium
-        if: steps.artifacts.outputs.available == 'true'
+          test -s backend/target/energy-admin.jar
+      - name: 安装 Web 依赖、准备前端 dist 与 Chromium
         working-directory: frontend
         run: |
           npm ci
+          if [[ -s dist/index.html ]]; then
+            echo "复用同提交已构建前端 dist: $(ls -la dist)"
+          else
+            echo "未命中同提交前端 dist 缓存，在 browser-e2e 内自行构建..."
+            npm run build
+          fi
+          test -s dist/index.html
           npx playwright install --with-deps chromium
       - name: 运行真实后端浏览器回归
-        if: steps.artifacts.outputs.available == 'true'
         env:
           SPRING_PROFILES_ACTIVE: dev
           SERVER_ADDRESS: 127.0.0.1
@@ -244,6 +279,8 @@ jobs:
             sleep 1
           done
           curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8081/actuator/health
+          echo ""
+          grep -E "Started EnergyEmsApplication|StartupSummary" backend/e2e-server.log || tail -n 10 backend/e2e-server.log
 
           export E2E_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$E2E_ADMIN_PASSWORD"
@@ -258,18 +295,13 @@ jobs:
           )
           test -n "$seeded_admin"
           npm --prefix frontend run test:e2e -- --workers=2
-      - name: 上传失败诊断
+      - name: 输出失败诊断日志
         if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: browser-e2e-diagnostics
-          path: |
-            backend/e2e-server.log
-            frontend/test-results/
-          if-no-files-found: ignore
-          retention-days: 3
-          compression-level: 9
+        run: |
+          if [[ -f backend/e2e-server.log ]]; then
+            echo "=== backend/e2e-server.log (last 200 lines) ==="
+            tail -n 200 backend/e2e-server.log
+          fi
 
   # 部署链静态门禁（Phase 0.6）：把走查里反复出现的配置漂移做成可证伪检查。
   # 纯标准库 Python，无额外依赖；本地同命令可跑：python3 scripts/check-deploy-config.py
@@ -353,15 +385,60 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
+      - name: 尝试复用同提交已验证后端 JAR（缓存加速）
+        id: jar-cache
+        uses: actions/cache/restore@v4
         with:
-          name: energy-admin-jar
-          path: backend/target
+          path: backend/target/energy-admin.jar
+          key: ci-energy-admin-jar-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-energy-admin-jar-${{ github.sha }}-
 
-      - uses: actions/download-artifact@v4
+      - name: 尝试复用同提交已验证前端 dist（缓存加速）
+        id: dist-cache
+        uses: actions/cache/restore@v4
         with:
-          name: energy-web-dist
           path: frontend/dist
+          key: ci-energy-web-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-energy-web-dist-${{ github.sha }}-
+
+      - name: 按需安装 JDK 21（缺缓存时自构建）
+        if: steps.jar-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: 准备后端 JAR（缺缓存时本 job 自构建）
+        run: |
+          if [[ -s backend/target/energy-admin.jar ]]; then
+            echo "复用同提交已验证后端 JAR: $(ls -lh backend/target/energy-admin.jar)"
+          else
+            echo "未命中同提交 JAR 缓存，在 docker-image 内自行构建后端 JAR..."
+            mvn -B -f backend/pom.xml package -DskipTests
+          fi
+          test -s backend/target/energy-admin.jar
+
+      - name: 按需安装 Node 24（缺缓存时自构建）
+        if: steps.dist-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 准备前端 dist（缺缓存时本 job 自构建）
+        run: |
+          if [[ -s frontend/dist/index.html ]]; then
+            echo "复用同提交已构建前端 dist: $(ls -la frontend/dist)"
+          else
+            echo "未命中同提交前端 dist 缓存，在 docker-image 内自行构建..."
+            npm --prefix frontend ci
+            npm --prefix frontend run build
+          fi
+          test -s frontend/dist/index.html
 
       # 复审 W4-01：GHCR 仓库引用必须全小写（OCI 规范），github.repository 原样是
       # ZDragon17/energy-ems——不转写 buildx 直接 invalid reference format，发布 job 永挂

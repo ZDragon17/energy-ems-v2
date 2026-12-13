@@ -50,16 +50,6 @@ jobs:
           ignore-unfixed: true
           scanners: vuln,misconfig
 
-      - name: 上传安全扫描报告（配额受限时不阻断门禁）
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: security-scan-report
-          path: ./
-          retention-days: 3
-          if-no-files-found: ignore
-
   # 2) 依赖许可与 SBOM（每个 job 产出一次，不重复上传大产物）
   sbom:
     runs-on: ubuntu-latest
@@ -88,32 +78,29 @@ jobs:
           npm ci --no-audit --no-fund
           npx --yes @cyclonedx/cyclonedx-npm --output-file ../sbom-mobile.json --omit dev --ignore-npm-errors
 
-      - name: 合并 SBOM 并上传
+      - name: 合并 SBOM 并输出摘要
         run: |
           python3 - <<'PY'
-          import json, pathlib
+          import json, os, pathlib
+          counts = {}
           merged = {"bomFormat": "CycloneDX", "specVersion": "1.5", "components": []}
           for name in ("sbom-backend.json", "sbom-frontend.json", "sbom-mobile.json"):
               p = pathlib.Path(name)
               if p.is_file():
                   data = json.loads(p.read_text(encoding="utf-8"))
-                  merged["components"].extend(data.get("components", []))
+                  comps = data.get("components") or []
+                  counts[name] = len(comps)
+                  merged["components"].extend(comps)
           pathlib.Path("sbom.json").write_text(json.dumps(merged, indent=2), encoding="utf-8")
-          print("merged components:", len(merged["components"]))
+          total = len(merged["components"])
+          print("SBOM components:", total, counts)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(f"### CycloneDX SBOM Summary\n\n- Total components: **{total}**\n")
+                  for k, v in counts.items():
+                      fh.write(f"- `{k}`: {v}\n")
           PY
-
-      - name: 打印 SBOM 摘要（配额无关的可审计输出）
-        if: always()
-        run: python3 -c "import json,pathlib;p=pathlib.Path('sbom.json');d=json.loads(p.read_text()) if p.is_file() else {};print('SBOM components:',len(d.get('components',[])))"
-
-      - name: 上传 SBOM（配额受限时不阻断门禁）
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: sbom
-          path: sbom.json
-          if-no-files-found: ignore
-          retention-days: 3
 
   # 3) 依赖许可证合规（禁止未批准的高风险许可证）
   license-audit:
