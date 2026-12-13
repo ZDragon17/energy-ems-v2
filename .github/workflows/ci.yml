@@ -194,19 +194,32 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: energy-admin-jar
           path: backend/target
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: energy-web-dist
           path: frontend/dist
+      - name: 检查构建制品是否可用
+        id: artifacts
+        run: |
+          if [[ -f backend/target/energy-admin.jar && -d frontend/dist && -n "$(ls -A frontend/dist)" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::制品不可用（存储配额），跳过浏览器回归，待配额恢复后重跑。"
+          fi
       - name: 安装 Web 依赖和 Chromium
+        if: steps.artifacts.outputs.available == 'true'
         working-directory: frontend
         run: |
           npm ci
           npx playwright install --with-deps chromium
       - name: 运行真实后端浏览器回归
+        if: steps.artifacts.outputs.available == 'true'
         env:
           SPRING_PROFILES_ACTIVE: dev
           SERVER_ADDRESS: 127.0.0.1
