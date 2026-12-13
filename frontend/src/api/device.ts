@@ -9,8 +9,6 @@ export interface Device {
   sn?: string
   protocol?: string
   status?: string
-  soc?: number
-  powerKw?: number
 }
 
 export type StrategyMode = 'STANDARD_ARBITRAGE' | 'DEMAND_PROTECTION' | 'BACKUP_POWER' | 'CHARGE_FIRST'
@@ -34,4 +32,9 @@ export function deleteDevice(id: number) {
 
 export function updateStrategy(deviceId: number, mode: StrategyMode) {
   return request.put('/devices/strategy', { deviceId, mode })
+}
+
+/** 导出设备台账（xlsx blob）：与列表同筛选口径（站点），产品维度由后端补齐 */
+export function exportDeviceLedger(params: { siteId?: number }) {
+  return request.get('/devices/export', { responseType: 'blob', params })
 }

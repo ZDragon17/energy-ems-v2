@@ -3,6 +3,7 @@ package com.energy.device.controller;
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
+import com.energy.device.dto.CommandLogView;
 import com.energy.device.dto.CommandRequest;
 import com.energy.device.dto.DeviceInstanceRequest;
 import com.energy.device.dto.TelemetryReportRequest;
@@ -36,6 +37,7 @@ public class DeviceInstanceController {
     private final DeviceInstanceService deviceInstanceService;
     private final TelemetryService telemetryService;
     private final DeviceCommandService deviceCommandService;
+    private final com.energy.device.mapper.ProductTemplateMapper productTemplateMapper;
 
     /** 列表（按站点/产品/状态过滤） */
     @GetMapping
@@ -43,6 +45,39 @@ public class DeviceInstanceController {
                                             @RequestParam(required = false) Long productId,
                                             @RequestParam(required = false) String status) {
         return Result.success(deviceInstanceService.list(siteId, productId, status));
+    }
+
+    /**
+     * 导出设备台账（xlsx）：与列表同筛选口径（站点/产品/状态）。
+     * 产品维度（名称/厂商/型号）由 product_template 反查补齐。
+     */
+    @GetMapping("/export")
+    public void export(@RequestParam(required = false) Long siteId,
+                       @RequestParam(required = false) Long productId,
+                       @RequestParam(required = false) String status,
+                       jakarta.servlet.http.HttpServletResponse response) {
+        List<DeviceInstance> devices = deviceInstanceService.list(siteId, productId, status);
+        Map<Long, com.energy.device.entity.ProductTemplate> products =
+                productTemplateMapper.selectList(null).stream()
+                        .collect(java.util.stream.Collectors.toMap(
+                                com.energy.device.entity.ProductTemplate::getId, p -> p));
+        List<List<String>> head = List.of(
+                List.of("SN"), List.of("名称"), List.of("产品"), List.of("厂商"), List.of("型号"),
+                List.of("状态"), List.of("协议"), List.of("最后心跳"));
+        List<List<Object>> body = new java.util.ArrayList<>();
+        for (DeviceInstance d : devices) {
+            var p = products.get(d.getProductId());
+            body.add(java.util.List.of(
+                    d.getSn(),
+                    d.getName() == null ? "" : d.getName(),
+                    p == null || p.getName() == null ? "" : p.getName(),
+                    p == null || p.getManufacturer() == null ? "" : p.getManufacturer(),
+                    p == null || p.getModel() == null ? "" : p.getModel(),
+                    d.getStatus() == null ? "" : d.getStatus(),
+                    d.getProtocol() == null ? "" : d.getProtocol(),
+                    d.getLastHeartbeat() == null ? "" : d.getLastHeartbeat().toString()));
+        }
+        com.energy.common.excel.ExcelExport.write(response, "设备台账", "设备台账", head, body);
     }
 
     /** 详情 */
@@ -88,9 +123,23 @@ public class DeviceInstanceController {
     }
 
     /**
+     * 查询命令执行结果（V60 ACK 闭环的读侧，R67 实测补齐：
+     * 服务层 queryCommand 早已实现但无 REST 端点——「执行结果以 device_command_log 为准」无兑现路径）。
+     *
+     * @param id       设备ID
+     * @param commandId 命令日志ID（下发接口返回的 Long）
+     * @return 结果视图（result=pending/success/failed + ackTime/errorCode/errorMessage）
+     */
+    @GetMapping("/{id}/commands/{commandId}")
+    public Result<CommandLogView> commandResult(@PathVariable Long id, @PathVariable Long commandId) {
+        return Result.success(deviceCommandService.queryCommand(id, commandId));
+    }
+
+    /**
      * 数据上报入口（HTTP 直连：设备凭 API-Key 认证，非用户登录态；
      * MQTT 订阅路径不经此端点）。
      */
+    @com.energy.system.aop.NoAudit("设备高频遥测上报，量大且已有 API-Key 鉴权")
     @PostMapping("/telemetry")
     public Result<Void> report(@org.springframework.web.bind.annotation.RequestHeader(
                                        value = org.springframework.http.HttpHeaders.AUTHORIZATION,

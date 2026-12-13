@@ -3,7 +3,9 @@
     <template #title>设备列表</template>
     <template #description>全部接入设备的运行状态总览</template>
     <template #actions>
-      <el-button type="primary" @click="openDialog()">新建设备</el-button>
+      <!-- 写操作按后端 @SaCheckRole(admin) 对齐：普通用户隐藏写按钮 -->
+      <el-button :loading="exporting" @click="onExport">导出台账</el-button>
+      <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建设备</el-button>
     </template>
 
     <ProTable ref="tableRef" :loader="loadDevices">
@@ -21,7 +23,7 @@
       </template>
 
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="设备名称" min-width="160" />
+      <el-table-column prop="name" label="设备名称" min-width="160" show-overflow-tooltip />
       <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ typeOf(row) }}</template>
       </el-table-column>
@@ -36,14 +38,20 @@
       <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="goDetail(row)">详情</el-button>
-          <el-button size="small" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button v-if="isAdmin" size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
 
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑设备' : '新建设备'" width="480px">
-      <el-form :model="form" label-width="90px">
+    <FormDrawer
+      v-model="dialogVisible"
+      :title="form.id ? '编辑设备' : '新建设备'"
+      :size="480"
+      :loading="saving"
+      @submit="onSave"
+    >
+      <el-form :model="form" label-position="top">
         <!-- siteId/productId/sn/name 均为后端 DeviceInstanceRequest 必填项，前端前置校验 -->
         <el-form-item label="产品模板" required>
           <el-select v-model="form.productId" placeholder="选择产品（决定设备类型）" style="width: 100%">
@@ -62,30 +70,47 @@
           <el-input v-model="form.name" />
         </el-form-item>
         <el-form-item label="所属站点" required>
-          <el-select v-model="form.siteId" placeholder="选择站点">
+          <el-select v-model="form.siteId" placeholder="选择站点" style="width: 100%">
             <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="onSave">保存</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import { useUserStore } from '@/stores/user'
 import { listDevices, createDevice, updateDevice, deleteDevice, type Device } from '@/api/device'
+import { exportDeviceLedger } from '@/api/device'
 import { listSites, type Site } from '@/api/site'
 import { listProducts, type ProductTemplate } from '@/api/product'
 
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
+
+const exporting = ref(false)
+/** 导出设备台账：与列表同站点筛选，blob 下载（产品维度由后端补齐） */
+async function onExport() {
+  exporting.value = true
+  try {
+    const blob = (await exportDeviceLedger({ siteId: siteId.value })) as unknown as Blob
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `设备台账-${new Date().toISOString().slice(0, 10)}.xlsx`
+    a.click()
+    URL.revokeObjectURL(url)
+  } finally {
+    exporting.value = false
+  }
+}
 const CATEGORY_LABELS: Record<string, string> = {
   pcs: 'PCS',
   inverter: '逆变器',
@@ -128,7 +153,9 @@ onMounted(() => {
 })
 
 function typeOf(row: Device): string {
-  return (row.productId != null ? productCategory.value[row.productId] : undefined) ?? '--'
+  const category = row.productId != null ? productCategory.value[row.productId] : undefined
+  // 列表列与弹窗下拉同一中文映射（此前直出 pcs/inverter 原码，中英混杂）
+  return categoryLabel(category)
 }
 
 function siteName(siteId?: number): string {
@@ -170,6 +197,7 @@ function openDialog(row?: Device) {
   dialogVisible.value = true
 }
 
+const saving = ref(false)
 async function onSave() {
   // 后端 DeviceInstanceRequest：productId/siteId/sn/name 均必填（@NotNull/@NotBlank）
   if (!form.productId) {
@@ -194,8 +222,13 @@ async function onSave() {
     sn: form.sn,
     siteId: form.siteId
   }
-  if (form.id) await updateDevice(form.id, payload)
-  else await createDevice(payload)
+  saving.value = true
+  try {
+    if (form.id) await updateDevice(form.id, payload)
+    else await createDevice(payload)
+  } finally {
+    saving.value = false
+  }
   ElMessage.success('保存成功')
   dialogVisible.value = false
   tableRef.value?.reload()

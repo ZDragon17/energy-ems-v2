@@ -8,17 +8,25 @@
         <StatCard v-bind="m">
           <!-- 口径副标注：利用率=有充电功率的小时占比；营收/充电量按最新数据日（非自然日） -->
           <template v-if="m.label === '桩利用率'" #extra>有充电功率的小时占比</template>
-          <template v-else-if="m.label === '今日营收' || m.label === '今日充电量'" #extra>{{ dayLabel }}</template>
+          <template v-else-if="m.label === '今日充电收益' || m.label === '今日充电量'" #extra>{{ dayLabel }}</template>
         </StatCard>
       </el-col>
     </el-row>
 
     <el-row :gutter="16" style="margin-top: 16px">
       <el-col :span="16">
-        <ChartCard title="近 24 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" @retry="overview.reload" />
+        <ChartCard title="近 24 小时充电功率曲线" subtitle="kW" :loading="overview.loading.value" :error="overview.error.value" :empty="chargeAllZero" :option="lineOption" height="340px" @retry="overview.reload">
+          <template #empty>
+            <el-empty :image-size="72" description="当前没有充电负载——桩空闲或今日尚无充电会话" />
+          </template>
+        </ChartCard>
       </el-col>
       <el-col :span="8">
-        <ChartCard title="收入构成" subtitle="元" :loading="overview.loading.value" :error="overview.error.value" :empty="revenueEmpty" :option="pieOption" height="340px" @retry="overview.reload" />
+        <ChartCard title="收入构成" subtitle="元" :loading="overview.loading.value" :error="overview.error.value" :empty="revenueEmpty" :option="pieOption" height="340px" @retry="overview.reload">
+          <template #empty>
+            <el-empty :image-size="72" description="最新数据日暂无充电收入（无充电会话或定价未配置）" />
+          </template>
+        </ChartCard>
       </el-col>
     </el-row>
   </PageContainer>
@@ -59,12 +67,16 @@ const dayLabel = computed(() => {
 })
 
 const metricCards = computed(() => [
-  { label: '今日营收', value: fmtMoney(overview.data.value?.todayRevenue), prefix: '¥', icon: 'Money', tone: 'success' as const },
+  // 「今日充电收益」而非「今日营收」：首页概览的「今日收益」是站点总收益（账单口径），
+  // 本卡是充电收益（遥测口径），金额不同——同名会让用户以为两处数字打架（R21 实测）
+  { label: '今日充电收益', value: fmtMoney(overview.data.value?.todayRevenue), prefix: '¥', icon: 'Money', tone: 'success' as const },
   { label: '今日充电量', value: fmtNum(overview.data.value?.todayChargeKwh), suffix: 'kWh', icon: 'Lightning', tone: 'brand' as const },
   { label: '桩利用率', value: fmtPct(overview.data.value?.chargerUtilPct), icon: 'Odometer', tone: 'warning' as const },
   { label: '储能 SOC', value: fmtPct(overview.data.value?.storageSoc), icon: 'Suitcase', tone: 'brand' as const }
 ])
 
+// 空态语义区分：充电功率全 0 是「当前无充电负载」而非「无数据」——桩在线但没人充电是正常运营态，
+// 用「暂无数据」会让用户以为页面坏了（五轮交互实测发现 #4）
 const chargeAllZero = computed(() => !(overview.data.value?.chargePower ?? []).some((v) => v !== 0))
 const revenueEmpty = computed(() => !(overview.data.value?.items ?? []).some((d) => d.value > 0))
 

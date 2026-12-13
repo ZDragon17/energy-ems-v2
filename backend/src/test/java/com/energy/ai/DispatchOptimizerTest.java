@@ -12,6 +12,7 @@ import java.time.LocalTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,5 +112,37 @@ class DispatchOptimizerTest {
                 new BigDecimal("100"), 80, 70, w);
         assertEquals(0, new BigDecimal("0.00").compareTo(r.expectedArbitrage()));
         assertTrue(r.chargePlan().size() == 24 && r.dischargePlan().size() == 24);
+    }
+
+    @Test
+    @DisplayName("逐小时电价：第 h 小时取 h:00 命中时段的价格，与谷峰窗口同一归属口径")
+    void should_priceEachHour_when_periodsCoverDay() {
+        List<BigDecimal> prices = DispatchOptimizer.hourlyPrices(touWithTwoValleys());
+
+        assertEquals(24, prices.size());
+        assertEquals(0, new BigDecimal("0.30").compareTo(prices.get(0)));
+        assertEquals(0, new BigDecimal("0.30").compareTo(prices.get(7)));
+        assertEquals(0, new BigDecimal("0.70").compareTo(prices.get(8)));
+        assertEquals(0, new BigDecimal("1.05").compareTo(prices.get(14)));
+        assertEquals(0, new BigDecimal("1.05").compareTo(prices.get(18)));
+        assertEquals(0, new BigDecimal("0.70").compareTo(prices.get(21)));
+        // pgjdbc '24:00' 读成 23:59:59.999999999 仍覆盖 hour 23
+        assertEquals(0, new BigDecimal("0.30").compareTo(prices.get(23)));
+    }
+
+    @Test
+    @DisplayName("逐小时电价：跨天时段两端都命中，方案未覆盖的小时为 null（不臆造价格）")
+    void should_leaveUncoveredHoursNull_when_schemeHasGap() {
+        List<BigDecimal> prices = DispatchOptimizer.hourlyPrices(List.of(
+                period("valley", "22:00", "06:00", "0.30"),
+                period("peak", "10:00", "12:00", "1.10")));
+
+        assertEquals(0, new BigDecimal("0.30").compareTo(prices.get(23)));
+        assertEquals(0, new BigDecimal("0.30").compareTo(prices.get(0)));
+        assertEquals(0, new BigDecimal("0.30").compareTo(prices.get(5)));
+        assertNull(prices.get(6));
+        assertEquals(0, new BigDecimal("1.10").compareTo(prices.get(11)));
+        assertNull(prices.get(12));
+        assertThrows(BusinessException.class, () -> DispatchOptimizer.hourlyPrices(List.of()));
     }
 }

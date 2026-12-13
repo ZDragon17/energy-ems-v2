@@ -11,8 +11,9 @@ import java.math.RoundingMode;
  * （口径待业务签字确认）：</p>
  * <ul>
  *   <li>套利 = 峰放收入 − 谷充成本，负价差按 0（{@link ArbitrageCalculator}）；</li>
- *   <li>需量节省 = 0：遥测无「基线需量」口径，按 0 计防虚报（与 V4 演示回填口径一致），
- *       待基线口径（合同需量 / 上月最大需量等）经业务签字后接入；</li>
+ *   <li>需量节省 = 削峰量（kW）× 需量单价（元/kW）：削峰量由装配器按
+ *       「基线最大需量 − 实际最大需量」算出（15 分钟窗口平均最大需量，与月需量同口径），
+ *       无电表/无储能/无需求价时为 0（宁可少计不可多计）；</li>
  *   <li>充电收入 = 电量 × 电费单价 / 服务费单价（{@link ChargeRevenueCalculator}），
  *       单价由装配器从 evcs_pricing 站点启用行传入，无配置行按 0 计（宁可少计）。</li>
  * </ul>
@@ -32,8 +33,12 @@ public class TelemetryRevenueCalculator {
         BigDecimal arbitrage = arbitrageCalc.calculate(
                 input.valleyChargeKwh(), input.valleyPrice(),
                 input.peakDischargeKwh(), input.peakPrice());
-        // 需量节省：无基线口径按 0（宁可少计不可多计）
-        BigDecimal demandSave = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        // 需量节省：削峰量（kW）× 需量单价（元/kW）；无口径时两者为 0，结果为 0
+        BigDecimal demandSave = input.demandSaveKw() <= 0 || input.demandPricePerKw() == null
+                ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                : BigDecimal.valueOf(input.demandSaveKw())
+                        .multiply(input.demandPricePerKw())
+                        .setScale(2, RoundingMode.HALF_UP);
         ChargeRevenueResult charge = chargeCalc.calculate(
                 input.chargeKwh(), input.chargeEnergyPrice(), input.chargeServicePrice());
         return new RevenueBreakdown(arbitrage, demandSave, charge.energyFee(), charge.serviceFee());

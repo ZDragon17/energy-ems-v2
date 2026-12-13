@@ -12,8 +12,7 @@ import java.time.LocalDate;
 @Data
 public class TariffSchemeRequest {
 
-    /** 站点ID */
-    @NotNull(message = "siteId 不能为空")
+    /** 站点ID（站点方案必填；平台模板为空——模板端点忽略此字段） */
     private Long siteId;
 
     /** 方案名称 */

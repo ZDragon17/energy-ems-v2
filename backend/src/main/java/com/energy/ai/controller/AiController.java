@@ -1,5 +1,7 @@
 package com.energy.ai.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import com.energy.ai.llm.InsightService;
 import com.energy.ai.model.AccuracyReport;
 import com.energy.ai.model.ForecastResult;
@@ -70,8 +72,12 @@ public class AiController {
     /**
      * AI 运营诊断（大模型基于事实表生成；POST 因每次调用消耗模型额度，非幂等安全读）。
      *
+     * <p>多租户收口：触发 LLM 调用有成本面，限 admin/SUPER_ADMIN
+     * （前端储能策略页 roles=['admin']，与页面可见性对齐）。</p>
+     *
      * @param refresh true 跳过 10 分钟缓存
      */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     @PostMapping("/insight")
     public Result<InsightService.Insight> insight(@RequestParam Long siteId,
                                                   @RequestParam(defaultValue = "false") boolean refresh) {

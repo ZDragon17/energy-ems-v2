@@ -2,6 +2,7 @@ package com.energy.device.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
 /**
@@ -26,6 +27,7 @@ public class DeviceInstanceRequest {
     @NotBlank(message = "name 不能为空")
     private String name;
 
-    /** 通信协议：modbus / mqtt */
+    /** 通信协议：必须是 ProtocolRegistry 已注册协议（modbus / mqtt / iec104）；null 时创建端回落 mqtt */
+    @Pattern(regexp = "^(modbus|mqtt|iec104)$", message = "不支持的通信协议: 仅支持 modbus/mqtt/iec104")
     private String protocol;
 }

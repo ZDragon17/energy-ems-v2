@@ -21,6 +21,8 @@ public class MybatisPlusConfig {
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
+        // 租户行级兜底须排在分页之前（分页 count 查询也要带租户条件）
+        interceptor.addInnerInterceptor(new TenantRowFilterInterceptor());
         // 单页硬上限：防 size=100w 的一次深翻页拖垮 DB
         PaginationInnerInterceptor pagination = new PaginationInnerInterceptor(DbType.POSTGRE_SQL);
         pagination.setMaxLimit(500L);

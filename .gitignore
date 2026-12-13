@@ -1,5 +1,6 @@
 # build artifacts
 backend/target/
+/target/
 frontend/dist/
 frontend/node_modules/
 mobile/node_modules/
@@ -24,5 +25,28 @@ frontend/.playwright-cli/
 
 # playwright mcp 会话产物
 .playwright-mcp/
+# Playwright 测试运行产物（截图/trace/error-context）
+frontend/test-results/
+frontend/e2e/screenshots/
+# 异构复审临时产物
+review_*.diff
+review_*.json
 .claude/session-snapshot.md
 ui-audit/
+
+# 循环工具与散落截图（不入库）
+.loop/
+.zcode/
+/*.png
+.creative-design/
+
+# 运行时日志目录（应用自身 logback 输出，不入库）
+logs/
+
+# 工具会话临时目录 / Python 缓存（不入库）
+.orca-tmp/
+.workbuddy/
+__pycache__/
+*.pyc
+# 历史日志诊断快照（130M，含内嵌 .git；移出仓库后仍保留忽略以防回流）
+13-logdiag-2/

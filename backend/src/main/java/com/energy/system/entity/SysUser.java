@@ -43,6 +43,12 @@ public class SysUser implements Serializable {
     /** 邮箱 */
     private String email;
 
+    /** 用户级菜单覆盖：逗号分隔菜单ID；NULL/空=继承角色菜单（与模块授权联动，见 V54） */
+    private String menuIds;
+
+    /** 是否已改密：false=首登/被重置后待改密（登录响应回传 mustChangePassword），true=已改密（V55） */
+    private Boolean passwordChanged;
+
     /** 状态：1启用 0停用 */
     private Integer status;
 

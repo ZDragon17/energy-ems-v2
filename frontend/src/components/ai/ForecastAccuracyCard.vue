@@ -81,7 +81,8 @@ onMounted(() => {
 .ai-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   padding: 16px;
 }
 .card-head {

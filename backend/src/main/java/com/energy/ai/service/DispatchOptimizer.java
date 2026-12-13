@@ -49,6 +49,10 @@ public class DispatchOptimizer {
      */
     public Recommendation recommend(BigDecimal batteryKw, int chargePct, int dischargePct, TouWindow window,
                                     List<ForecastPoint> netLoad) {
+        // 比例截断（与离线评估 clampPct 同口径）：params_json 配 500/负数会产出
+        // 超额定/负功率计划（推荐侧此前无截断，评估侧有）
+        chargePct = Math.max(0, Math.min(100, chargePct));
+        dischargePct = Math.max(0, Math.min(100, dischargePct));
         List<ForecastPoint> chargePlan = new ArrayList<>();
         for (int h : window.valleyHours()) {
             chargePlan.add(new ForecastPoint(h, pct(batteryKw, chargePct)));
@@ -86,8 +90,8 @@ public class DispatchOptimizer {
      *
      * <p>口径：谷价 = 全时段最低价，谷段 = 命中最低价的所有小时（支持多段谷）；
      * 峰价 = 全时段最高价，峰段 = 命中最高价的所有小时。按时段边界逐小时命中
-     * （跨天时段由 TariffPeriod.contains 语义处理）。无时段/价差非正时拒绝——
-     * 无电价方案返回明确错误而不是默认计划。</p>
+     * （跨天时段由 TariffPeriod.contains 语义处理）。无时段时拒绝——无电价方案返回明确错误而不是默认计划；
+     * 单一电价（谷价=峰价）仍可推导（谷段=峰段=全天），是否生成计划由调用方按价差判断。</p>
      *
      * @param periods 生效方案的 TOU 时段
      * @return 谷/峰窗口
@@ -122,7 +126,41 @@ public class DispatchOptimizer {
         return new TouWindow(valleyHours, peakHours, min, max);
     }
 
-    /** 与计费引擎 TariffPeriod.contains 同语义的时段命中判断 */
+    /**
+     * 逐小时电价（纯函数）：第 h 小时取 h:00 命中的首个时段价格，与 {@link #resolveWindow} 同一归属口径。
+     *
+     * <p>未被任何时段覆盖的小时为 null——计费引擎对未覆盖时段按 0 元计并告警，
+     * 调用方须自行决定如何对待（离线套利估算把它视为不可交易小时）。</p>
+     *
+     * @param periods 生效方案的 TOU 时段
+     * @return 长度 24 的价格列表（元/kWh），未覆盖小时为 null
+     */
+    public static List<BigDecimal> hourlyPrices(List<TariffTouPeriod> periods) {
+        if (periods == null || periods.isEmpty()) {
+            throw new BusinessException("费率方案无分时时段，无法生成逐小时电价");
+        }
+        List<BigDecimal> prices = new ArrayList<>(24);
+        for (int h = 0; h < 24; h++) {
+            java.time.LocalTime t = java.time.LocalTime.of(h, 0);
+            BigDecimal price = null;
+            for (TariffTouPeriod p : periods) {
+                if (contains(p, t)) {
+                    price = p.getPrice();
+                    break;
+                }
+            }
+            prices.add(price);
+        }
+        return prices;
+    }
+
+    /**
+     * 按整点取样的时段命中判断，仅用于调度寻优。
+     *
+     * <p>与结算引擎 {@link com.energy.tariff.engine.TariffPeriod#contains(java.time.LocalTime)}
+     * 不同：这里只判断整点时刻，且「到午夜」（含 23:59:59 与 24:00 写法）按跨日区间的右开语义处理；
+     * 结算侧对午夜收口另作含端点处理。两者用途不同，勿共用判断结果。</p>
+     */
     private static boolean contains(TariffTouPeriod p, java.time.LocalTime t) {
         java.time.LocalTime start = p.getStartTime();
         java.time.LocalTime end = p.getEndTime();

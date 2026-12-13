@@ -47,17 +47,23 @@ public class SystemRoleController {
     /**
      * 分页查询角色。
      *
-     * @param pageNum  页码
-     * @param pageSize 每页条数
-     * @param name     角色名称模糊，可空
+     * <p>includeTenantRoles=false（默认，角色管理页）时平台视角只见平台全局角色——
+     * 租户的内置 admin 锚点与客户自建角色都在各租户门户的组织管理中维护，此处不展示；
+     * 用户管理的角色选择器需给租户用户挂角色时显式传 true（前端按所编辑用户租户过滤）。</p>
+     *
+     * @param pageNum            页码
+     * @param pageSize           每页条数
+     * @param name               角色名称模糊，可空
+     * @param includeTenantRoles 是否包含租户角色（默认否）
      * @return 分页角色
      */
     @GetMapping
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
     public Result<Page<RoleVO>> page(@RequestParam(defaultValue = "1") int pageNum,
                                     @RequestParam(defaultValue = "10") int pageSize,
-                                    @RequestParam(required = false) String name) {
-        return Result.success(roleService.pageRoles(pageNum, pageSize, name));
+                                    @RequestParam(required = false) String name,
+                                    @RequestParam(defaultValue = "false") boolean includeTenantRoles) {
+        return Result.success(roleService.pageRoles(pageNum, pageSize, name, includeTenantRoles));
     }
 
     /**

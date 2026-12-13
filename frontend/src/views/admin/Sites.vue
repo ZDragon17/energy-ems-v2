@@ -3,7 +3,8 @@
     <template #title>站点管理</template>
     <template #description>储能站点档案与容量配置</template>
     <template #actions>
-      <el-button type="primary" @click="openDialog()">新建站点</el-button>
+      <!-- 写操作按后端 @SaCheckRole(admin) 对齐：普通用户隐藏写按钮（所见即所得，免提交才 403） -->
+      <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建站点</el-button>
     </template>
 
     <ProTable ref="tableRef" :loader="loadSites">
@@ -18,11 +19,18 @@
       </template>
 
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="站点名称" min-width="170" />
+      <el-table-column prop="name" label="站点名称" min-width="170" show-overflow-tooltip />
       <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ TYPE_LABELS[row.type] ?? row.type ?? '--' }}</template>
       </el-table-column>
-      <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
+      <!-- 状态前移：10 列合计约 1450px，1280 视口默认只看得到前 5~6 列，
+           关键状态不能落到横向滚动之后才可见（走查实测） -->
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">
+          <StatusTag :value="row.status" />
+        </template>
+      </el-table-column>
+      <el-table-column prop="address" label="地址" min-width="180" show-overflow-tooltip />
       <el-table-column label="装机容量(kW)" width="130">
         <template #default="{ row }">{{ fmtNum(row.capacityKw) }}</template>
       </el-table-column>
@@ -37,7 +45,7 @@
           <el-tag v-else type="success" size="small">已配置</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="充电定价" width="150">
+      <el-table-column label="充电定价" width="170">
         <template #default="{ row }">
           <!-- 定价随 effective_date 生效；改价不影响历史账单（按当日生效值回溯取数） -->
           <span v-if="pricingMap[row.id]">
@@ -50,28 +58,32 @@
           <el-tag v-else type="warning" size="small">未配置(按 0 计)</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
+      <el-table-column label="操作" width="260" fixed="right">
         <template #default="{ row }">
-          <StatusTag :value="row.status" />
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="240" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" @click="openDialog(row)">编辑</el-button>
-          <el-button size="small" @click="openPricing(row)">充电定价</el-button>
-          <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
+          <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button size="small" link type="primary" @click="openReadiness(row)">就绪度</el-button>
+          <el-button v-if="isAdmin" size="small" link type="primary" @click="openPricing(row)">充电定价</el-button>
+          <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </ProTable>
 
-    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑站点' : '新建站点'" width="540px">
-      <el-form :model="form" label-width="130px">
-        <el-form-item label="名称">
+    <SiteReadinessDrawer ref="readinessDrawer" v-model="readinessVisible" />
+
+    <FormDrawer
+      v-model="dialogVisible"
+      :title="form.id ? '编辑站点' : '新建站点'"
+      :size="560"
+      :loading="saving"
+      @submit="onSave"
+    >
+      <el-form :model="form" label-position="top" :rules="formRules" ref="siteFormRef">
+        <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item label="站点类型" required>
+        <el-form-item label="站点类型" prop="type" required>
           <!-- 后端 SiteSaveReq @NotBlank：factory / evcs / home -->
-          <el-select v-model="form.type" placeholder="选择站点类型">
+          <el-select v-model="form.type" placeholder="选择站点类型" style="width: 100%">
             <el-option label="工商业园区" value="factory" />
             <el-option label="光储充站" value="evcs" />
             <el-option label="家庭储能" value="home" />
@@ -81,32 +93,34 @@
           <el-input v-model="form.address" />
         </el-form-item>
         <el-form-item label="装机容量(kW)">
-          <el-input-number v-model="form.capacityKw" :min="0" />
+          <el-input-number v-model="form.capacityKw" :min="0" style="width: 100%" />
         </el-form-item>
         <el-form-item label="变压器容量(kVA)">
-          <el-input-number v-model="form.transformerKva" :min="0" />
+          <el-input-number v-model="form.transformerKva" :min="0" style="width: 100%" />
         </el-form-item>
         <el-divider content-position="left">收益测算台账（可选）</el-divider>
         <el-form-item label="初始投资额(元)">
-          <el-input-number v-model="form.initialInvestment" :min="0" :controls="false" style="width: 200px" />
+          <el-input-number v-model="form.initialInvestment" :min="0" :controls="false" style="width: 100%" />
           <div class="ledger-tip">收益分析页的投资回收期测算；留空则该站点显示“未配置”</div>
         </el-form-item>
         <el-form-item label="光伏装机容量(kW)">
-          <el-input-number v-model="form.pvCapacityKw" :min="0" :controls="false" style="width: 200px" />
+          <el-input-number v-model="form.pvCapacityKw" :min="0" :controls="false" style="width: 100%" />
           <div class="ledger-tip">AI 光伏出力预测的容量基数；留空则预测接口拒绝计算</div>
         </el-form-item>
         <el-form-item label="储能额定功率(kW)">
-          <el-input-number v-model="form.storagePowerKw" :min="0" :controls="false" style="width: 200px" />
+          <el-input-number v-model="form.storagePowerKw" :min="0" :controls="false" style="width: 100%" />
           <div class="ledger-tip">AI 调度建议的充放电功率上限；留空则建议接口拒绝计算</div>
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="onSave">保存</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
 
-    <el-dialog v-model="pricingVisible" :title="`充电定价 - ${pricingSiteName}`" width="440px">
+    <FormDrawer
+      v-model="pricingVisible"
+      :title="`充电定价 - ${pricingSiteName}`"
+      :size="440"
+      :loading="pricingSaving"
+      @submit="onSavePricing"
+    >
       <el-alert
         v-if="!pricingConfigured"
         type="info"
@@ -115,31 +129,32 @@
         title="该站点尚未配置充电定价，充电收益暂按 0 计"
         style="margin-bottom: 16px"
       />
-      <el-form v-loading="pricingLoading" :model="pricingForm" label-width="130px">
+      <el-form v-loading="pricingLoading" :model="pricingForm" label-position="top">
         <el-form-item label="电费(元/kWh)">
-          <el-input-number v-model="pricingForm.energyPrice" :min="0" :max="100" :precision="4" :step="0.1" />
+          <el-input-number v-model="pricingForm.energyPrice" :min="0" :max="100" :precision="4" :step="0.1" style="width: 100%" @input="(v: number | undefined) => (rawEnergyInput = v ?? null)" />
         </el-form-item>
         <el-form-item label="服务费(元/kWh)">
-          <el-input-number v-model="pricingForm.servicePrice" :min="0" :max="100" :precision="4" :step="0.1" />
+          <el-input-number v-model="pricingForm.servicePrice" :min="0" :max="100" :precision="4" :step="0.1" style="width: 100%" @input="(v: number | undefined) => (rawServiceInput = v ?? null)" />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="pricingVisible = false">取消</el-button>
-        <el-button type="primary" :loading="pricingSaving" @click="onSavePricing">保存</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import SiteReadinessDrawer from '@/components/site/SiteReadinessDrawer.vue'
+import { useUserStore } from '@/stores/user'
 import { fmtNum } from '@/utils/format'
 import { listSites, createSite, updateSite, deleteSite, type Site } from '@/api/site'
 import { getEvcsPricing, setEvcsPricing, type EvcsPricing } from '@/api/evcs'
+
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.isAdmin)
 
 /** Site 已含 capacityKw/台账字段，别名保持原引用名不动 */
 type SiteWithCapacity = Site
@@ -151,9 +166,26 @@ const TYPE_LABELS: Record<string, string> = {
 }
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
+const readinessDrawer = ref<InstanceType<typeof SiteReadinessDrawer>>()
+const readinessVisible = ref(false)
+
+/** 打开就绪度抽屉：先记站点再显示，抽屉打开时再拉清单 */
+function openReadiness(row: Site) {
+  readinessDrawer.value?.open(row)
+  readinessVisible.value = true
+}
 const keyword = ref('')
 const dialogVisible = ref(false)
+const siteFormRef = ref()
+const formRules = {
+  name: [{ required: true, message: '站点名称必填', trigger: 'blur' }],
+  type: [{ required: true, message: '站点类型必选', trigger: 'change' }]
+}
+// 后端 SiteSaveReq name/type @NotBlank（复审 F-10：前端过松→400 白板校验补齐）
 const form = reactive<Partial<SiteWithCapacity>>({ name: '', address: '', capacityKw: 0, transformerKva: 0, status: 1 })
+
+/** 列表最新一页的站点台账快照（编辑时「清空后保持原值」的还原来源） */
+const ledgerCache = new Map<number, SiteWithCapacity>()
 
 async function loadSites(params: { page: number; size: number }) {
   const res = (await listSites({
@@ -162,6 +194,8 @@ async function loadSites(params: { page: number; size: number }) {
     name: keyword.value || undefined
   })) as { records?: Site[]; list?: Site[]; total?: number }
   const rows = res.records ?? res.list ?? []
+  ledgerCache.clear()
+  for (const r of rows) ledgerCache.set(r.id, r as SiteWithCapacity)
   // 逐站拉当前生效定价（未配置返回 null，按 0 计费），列表内联展示单价与生效日
   const map: Record<number, EvcsPricing> = {}
   const status: Record<number, 'unconfigured' | 'loaded' | 'load_failed'> = {}
@@ -221,12 +255,39 @@ function missingLedger(row: SiteWithCapacity): string[] {
   return missing
 }
 
+const saving = ref(false)
 async function onSave() {
-  if (form.id) await updateSite(form.id, form)
-  else await createSite(form)
-  ElMessage.success('保存成功')
-  dialogVisible.value = false
-  tableRef.value?.reload()
+  // 复审 F-10：提交前本地校验（原来星号仅装饰，空名称直提→后端 400）
+  try {
+    await siteFormRef.value?.validate()
+  } catch {
+    return
+  }
+  // 编辑时台账三字段被清空：后端 updateById 跳过 null（未传即保持原值），
+  // 界面却显示"保存成功"+留空语义——把原值回填进表单并如实提示，不再假装清空成功
+  if (form.id) {
+    const ledgerKeys = ['initialInvestment', 'pvCapacityKw', 'storagePowerKw'] as const
+    const cleared = ledgerKeys.filter((k) => form[k] == null)
+    if (cleared.length > 0) {
+      const original = form.id != null ? ledgerCache.get(form.id) : undefined
+      if (original) {
+        for (const k of cleared) {
+          ;(form as Record<string, unknown>)[k] = original[k]
+        }
+        ElMessage.info('台账字段不支持清空（后端留空即保持原值），已还原为原值')
+      }
+    }
+  }
+  saving.value = true
+  try {
+    if (form.id) await updateSite(form.id, form)
+    else await createSite(form)
+    ElMessage.success('保存成功')
+    dialogVisible.value = false
+    tableRef.value?.reload()
+  } finally {
+    saving.value = false
+  }
 }
 
 /** 单站定价查询重试（列表行点击触发） */
@@ -277,11 +338,24 @@ async function openPricing(row: Site) {
   }
 }
 
+let rawEnergyInput: string | number | null = null
+let rawServiceInput: string | number | null = null
+
 async function onSavePricing() {
   if (pricingSiteId.value == null || pricingForm.energyPrice == null || pricingForm.servicePrice == null) {
     ElMessage.warning('请填写电费与服务费单价')
     return
   }
+  // el-input-number 会把越界输入静默钳位到 min/max（R75 实测：填 -1 实际是 0），
+  // 用户以为存了原值——保存前显式提示，让用户知情
+  const clamped: string[] = []
+  if (rawEnergyInput !== null && Number(rawEnergyInput) !== pricingForm.energyPrice) clamped.push(`电费 ${rawEnergyInput} → ${pricingForm.energyPrice}`)
+  if (rawServiceInput !== null && Number(rawServiceInput) !== pricingForm.servicePrice) clamped.push(`服务费 ${rawServiceInput} → ${pricingForm.servicePrice}`)
+  if (clamped.length) {
+    ElMessage.warning(`输入超出范围（0~100），已按边界值保存：${clamped.join('、')}`)
+  }
+  rawEnergyInput = null
+  rawServiceInput = null
   pricingSaving.value = true
   try {
     await setEvcsPricing({
@@ -299,7 +373,13 @@ async function onSavePricing() {
 }
 
 async function onDelete(row: Site) {
-  await ElMessageBox.confirm(`确认删除站点「${row.name}」？`, '提示', { type: 'warning' })
+  // 走查02 P2-3：后端删除站点不检查关联数据（仅软删站点行），设备/定价/账单按 siteId 残留——
+  // 确认框必须明示残留后果，避免误删在用站点（实证 R98）
+  await ElMessageBox.confirm(
+    `确认删除站点「${row.name}」？站点下的设备、接入密钥、充电定价与历史账单不会被级联清理，删除后将按站点 ID 残留；请确认站点已停用且设备已迁移。`,
+    '删除站点',
+    { type: 'warning', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' }
+  )
   await deleteSite(row.id)
   ElMessage.success('已删除')
   tableRef.value?.reload()

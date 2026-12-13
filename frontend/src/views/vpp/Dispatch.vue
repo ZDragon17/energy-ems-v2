@@ -26,8 +26,8 @@
     </ProTable>
 
     <!-- 新建调度（后端 POST /vpp/dispatches 仅管理员；削峰不得超签约可调容量） -->
-    <el-dialog v-model="dialogVisible" title="新建调度" width="480px">
-      <el-form :model="form" label-width="110px">
+    <FormDrawer v-model="dialogVisible" title="新建调度" :size="480" :loading="saving" confirm-text="提交" @submit="onSave">
+      <el-form :model="form" label-position="top">
         <el-form-item label="签约" required>
           <el-select v-model="form.signingId" placeholder="选择签约" style="width: 100%">
             <el-option
@@ -44,21 +44,17 @@
           <div v-if="selectedSigning" class="form-hint">须在签约期内（超期后端同样会校验）</div>
         </el-form-item>
         <el-form-item label="削峰功率(kW)" required>
-          <el-input-number v-model="form.reductionKw" :min="0" controls-position="right" style="width: 180px" />
+          <el-input-number v-model="form.reductionKw" :min="0" controls-position="right" style="width: 100%" />
           <div v-if="selectedSigning" class="form-hint">不得超过签约可调容量 {{ fmtNum(selectedSigning.adjustableKw) }} kW</div>
         </el-form-item>
         <el-form-item label="响应时长(h)" required>
-          <el-input-number v-model="form.hours" :min="0" :precision="1" :step="0.5" controls-position="right" style="width: 180px" />
+          <el-input-number v-model="form.hours" :min="0" :precision="1" :step="0.5" controls-position="right" style="width: 100%" />
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="form.remark" type="textarea" :rows="2" />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="onSave">提交</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
   </PageContainer>
 </template>
 

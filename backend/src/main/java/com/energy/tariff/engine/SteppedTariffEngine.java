@@ -1,5 +1,7 @@
 package com.energy.tariff.engine;
 
+import lombok.extern.slf4j.Slf4j;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
@@ -11,6 +13,7 @@ import java.util.List;
  * <p>按档位分段累计电费：每一档只对落在该档区间内的电量按本档单价计费，
  * 超出部分进入下一档。末档 upperKwh 传 null 表示无上限。</p>
  */
+@Slf4j
 public class SteppedTariffEngine {
 
     /**
@@ -46,6 +49,12 @@ public class SteppedTariffEngine {
             fee = fee.add(s.price().multiply(BigDecimal.valueOf(used)));
             remaining -= used;
             prevUpper = upper;
+        }
+        // 末档非「上不封顶」时超出电量静默丢弃 = 0 元计费（P2 修复：与 TOU 覆盖缺口同级别的
+        // 静默少计，须可观测）；引擎保持纯函数语义，留痕交日志，方案保存侧应强制末档 null
+        if (remaining > 0) {
+            log.warn("stepped tariff: {} kWh beyond last tier upper bound (末档未设上不封顶), "
+                    + "billed as 0: upperKwh={}, totalKwh={}", remaining, prevUpper, totalKwh);
         }
         return fee.setScale(2, RoundingMode.HALF_UP);
     }

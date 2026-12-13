@@ -28,7 +28,10 @@ public class DeviceAuthController {
     /**
      * 设备直连 HTTP 上报认证入口（EMQX HTTP 认证回调同款逻辑）。
      * 匿名可达（设备侧无登录态），仅凭 API-Key。
+     * <p>复审 R-01：入参携带设备 API-Key 明文（ak_），与遥测/EMQX 回调同属高频设备侧
+     * 端点，必须豁免默认写审计——否则明文密钥持久化进 sys_operation_log.params。</p>
      */
+    @com.energy.system.aop.NoAudit("设备高频认证端点，入参含 API-Key 明文，凭据不入审计（同遥测/EMQX 回调口径）")
     @org.springframework.web.bind.annotation.PostMapping("/verify")
     public Result<Map<String, Object>> verify(@org.springframework.web.bind.annotation.RequestBody Map<String, String> body) {
         String key = body.get("key");

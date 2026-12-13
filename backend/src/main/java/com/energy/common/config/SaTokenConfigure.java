@@ -1,9 +1,13 @@
 package com.energy.common.config;
 
+import cn.dev33.satoken.dao.SaSessionForJacksonCustomized;
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
+import cn.dev33.satoken.strategy.SaStrategy;
 import com.energy.common.context.TenantContextHolder;
 import com.energy.common.spi.TenantModuleProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -14,8 +18,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class SaTokenConfigure implements WebMvcConfigurer {
 
-    /** 匿名放行路径 */
-    private static final String[] ANON = {
+    /** 匿名放行路径（与 AccountAccessInterceptor 共享，不可再分别维护两份白名单） */
+    public static final String[] ANON = {
             "/api/auth/login",
             "/api/white-label/public",
             // 设备侧认证入口（M2.4）：无登录态，仅凭 API-Key，匿名到达业务层校验
@@ -29,7 +33,6 @@ public class SaTokenConfigure implements WebMvcConfigurer {
             "/doc.html",
             "/webjars/**",
             "/v3/api-docs/**",
-            "/swagger-resources/**",
             "/favicon.ico"
     };
 
@@ -37,6 +40,14 @@ public class SaTokenConfigure implements WebMvcConfigurer {
 
     public SaTokenConfigure(TenantModuleProvider tenantModuleProvider) {
         this.tenantModuleProvider = tenantModuleProvider;
+    }
+
+    @Bean
+    SmartInitializingSingleton compatibleRedisSessionFormat() {
+        return () -> {
+            SaStrategy.instance.sessionClassType = SaSessionForJacksonCustomized.class;
+            SaStrategy.instance.setCreateSession(SaSessionForJacksonCustomized::new);
+        };
     }
 
     /**
@@ -54,15 +65,20 @@ public class SaTokenConfigure implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new SaInterceptor(handler -> StpUtil.checkLogin()))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(ANON);
-        // 顺序在 SaInterceptor 之后：能进到这里的一定已登录，恢复上下文不会遇到未登录态
+                .excludePathPatterns(ANON)
+                .order(0);
+        // 顺序在 SaInterceptor 之后：能进到这里的一定已登录，恢复上下文不会遇到未登录态。
+        // 不排除 ANON（R179）：匿名 /api 路径同样要清 ThreadLocal——任何写过上下文的代码
+        // （历史登录失败、内部任务）都会随 Tomcat 线程回池串进匿名业务端点
+        // （/api/white-label/public 读 TenantContext.tenantId，会返回他人租户品牌）。
         registry.addInterceptor(new TenantContextInterceptor())
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(ANON);
+                .order(10);
         // 依赖上一个拦截器恢复的 TenantContext，顺序不可调换
         registry.addInterceptor(new TenantModuleInterceptor(tenantModuleProvider))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(ANON);
+                .excludePathPatterns(ANON)
+                .order(30);
     }
 
     /**

@@ -1,0 +1,61 @@
+# Redis：StatefulSet（有状态，PVC 持久化）
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: energy-ems
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # compose: redis-server --requirepass ${REDIS_PASSWORD}
+          # K8s command 不经 shell，$(VAR) 不会展开——必须 sh -c 包裹
+          command: ["sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\""]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: REDIS_PASSWORD
+          readinessProbe:
+            # 密码经 REDISCLI_AUTH 注入（redis-cli 原生支持），避免 -a 密码出现在
+            # 进程参数列表；requirepass 下无凭证 PING 恒错，必须带密码探活
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: redis-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

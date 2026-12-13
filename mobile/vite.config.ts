@@ -13,7 +13,7 @@ export default defineConfig({
     }
   },
   server: {
-    port: 5173,
+    port: 5174,
     proxy: {
       // H5 开发时把 /api 代理到后端（8081），浏览器同源访问，避免跨域
       '/api': {

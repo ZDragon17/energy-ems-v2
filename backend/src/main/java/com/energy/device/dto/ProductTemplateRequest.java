@@ -9,7 +9,10 @@ import lombok.Data;
 @Data
 public class ProductTemplateRequest {
 
-    /** 设备品类：pcs / inverter / meter / charger */
+    /** 设备类型外键（device_type.id，V65 维度化；category 由服务层反解盖章） */
+    private Long typeId;
+
+    /** 设备品类 code（兼容旧调用：typeId 缺省时按此值反查类型；服务层联动校验） */
     @NotBlank(message = "category 不能为空")
     private String category;
 
@@ -17,7 +20,10 @@ public class ProductTemplateRequest {
     @NotBlank(message = "name 不能为空")
     private String name;
 
-    /** 厂商 */
+    /** 厂商外键（manufacturer.id，V65 维度化；manufacturer 由服务层反解盖章） */
+    private Long manufacturerId;
+
+    /** 厂商名（兼容旧调用展示；服务层以 manufacturerId 反解为准） */
     private String manufacturer;
 
     /** 型号 */

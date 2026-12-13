@@ -35,9 +35,11 @@ export function listAlerts(params: {
   pageSize: number
   level?: string
   status?: string
+  /** 超管下钻：平台概览 → 租户 → 站点，查看该租户告警 */
+  tenantId?: number | string
 }) {
   return request.get<unknown, PageResult<AlertItem>>('/alert/records',
-    { params: { page: params.page, size: params.pageSize, level: params.level, status: params.status } })
+    { params: { page: params.page, size: params.pageSize, level: params.level, status: params.status, tenantId: params.tenantId } })
 }
 
 export function ackAlert(id: number) {
@@ -46,4 +48,14 @@ export function ackAlert(id: number) {
 
 export function recoverAlert(id: number) {
   return request.post(`/alert/records/${id}/recover`)
+}
+
+/** 批量恢复（值班批量操作）：单条失败跳过，返回实际恢复条数 */
+export function batchRecoverAlerts(ids: number[]) {
+  return request.post<unknown, number>('/alert/records/batch-recover', { ids })
+}
+
+/** 导出告警记录（xlsx blob）：与列表同筛选口径（级别/状态），单次上限 5000 行 */
+export function exportAlertRecords(params: { level?: string; status?: string }) {
+  return request.get('/alert/records/export', { responseType: 'blob', params })
 }

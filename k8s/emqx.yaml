@@ -1,0 +1,86 @@
+# EMQX 5：StatefulSet + PVC（与 compose 挂载 deploy/emqx/* 同源，经 ConfigMap）
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: emqx
+  namespace: energy-ems
+spec:
+  serviceName: emqx
+  replicas: 1
+  selector:
+    matchLabels:
+      app: emqx
+  template:
+    metadata:
+      labels:
+        app: emqx
+    spec:
+      containers:
+        - name: emqx
+          image: emqx/emqx:5.7
+          ports:
+            - containerPort: 1883
+              name: mqtt
+            - containerPort: 8083
+              name: mqtt-ws
+            - containerPort: 18083
+              name: dashboard
+          env:
+            - name: EMQX_DASHBOARD__DEFAULT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: EMQX_DASHBOARD_PASSWORD
+          # 逐文件 subPath 挂载（对齐 docker-compose.yml 的逐文件挂载方式）：
+          # 整目录挂 /opt/emqx/etc 会遮蔽镜像自带 etc（vm.args、ssl 证书、acl.conf 等
+          # 默认文件全部丢失，EMQX 无法正常启动）
+          volumeMounts:
+            - name: emqx-config
+              mountPath: /opt/emqx/etc/emqx.conf
+              subPath: emqx.conf
+              readOnly: true
+            - name: emqx-config
+              mountPath: /opt/emqx/etc/emqx-auth.hocon
+              subPath: emqx-auth.hocon
+              readOnly: true
+            - name: emqx-data
+              mountPath: /opt/emqx/data
+          readinessProbe:
+            # EMQX 5 自带 CLI：节点完成启动（路由/认证就绪）时退出码 0，启动中非 0
+            exec:
+              command: ["/opt/emqx/bin/emqx", "ctl", "status"]
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: ["/opt/emqx/bin/emqx", "ctl", "status"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: emqx-config
+          configMap:
+            name: emqx-config
+            items:
+              - key: emqx.conf
+                path: emqx.conf
+              - key: emqx-auth.hocon
+                path: emqx-auth.hocon
+  volumeClaimTemplates:
+    - metadata:
+        name: emqx-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

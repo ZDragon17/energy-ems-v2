@@ -10,7 +10,7 @@ if (existsSync(rootEnv)) process.loadEnvFile(rootEnv)
 /**
  * Playwright E2E 配置。
  *
- * 前置条件：后端 API 已在 http://localhost:8080 运行（Vite 会代理 /api）。
+ * 前置条件：后端 API 已在 http://localhost:8081 运行（dev profile server.port=8081，Vite 代理 /api）。
  * 启动方式：npm run test:e2e
  */
 export default defineConfig({
@@ -20,7 +20,7 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://localhost:5173',
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
   projects: [
@@ -30,9 +30,11 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: 'npm run dev',
+    command: process.env.CI
+      ? 'npm run preview -- --host 127.0.0.1 --port 5173 --strictPort'
+      : 'npm run dev -- --host 127.0.0.1 --strictPort',
     url: 'http://localhost:5173',
-    reuseExistingServer: true,
+    reuseExistingServer: !process.env.CI,
     timeout: 60_000
   }
 })

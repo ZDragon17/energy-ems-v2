@@ -7,7 +7,16 @@
       <el-button v-if="device?.sn" @click="goDevices">返回设备列表</el-button>
     </template>
 
-    <el-row :gutter="16">
+    <el-row v-if="loadError" :gutter="16">
+      <el-col :span="24">
+        <div class="dd-card">
+          <el-empty :image-size="90" :description="`无法查看该设备：${loadError}`">
+            <el-button type="primary" @click="goDevices">返回设备列表</el-button>
+          </el-empty>
+        </div>
+      </el-col>
+    </el-row>
+    <el-row v-else :gutter="16">
       <el-col :span="14">
         <div class="dd-card">
           <div class="dd-card-title">台账信息</div>
@@ -20,7 +29,9 @@
               <span v-else>--</span>
             </el-descriptions-item>
             <el-descriptions-item label="所属站点">{{ siteLabel }}</el-descriptions-item>
-            <el-descriptions-item label="产品ID">{{ device?.productId ?? '--' }}</el-descriptions-item>
+            <el-descriptions-item label="产品">
+              {{ productLabel || (device?.productId != null ? '#' + device.productId : '--') }}
+            </el-descriptions-item>
             <el-descriptions-item label="通信协议">{{ device?.protocol || '--' }}</el-descriptions-item>
             <el-descriptions-item label="最后心跳">{{ fmtTime(device?.lastHeartbeat, true) }}</el-descriptions-item>
             <el-descriptions-item label="创建时间">{{ fmtTime(device?.createTime, true) }}</el-descriptions-item>
@@ -45,7 +56,8 @@
       </el-col>
     </el-row>
 
-    <el-row :gutter="16" style="margin-top: 16px">
+    <!-- 设备加载成功才挂工作台卡片：404 深链不产生子卡片 API 噪音（R98） -->
+    <el-row v-if="device" :gutter="16" style="margin-top: 16px">
       <el-col :span="14">
         <DeviceLifecycleCard :device-id="deviceId" :device-name="device?.name" @scrapped="reload" />
       </el-col>
@@ -74,6 +86,16 @@
         :closable="false"
         show-icon
       />
+      <!-- 命令执行结果查询（R67：V60 ACK 闭环读侧此前无 UI，「以命令日志为准」无兑现路径） -->
+      <div v-if="lastCommandId" class="cmd-result-row">
+        <el-button size="small" :loading="cmdQuerying" @click="refreshCommandResult">
+          查询执行结果
+        </el-button>
+        <el-tag v-if="cmdStatus" :type="cmdStatus === 'success' ? 'success' : cmdStatus === 'pending' ? 'info' : 'danger'" size="small">
+          {{ CMD_RESULT_LABEL[cmdStatus] ?? cmdStatus }}
+        </el-tag>
+        <span v-if="cmdStatusDetail" class="cmd-detail">{{ cmdStatusDetail }}</span>
+      </div>
     </div>
   </PageContainer>
 </template>
@@ -87,7 +109,8 @@ import StatusTag from '@/components/StatusTag.vue'
 import DeviceLifecycleCard from '@/components/device/DeviceLifecycleCard.vue'
 import DeviceKeysCard from '@/components/device/DeviceKeysCard.vue'
 import { fmtTime } from '@/utils/format'
-import { getDevice, getDeviceState, sendDeviceCommand, type DeviceInstance } from '@/api/deviceDetail'
+import { getDevice, getDeviceState, sendDeviceCommand, getCommandResult, type DeviceInstance } from '@/api/deviceDetail'
+import { listProducts, type ProductTemplate } from '@/api/product'
 import { listSites, type Site } from '@/api/site'
 import { useUserStore } from '@/stores/user'
 
@@ -98,6 +121,8 @@ const isAdmin = computed(() => userStore.isAdmin)
 
 const deviceId = ref(route.params.id as string)
 const device = ref<DeviceInstance | null>(null)
+/** 加载失败（403 无站点权限 / 404 不存在）：显示明确错误态而非 "--" 空壳（R23 实测） */
+const loadError = ref('')
 const sites = ref<Site[]>([])
 const loading = ref(false)
 
@@ -108,6 +133,16 @@ const cmd = reactive({ functionCode: '', params: '' })
 const sending = ref(false)
 const cmdResult = ref('')
 const cmdOk = ref(false)
+/** 最近一次下发的命令日志 ID（查询执行结果用，R67） */
+const lastCommandId = ref<number | null>(null)
+const cmdQuerying = ref(false)
+const cmdStatus = ref('')
+const cmdStatusDetail = ref('')
+const CMD_RESULT_LABEL: Record<string, string> = {
+  pending: '等待设备确认',
+  success: '执行成功',
+  failed: '执行失败'
+}
 
 onMounted(() => {
   reload()
@@ -116,6 +151,10 @@ onMounted(() => {
       sites.value = (res.records ?? res.list ?? []) as Site[]
     })
     .catch(() => { /* 站点名降级 #id */ })
+  // 产品字典（V65）：产品名展示用，失败降级 #productId
+  listProducts()
+    .then((all) => { products.value = all || [] })
+    .catch(() => { /* 降级 #id */ })
 })
 
 // deviceId 变化时自动刷新（路由复用场景）
@@ -134,10 +173,27 @@ const siteLabel = computed(() => {
   return sites.value.find((s) => s.id === siteId)?.name ?? `#${siteId}`
 })
 
+/** 产品维度展示（V65）：productId 反查产品字典 → 厂商 · 名称 / 型号；字典失败退回 #id */
+const products = ref<ProductTemplate[]>([])
+const productLabel = computed(() => {
+  const pid = device.value?.productId
+  if (pid == null) return ''
+  const p = products.value.find((x) => x.id === pid)
+  if (!p) return ''
+  return `${p.manufacturer ? p.manufacturer + ' · ' : ''}${p.name}${p.model ? ' / ' + p.model : ''}`
+})
+
 async function reload() {
   loading.value = true
+  loadError.value = ''
+  device.value = null
   try {
     device.value = await getDevice(deviceId.value)
+  } catch (e) {
+    // 403/404：拦截器已 toast；页面就地给明确错误态替代 "--" 空壳。
+    // 设备不存在时不再继续打实时状态查询（对 404 设备的每 30s 轮询只会刷屏 console）
+    loading.value = false
+    return
   } finally {
     loading.value = false
   }
@@ -145,6 +201,12 @@ async function reload() {
 }
 
 async function loadState() {
+  // 设备加载失败（404/403，见 loadError）时不再查询实时状态——对不存在设备的
+  // 每次轮询只会产生 console 噪音（R98 深链走查）
+  if (loadError.value || !device.value) {
+    stateRows.value = []
+    return
+  }
   stateLoading.value = true
   try {
     // 后端返回 Redis 键值 Map：统一转字符串展示
@@ -156,6 +218,10 @@ async function loadState() {
 }
 
 async function onSend() {
+  // 前端拦截（功能码缺失/参数非法 JSON）时先清掉上次下发的结果条，
+  // 避免旧成功结果被误读为本次结果（R97，同 R94 旧数据残留模式）；命令日志查询行保留（上次指令真实存在）
+  cmdResult.value = ''
+  cmdOk.value = false
   if (!cmd.functionCode) {
     ElMessage.warning('请填写功能码')
     return
@@ -175,10 +241,14 @@ async function onSend() {
   )
   sending.value = true
   cmdResult.value = ''
+  lastCommandId.value = null
+  cmdStatus.value = ''
+  cmdStatusDetail.value = ''
   try {
     const logId = await sendDeviceCommand(deviceId.value, { functionCode: cmd.functionCode, params: cmd.params || undefined })
     cmdOk.value = true
-    cmdResult.value = `指令已受理，命令日志 ID：${logId}（执行结果以 device_command_log 为准）`
+    lastCommandId.value = logId
+    cmdResult.value = `指令已受理，命令日志 ID：${logId}`
   } catch (e) {
     // 设备离线等失败场景如实展示后端错误信息（拦截器已 toast，这里留痕到面板）
     cmdOk.value = false
@@ -188,8 +258,28 @@ async function onSend() {
   }
 }
 
+/** 查询命令执行结果（V60 ACK 闭环：pending→success/failed；超时由后端扫描置 failed(ACK_TIMEOUT)） */
+async function refreshCommandResult() {
+  if (!lastCommandId.value) return
+  cmdQuerying.value = true
+  try {
+    const r = await getCommandResult(deviceId.value, lastCommandId.value)
+    cmdStatus.value = r.result || ''
+    const parts: string[] = []
+    if (r.ackTime) parts.push(`设备确认于 ${fmtTime(r.ackTime, true)}`)
+    if (r.errorCode) parts.push(`错误码 ${r.errorCode}`)
+    if (r.errorMessage) parts.push(r.errorMessage)
+    cmdStatusDetail.value = parts.join(' · ')
+  } catch {
+    cmdStatus.value = ''
+    cmdStatusDetail.value = ''
+  } finally {
+    cmdQuerying.value = false
+  }
+}
+
 function goDevices() {
-  router.push('/admin/devices')
+  router.push('/asset/devices')
 }
 </script>
 
@@ -197,7 +287,8 @@ function goDevices() {
 .dd-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   padding: 16px;
 }
 .dd-card-title {

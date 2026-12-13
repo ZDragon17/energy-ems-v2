@@ -1,0 +1,116 @@
+# 后端主程序：Deployment + Service
+# Service port 8080 → targetPort 8082：容器内应用监听 8082（SERVER_PORT env），
+# 但 emqx-auth.hocon 回调与 nginx 代理约定指向 energy-admin:8080，经 Service 端口统一。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: energy-admin
+  namespace: energy-ems
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: energy-admin
+  template:
+    metadata:
+      labels:
+        app: energy-admin
+    spec:
+      containers:
+        - name: energy-admin
+          # 镜像两种形态（不要改本行镜像名本身，本地 kind/minikube 加载本地 tag 依赖它）：
+          #   本地构建：cd backend && mvn verify && docker build -t energy-admin:latest .
+          #   CI 产出：.github/workflows/ci.yml 推送 ghcr.io/<owner>/<repo>/energy-admin:latest
+          #            （另附 :<commit-sha> tag）；生产集群应改用该全限定镜像名并配置
+          #            imagePullSecrets（ghcr 私有包），拉取后即与 CI 产物一致
+          image: energy-admin:latest
+          imagePullPolicy: IfNotPresent
+          # 复审 W4-05：优雅停机配套——readiness 摘流量后给在途请求/SSE 收尾留窗口
+          # （application.yml 已配 server.shutdown: graceful）；默认 30s 与 graceful 上限相同，
+          # 显式 45s 给 graceful 留出完整窗口
+          terminationGracePeriodSeconds: 45
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 10"]
+          envFrom:
+            - configMapRef:
+                name: energy-admin-env
+          env:
+            # SSE 跨实例扇出前提（复审 E-1/R-03）：按 Pod 注入唯一 client-id，
+            # 告警/工单 SSE 消费组随实例独立，多副本每实例都能收到全量事件
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: KAFKA_CLIENT_ID
+              value: "energy-admin-bus-$(POD_NAME)"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: DB_PASSWORD
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: REDIS_PASSWORD
+            - name: MQTT_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: MQTT_USERNAME
+            - name: MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: energy-ems-secrets
+                  key: MQTT_PASSWORD
+          # 应用日志持久化（backend/Dockerfile 设 LOG_PATH=/app/logs，hs_err 也写这里）：
+          # compose 形态挂 named volume app_logs（跨容器重建保留）；
+          # k8s 形态用 emptyDir，仅 pod 生命周期（pod 删除即清空）——
+          # 生产要长期留存日志时改挂 PVC
+          volumeMounts:
+            - name: app-logs
+              mountPath: /app/logs
+          # 复审 DG-01：探针拆分——liveness 只探进程自持（health/liveness 组默认仅 ping，
+          # 依赖故障不重启 Pod）；readiness 打全量聚合健康（DB/Redis DOWN 时摘流量不杀进程）。
+          # 原两探针同打 /actuator/health，Redis/DB 故障 45s 后 kubelet 反复重启 Pod，
+          # 把依赖故障放大成"应用不可用 + 遥测缓冲/SSE 全丢"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8082
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8082
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 500m
+              memory: 768Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+      volumes:
+        - name: app-logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: energy-admin
+  namespace: energy-ems
+spec:
+  selector:
+    app: energy-admin
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8082
+      protocol: TCP

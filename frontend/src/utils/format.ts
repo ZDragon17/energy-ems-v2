@@ -1,12 +1,24 @@
 /** 数字/金额/电量展示格式化：全站唯一事实源，禁止页面各自 toFixed */
 
-/** 金额：千分位 + 2 位小数；超大额缩写（亿/万） */
+/** 当前 locale 是否中文（决定超大额缩写单位：亿/万 vs M/K；键与 locales/index.ts STORAGE_KEY 一致） */
+function isZhLocale(): boolean {
+  try {
+    return localStorage.getItem('ems.locale') !== 'en'
+  } catch {
+    return true
+  }
+}
+
+/** 金额：千分位 + 2 位小数；超大额缩写（中文 亿/万，en 走 M/K） */
 export function fmtMoney(v: number | null | undefined): string {
   if (v == null || Number.isNaN(v)) return '--'
   const abs = Math.abs(v)
-  if (abs >= 1e8) return (v / 1e8).toFixed(2) + ' 亿'
-  if (abs >= 1e4) return (v / 1e4).toFixed(2) + ' 万'
-  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const zh = isZhLocale()
+  if (abs >= 1e8) return (v / 1e8).toFixed(2) + (zh ? ' 亿' : '00M')
+  if (abs >= 1e4) return zh
+    ? (v / 1e4).toFixed(2) + ' 万'
+    : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return v.toLocaleString(zh ? 'zh-CN' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 /** 电量/功率：合理位数，不输出无意义的 0.00 */

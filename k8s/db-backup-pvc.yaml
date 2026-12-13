@@ -1,0 +1,13 @@
+# 备份留存卷（复审 DOC-03）：db-backup CronJob 的 /backups 持久化。
+# 集群无默认 StorageClass 时按需补 storageClassName；容量按「每日备份大小 × 保留天数」估算
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-backup-pvc
+  namespace: energy-ems
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi

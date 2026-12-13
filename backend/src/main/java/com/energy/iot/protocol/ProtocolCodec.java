@@ -1,6 +1,7 @@
 package com.energy.iot.protocol;
 
 import com.energy.device.decoder.TelemetryFrame;
+import com.energy.device.dto.CommandFrame;
 
 import java.util.List;
 

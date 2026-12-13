@@ -4,6 +4,7 @@ import com.energy.ai.model.AccuracyReport;
 import com.energy.ai.model.ForecastPoint;
 import com.energy.ai.model.ForecastResult;
 import com.energy.site.entity.Site;
+import io.micrometer.observation.annotation.Observed;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -16,6 +17,10 @@ import java.util.Map;
 
 /**
  * AI 预测编排：取数（AiForecastQueryService）→ 算法（Load/PvForecaster、DispatchOptimizer）→ 回测。
+ *
+ * <p>四个公开入口均以 {@link Observed} 标注：自动产出耗时/错误指标与 OTel span
+ *（Micrometer Observation 由 Spring Boot 自动配置），供 Prometheus/Grafana 观测
+ * 预测链路健康度。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -29,10 +34,12 @@ public class AiForecastService {
     private final PvForecaster pvForecaster;
     private final DispatchOptimizer dispatchOptimizer;
 
+    @Observed(name = "energy.ai.forecast.load")
     public ForecastResult loadForecast(Long siteId, LocalDate target) {
         return loadForecaster.forecast(query.loadDailyHourly(siteId, historyFrom(target), target), target);
     }
 
+    @Observed(name = "energy.ai.forecast.pv")
     public ForecastResult pvForecast(Long siteId, LocalDate target) {
         Site site = query.mustGetSite(siteId);
         return pvForecaster.forecast(query.pvCapacityKw(site),
@@ -41,18 +48,34 @@ public class AiForecastService {
 
     /**
      * 次日充放电建议；能拿到负荷预测时按净负荷（负荷 − 光伏）封顶放电，拿不到时退回无约束版。
+     *
+     * <p>站点尚未绑定费率方案 / 方案缺分时时段（0→1 建站后的常见半配置态）属
+     * 可预期的「暂无建议」：返回空建议交由前端卡片走空态，不抛业务错误
+     * （计费引擎的拒绝语义不受影响——纯函数 resolveWindow 仍要求完整时段）。</p>
      */
+    @Observed(name = "energy.ai.forecast.recommend")
     public DispatchOptimizer.Recommendation recommend(Long siteId, LocalDate target) {
         Site site = query.mustGetSite(siteId);
         BigDecimal batteryKw = query.storagePowerKw(site);
         int[] pcts = query.chargeDischargePct(siteId);
-        DispatchOptimizer.TouWindow window = query.touWindow(siteId);
+        DispatchOptimizer.TouWindow window;
+        try {
+            window = query.touWindow(siteId);
+        } catch (com.energy.common.exception.BusinessException e) {
+            // 半配置态：返回空建议，前端卡片走空态（不写错误日志，避免控制台噪音）
+            return new DispatchOptimizer.Recommendation(List.of(), List.of(), BigDecimal.ZERO);
+        }
+        if (window.peakPrice().compareTo(window.valleyPrice()) <= 0) {
+            // 单一电价：谷段=峰段=全天，计划会变成全天既充又放且套利为 0，按空态处理
+            return new DispatchOptimizer.Recommendation(List.of(), List.of(), BigDecimal.ZERO);
+        }
         return dispatchOptimizer.recommend(batteryKw, pcts[0], pcts[1], window, netLoadOrNull(site, target));
     }
 
     /**
      * 回测：用 target 之前的数据预测 target，与 target 实测逐小时对比。
      */
+    @Observed(name = "energy.ai.forecast.accuracy")
     public AccuracyReport accuracy(Long siteId, LocalDate target) {
         LocalDate next = target.plusDays(1);
         Map<LocalDate, Map<Integer, BigDecimal>> loadDaily = query.loadDailyHourly(siteId, historyFrom(target), next);

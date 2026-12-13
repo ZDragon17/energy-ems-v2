@@ -1,4 +1,6 @@
 server:
+  # 复审 W4-05：优雅停机——收尾在途请求后再断 SSE/连接池，配合 k8s 摘流量
+  shutdown: graceful
   port: 8080
   servlet:
     context-path: /
@@ -8,23 +10,50 @@ spring:
     name: energy-ems
   profiles:
     active: dev
-  # 默认单线程调度器：@Scheduled 任务（账单/离线扫描/遥测冲刷）彼此长任务会互相饿死
+  flyway:
+    # 生产基线守卫占位符（V73）：默认 false（演示/开发环境照常使用 V4 演示数据），
+    # 仅 application-prod.yml 置 true——prod 库自动停用默认凭据超管并清除 V4 演示数据（复核 R01）
+    placeholders:
+      prodBaseline: false
+  # @Scheduled 共享池 4 线程：账单/收益/离线扫描/聚合刷新/策略评估等分钟级任务共用。
+  # 遥测冲刷（TelemetryBuffer，500ms 一轮）不在本池——它自管单线程调度器，
+  # 否则账单长任务占满本池时冲刷被整体推迟、队列溢出丢计费原始帧（走查 §4.2）
   task:
     scheduling:
       pool:
         size: 4
-  jackson:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
+  jackson2:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
     default-property-inclusion: non_null
+  # Kafka 消费端（@KafkaListener 自动装配）与生产端（energy.bus.bootstrap-servers）
+  # 共用同一地址变量——此前消费端默认连 localhost:9092，compose 开总线时遥测只进不落库（走查 P0-1）
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:127.0.0.1:9092}
+    consumer:
+      group-id: ${KAFKA_GROUP:energy-admin}
+      auto-offset-reset: earliest
+      # at-most-once 语义（已知取舍）：auto-commit 每 5s 提交「已 poll」位移而非处理进度，
+      # 告警/工单事件丢失有轮询兜底。遥测监听器单独关闭自动提交，成功处理一条才提交位移。
+      enable-auto-commit: true
+    listener:
+      # 消费异常不阻塞后续批次（单帧脏数据只记日志）；类型映射沿用监听器字符串签名
+      type: single
 
 # MyBatis-Plus
 mybatis-plus:
+  # 自定义 SQL 由 XML 承载；目录按 com.energy.<模块> 分包，与 Mapper 接口同构。
+  # MP 3.5.16 默认已是 classpath*:/mapper/**/*.xml，此处显式声明以防版本升级静默失效。
+  mapper-locations: classpath*:/mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true
     # SQL 日志走 Slf4j（logback），纳入 TraceId 规范；StdOutImpl 会绕过日志框架
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
   global-config:
+    banner: false
     db-config:
       logic-delete-field: deleted
       logic-delete-value: 1
@@ -38,29 +67,75 @@ sa-token:
   is-concurrent: true
   token-style: uuid
   is-log: false
+  is-print: false
+  # 传输通道收窄到 header-only：默认 is-read-cookie/body=true 会让 token 出现在
+  # Cookie 与 URL 参数——Cookie 通道使「无自定义头的简单请求」免预检携带凭据
+  # （CSRF 面），与 Bearer 前缀设计也不自洽（前缀只对 header 读取生效）
+  is-read-cookie: false
+  is-read-body: false
 
-# Knife4j
+# 开发环境 OpenAPI 界面保留原访问路径。
 springdoc:
   swagger-ui:
-    path: /swagger-ui.html
-knife4j:
-  enable: true
-  setting:
-    language: zh_cn
+    path: /doc.html
 
 # 业务自定义配置
 energy:
+  # OCPP 2.0.1 CSMS：WebSocket 入站长连接参数（帧上限与 MQTT max-packet-bytes 对齐）
+  ocpp:
+    # 单帧文本上限，超限回 CALLERROR(FormatError) + close(1009)
+    max-frame-bytes: ${OCPP_MAX_FRAME_BYTES:65536}
+    # 服务端只协商该子协议；密钥走子协议列表中的 ak_ 项，绝不回显
+    subprotocol: ocpp2.0.1
+    # BootNotification 下发的心跳间隔（秒）
+    heartbeat-interval-sec: 60
+    # 远程命令等待桩应答超时（T04 使用）
+    command-timeout-ms: 10000
+    # ocpp_message_receipt 幂等回执保留天数
+    receipt-retention-days: 7
+    # Authorize 生产 fail-closed（复审 M-12）：默认 false，绝不无条件下发接受任意 IdToken。
+    # 关闭后仅 accepted-id-tokens 白名单 IdToken 放行，其余回 Invalid（OCPP 2.0.1 语义）。
+    # 本地/联调需要 accept-all 时由环境变量 OCPP_AUTHORIZE_ACCEPT_ALL=true 显式开启，不写死字面量。
+    authorize-accept-all: ${OCPP_AUTHORIZE_ACCEPT_ALL:false}
+    accepted-id-tokens: []
+    # DataTransfer 已知厂商白名单（默认空=一律 Rejected，不假装支持私有协议）
+    known-vendors: []
+    # 计费漏单补偿自动调度开关（B-01）：默认 true；测试可用 properties 关闭自动调度后手动调用 compensate()
+    compensation-enabled: ${OCPP_BILLING_COMPENSATION_ENABLED:true}
+    # 幂等回执过期清理自动调度开关（M-01）：默认 true；测试可用 properties 关闭自动调度
+    receipt-purge-enabled: ${OCPP_RECEIPT_PURGE_ENABLED:true}
   # 设备离线阈值：超过 N 个采集周期未上报判离线
   offline-cycle: 3
-  # 设备实时状态缓存秒数
-  redis-state-ttl-seconds: 5
+  # 设备实时状态缓存秒数（60s 覆盖典型 5-30s 上报周期，避免详情页刷新即过期）
+  redis-state-ttl-seconds: 60
+  cluster:
+    # 多实例共享 Redis 时启用缓存失效与 SSE 刷新广播
+    enabled: ${ENERGY_CLUSTER_ENABLED:false}
+    channel: ${ENERGY_CLUSTER_CHANNEL:ems:cluster:v1}
   telemetry:
-    # 遥测批量落库：有界队列 + 定时冲刷（队列满丢最旧，QoS0 语义）
+    # 遥测批量落库：有界队列 + 定时冲刷。队列满拒绝新帧（不淘汰已入队帧）并计数，
+    # 被拒帧按站点计日落 telemetry_drop_log，HTTP 上报回 507 触发重发；
+    # V86 唯一索引保证重发帧不重复，存在丢弃的账期拒绝封账（Phase 1 计量完整性）。
     buffer-capacity: 20000
     flush-batch: 500
+    # 冲刷周期毫秒（自管单线程调度器 fixedDelay，与共享调度池隔离）
+    flush-interval-ms: 500
+    # 单轮抽干至多 N 批（队列清空即止）。应用层写入上限 = flush-batch × N / (flush-interval-ms/1000)。
+    # 显式声明而非只靠代码默认值，便于容量基线文档与门禁对齐（docs/capacity/CAPACITY-BASELINE.md）。
+    flush-max-batches: ${ENERGY_TELEMETRY_FLUSH_MAX_BATCHES:8}
+    # 失败批次最多连续尝试轮数（含首轮）：仍失败按丢弃记账并放行后续帧，防止永久失败批次堵死摄入
+    retry-attempts: ${ENERGY_TELEMETRY_RETRY_ATTEMPTS:3}
   strategy:
     # 策略执行引擎（dry-run 审计）开关：默认关闭，真实下发接入前仅测试/手动触发
     execute-enabled: false
+    # 策略离线评估调度（AI 闭环）：只读费率分时电价/储能功率/策略参数，逐小时 SOC 仿真估算套利，
+    # 追加 strategy_evaluation（输入未变化不重复落库），不读遥测、无设备下发副作用
+    eval-enabled: true
+    eval-cron: "0 30 1 * * ?"
+    eval-window-days: 7
+    # 估算假设（site 无储能容量 kWh 字段）：可用容量 = 额定功率 × 时长；往返效率计入充电侧
+    eval-storage-hours: 2
+    eval-round-trip-efficiency: 0.85
   ai:
     llm:
       # OpenAI 兼容网关地址（含 /v1）；为空=AI 运营诊断未启用。生产需评估数据出境后再配
@@ -68,15 +143,94 @@ energy:
       model: ${AI_LLM_MODEL:group/deck-auto}
       api-key: ${AI_LLM_API_KEY:}
       timeout-seconds: 60
+  notify:
+    # 告警站外通知（webhook）：为空=停用（默认）。配置后告警触发即异步 POST JSON 摘要
+    # （企业微信/钉钉机器人/运维网关），失败不重试不阻断，结果计 energy.notify.webhook
+    webhook-url: ${ALERT_WEBHOOK_URL:}
+    # 接收方校验头 X-Webhook-Secret（可选）
+    webhook-secret: ${ALERT_WEBHOOK_SECRET:}
+  logdiag:
+    # 只读日志诊断 + 通用出口（企业微信/agent 回调）。默认全关；生产需评估日志敏感性后开启
+    enabled: ${ENERGY_LOGDIAG_ENABLED:false}
+    # 只读目录（须与 logback LOG_PATH 对应；默认 logs）
+    directory: ${LOG_PATH:logs}
+    # 只看文件名匹配的常规日志（禁止路径分隔符，防任意文件读取）
+    file-patterns:
+      - energy-ems.log
+      - energy-ems-error.log
+      - energy-ems.*.log
+      - energy-ems-error.*.log
+    max-scan-bytes: 134217728   # 128MB
+    max-results: 200
+    max-lines: 1000000
+    max-line-chars: 2000
+    # 出口开关（总闸）；具体 webhook 地址另配，出站仅摘要、不转发原始日志
+    egress-enabled: ${ENERGY_LOGDIAG_EGRESS_ENABLED:false}
+    egress:
+      webhook-url: ${ENERGY_LOGDIAG_WEBHOOK_URL:}
+      webhook-secret: ${ENERGY_LOGDIAG_WEBHOOK_SECRET:}
+      format: markdown   # markdown=企业微信；text=通用文本
+  bus:
+    # 遥测消息总线（Kafka）：energy.bus.enabled=true 时接入层遥测经总线削峰解耦
+    # （MQTT 接入→Kafka→消费落库）；关闭=直连落库（历史行为）。
+    enabled: ${ENERGY_BUS_ENABLED:false}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:127.0.0.1:9092}
+    topic-telemetry: ${KAFKA_TOPIC_TELEMETRY:energy.telemetry.raw}
+    group: ${KAFKA_GROUP:energy-admin}
+    client-id: ${KAFKA_CLIENT_ID:energy-admin-bus}
+    # 告警事件总线（energy.alert）：告警触发后的 SSE/Webhook 下游在消费线程解耦执行，
+    # 消费组按实例 client-id 独立 → 双实例跨实例扇出
+    topic-alert: ${KAFKA_TOPIC_ALERT:energy.alert}
+    # 工单事件总线（energy.workorder）：工单变更 SSE 推送经 Kafka 扇出
+    topic-workorder: ${KAFKA_TOPIC_WORKORDER:energy.workorder}
+  billing:
+    # F1 正式月需量结算（部署配置，不是 API/schema 契约）
+    demand:
+      # 站点已确认的「互不重叠进线表」：key=siteId，value=进线电表 SN 列表。
+      # 仅管理员确认计量拓扑后显式配置；未配置站点月单需量费按 0，不构成正式需量结算。
+      # 不自动把全部 category=meter 设备当进线。
+      meters-by-site: {}
+      # 站点功率(activePower)采样最大间隔秒：15 分钟窗口内相邻采样超过该值视为缺数
+      max-sample-gap-seconds: 300
+    # F4 电量区间计量
+    metering:
+      # 电度计量范围：站点 ID 到总表或互不重叠进线表 SN 列表。下游分表不要列入。
+      meters-by-site: {}
+      # 相邻累计读数最大间隔分钟：超过该间隔不用于正式日账单（生成 422 拒绝，原单保留）
+      max-interval-minutes: 60
+  simulator:
+    # 模拟器 MQTT 发布模式：true 且 MQTT 通道可用时经 broker 走真实传输管道
+    # （默认 false=直连 report，与历史一致）
+    mqtt-publish: ${SIMULATOR_MQTT_PUBLISH:false}
+    # 命令应答代理（W3）：独立 Paho 客户端替模拟设备订阅 energy/{sn}/command，
+    # 收到命令回发 command/ack，验证「下发→设备侧→ack→日志终态」全链管道。
+    # 仅供本地/联调 broker（无设备 ACL）使用；真设备协议对接时替换 CommandResponder 实现。
+    respond-commands: ${SIMULATOR_RESPOND_COMMANDS:false}
+    # 代理代答的设备 SN 列表（逗号分隔）；空列表时代理不连接
+    command-proxy-sns: ${SIMULATOR_COMMAND_PROXY_SNS:}
 
 # MQTT（mqtt.enabled=true 时生效）
 mqtt:
   enabled: false
-  # 多实例部署时每实例配不同后缀（如 ${HOSTNAME}），防 clientId 相同互踢
-  client-id-suffix: ""
+  # 平台具有回执订阅权限、设备只可发布自身 SN 回执时启用
+  command-ack-enabled: ${MQTT_COMMAND_ACK_ENABLED:false}
+  # 每个 MQTT 入口实例使用不同的 client ID 后缀
+  client-id-suffix: "${MQTT_CLIENT_ID_SUFFIX:}"
+  # 同一部署的入口实例使用同一组名，订阅 $share/<group>/energy/+/telemetry/#。留空走普通订阅
+  share-group: "${MQTT_SHARE_GROUP:}"
+  # 设备端压缩上报：topic 第五段可带 gz/def，未带时按 magic byte 识别
+  compression-enabled: ${MQTT_COMPRESSION_ENABLED:true}
+  # 压缩报文上限（超限 fail-closed，不进解码链）
+  max-packet-bytes: ${MQTT_MAX_PACKET_BYTES:65536}
+  # 解压后上限（流式读取，防压缩炸弹）
+  max-decompressed-bytes: ${MQTT_MAX_DECOMPRESSED_BYTES:262144}
 
 # M4.2 可观测：健康/指标端点（Prometheus 抓取格式；生产经网关限内网）
 management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
   endpoints:
     web:
       exposure:
@@ -84,6 +238,19 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+      # 复审 DG-01：显式启用 liveness/readiness 探针组（k8s 自动检测也开，这里显式化）——
+      # liveness 组仅 ping（进程自持），readiness 组含 DB/Redis 等依赖；
+      # 编排层 liveness 打 /actuator/health/liveness，readiness 打 /actuator/health/readiness
+      probes:
+        enabled: true
+  # M5 分布式追踪：默认 10% 采样。此处不写 otlp endpoint：未配置时 Boot 不创建 exporter
+  # （span 上下文与 MDC traceId/spanId 仍本地生效）。生产用 Boot 标准环境变量
+  # MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT 指向 collector 的 /v1/traces。
+  # 鉴权头、超时、压缩使用 management.opentelemetry.tracing.export.otlp 前缀。
+  # 注意：勿写成 endpoint: ${X:} 空默认——「已设置但为空」会让 Boot 用空地址建 exporter 致启动失败
+  tracing:
+    sampling:
+      probability: 0.1
 
 # M4.3 熔断：Redis 状态写降级（遥测主链路不容忍 Redis 故障扩散）
 resilience4j:
@@ -91,6 +258,9 @@ resilience4j:
     instances:
       redisState:
         slidingWindowSize: 20
+        # 必须显式配置：resilience4j 默认 100 > 窗口 20，failureRate 永不计算，
+        # 断路器永不開闸（挂起式 Redis 故障时逐帧阻塞到超时，入站线程被占死）
+        minimumNumberOfCalls: 10
         failureRateThreshold: 50
         waitDurationInOpenState: 10s
         permittedNumberOfCallsInHalfOpenState: 3

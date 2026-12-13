@@ -26,14 +26,14 @@ export interface PieItem {
   value: number
 }
 
-export function getOverview() {
-  return request.get<unknown, RevenueOverview>('/revenue/overview')
+export function getOverview(params?: { tenantId?: number | string }) {
+  return request.get<unknown, RevenueOverview>('/revenue/overview', { params })
 }
 
-export function getPowerCurve() {
-  return request.get<unknown, PowerCurve>('/revenue/power-curve')
+export function getPowerCurve(params?: { tenantId?: number | string }) {
+  return request.get<unknown, PowerCurve>('/revenue/power-curve', { params })
 }
 
-export function getEnergyComposition() {
-  return request.get<unknown, PieItem[]>('/revenue/energy-composition')
+export function getEnergyComposition(params?: { tenantId?: number | string }) {
+  return request.get<unknown, PieItem[]>('/revenue/energy-composition', { params })
 }

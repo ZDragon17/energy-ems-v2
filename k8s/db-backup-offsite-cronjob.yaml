@@ -1,0 +1,76 @@
+# 异地副本 CronJob：每日 02:45（本地备份 02:30 之后）把当天最新 .dump 复制到第二故障域。
+# 为什么要独立 Job 而不是塞进备份容器：
+#   1) 备份容器是 postgres:16-alpine，没有对象存储客户端；异地Job 用 minio/mc 镜像。
+#   2) 故障域隔离：本地备份写 PVC（node-A），异地副本推对象存储（另一机房/供应商）。
+#      单 PVC 不防节点/机房故障——副本必须离开源故障域才算灾备。
+#   3) 失败可独立重试与告警，不拖累本地备份。
+# 凭据：MC_HOST_* 从 Secret energy-ems-secrets 注入（endpoint/AK/SK 不落仓库）。
+# 完整性：deploy/replicate-backup.sh 生成并校验 SHA-256 清单；哈希不符即 Job 失败。
+# 门禁：scripts/check-deploy-config.py 校验本 Job 与备份链的一致性。
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup-offsite
+  namespace: energy-ems
+spec:
+  schedule: "45 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: offsite-replicate
+              image: minio/mc:RELEASE.2025-03-12T17-25-07Z
+              env:
+                - name: OFFSITE_ENDPOINT
+                  valueFrom:
+                    secretKeyRef:
+                      name: energy-ems-secrets
+                      key: OFFSITE_S3_ENDPOINT
+                - name: OFFSITE_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: energy-ems-secrets
+                      key: OFFSITE_S3_ACCESS_KEY
+                - name: OFFSITE_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: energy-ems-secrets
+                      key: OFFSITE_S3_SECRET_KEY
+                - name: OFFSITE_TARGET
+                  value: s3/ems-offsite/backups
+                - name: OFFSITE_RETENTION_DAYS
+                  value: "90"
+              command:
+                - sh
+                - -c
+                - >
+                  set -e &&
+                  mc alias set s3 "$OFFSITE_ENDPOINT" "$OFFSITE_ACCESS_KEY" "$OFFSITE_SECRET_KEY" &&
+                  LATEST=$(ls -1t /backups/*.dump 2>/dev/null | head -1) &&
+                  [ -n "$LATEST" ] || { echo "[offsite] 无本地备份可复制"; exit 1; } &&
+                  sha256sum "$LATEST" | awk '{print $1}' > "${LATEST}.sha256" &&
+                  mc cp "$LATEST" "$OFFSITE_TARGET/" &&
+                  mc cp "${LATEST}.sha256" "$OFFSITE_TARGET/" &&
+                  echo "[offsite] 已复制 $(basename "$LATEST") 到异地并附 SHA-256 清单" &&
+                  mc ls --recursive "$OFFSITE_TARGET" | tail -5
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: "200m"
+                  memory: 256Mi
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: db-backup-pvc

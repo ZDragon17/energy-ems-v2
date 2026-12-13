@@ -2,6 +2,7 @@ package com.energy.ai.strategy;
 
 import com.energy.ai.strategy.mapper.DispatchStrategyMapper;
 import com.energy.ai.strategy.mapper.StrategyModeMapper;
+import com.energy.common.observability.BusinessMetrics;
 import com.energy.device.entity.DeviceCommandLog;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.entity.ProductTemplate;
@@ -9,6 +10,7 @@ import com.energy.device.mapper.DeviceCommandLogMapper;
 import com.energy.device.mapper.DeviceInstanceMapper;
 import com.energy.device.mapper.ProductTemplateMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -62,7 +64,8 @@ class StrategyExecuteServiceTest {
     @BeforeEach
     void setUp() {
         service = new StrategyExecuteService(strategyMapper, strategyModeMapper,
-                commandLogMapper, productTemplateMapper, deviceInstanceMapper, new ObjectMapper());
+                commandLogMapper, productTemplateMapper, deviceInstanceMapper,
+                new ObjectMapper(), new BusinessMetrics(new SimpleMeterRegistry()));
     }
 
     private static StrategyMode modeDef() {
@@ -164,6 +167,24 @@ class StrategyExecuteServiceTest {
         when(strategyModeMapper.selectOne(any())).thenReturn(null);
         service.executeOne(activeStrategy("{\"mode\":\"GONE_MODE\"}"), 2);
         verify(commandLogMapper, never()).insert(any(DeviceCommandLog.class));
+    }
+
+    @Test
+    @DisplayName("离线评估复用的执行视角：返回模式与合并参数；RL/缺 mode/停用模式与 executeOne 一样不可执行")
+    void should_exposeExecutableParams_sameRulesAsExecuteOne() {
+        when(strategyModeMapper.selectOne(any())).thenReturn(modeDef());
+        StrategyExecuteService.Executable exec = service.executable(activeStrategy(
+                "{\"mode\":\"STANDARD_ARBITRAGE\",\"deviceId\":7,\"dischargePct\":60}"));
+        assertEquals("STANDARD_ARBITRAGE", exec.mode());
+        assertEquals(List.of(0, 1, 2, 3), exec.params().get("chargeHours"), "模式默认时段");
+        assertEquals(60, ((Number) exec.params().get("dischargePct")).intValue(), "策略参数覆盖");
+
+        DispatchStrategy rl = activeStrategy("{\"mode\":\"STANDARD_ARBITRAGE\"}");
+        rl.setStrategyType("rl");
+        assertNull(service.executable(rl));
+        assertNull(service.executable(activeStrategy("{\"chargeHours\":[0]}")), "缺 mode 执行引擎会跳过");
+        when(strategyModeMapper.selectOne(any())).thenReturn(null);
+        assertNull(service.executable(activeStrategy("{\"mode\":\"GONE_MODE\"}")));
     }
 
     @Test

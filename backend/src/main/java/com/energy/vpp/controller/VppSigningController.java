@@ -3,9 +3,12 @@ package com.energy.vpp.controller;
 import cn.dev33.satoken.annotation.SaCheckRole;
 import cn.dev33.satoken.annotation.SaMode;
 import com.energy.common.result.Result;
+import com.energy.system.aop.OpLog;
 import com.energy.vpp.dto.SigningRequest;
 import com.energy.vpp.entity.VppSigning;
 import com.energy.vpp.service.VppSigningService;
+import com.energy.vpp.dto.TerminateRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,8 +50,9 @@ public class VppSigningController {
      * @return 签约
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "新建签约")
     @PostMapping
-    public Result<VppSigning> create(@RequestBody SigningRequest req) {
+    public Result<VppSigning> create(@Valid @RequestBody SigningRequest req) {
         return Result.success(vppSigningService.create(req));
     }
 
@@ -60,9 +64,25 @@ public class VppSigningController {
      * @return 签约
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "更新签约")
     @PutMapping("/{id}")
-    public Result<VppSigning> update(@PathVariable Long id, @RequestBody SigningRequest req) {
+    public Result<VppSigning> update(@PathVariable Long id, @Valid @RequestBody SigningRequest req) {
         return Result.success(vppSigningService.update(id, req));
+    }
+
+    /**
+     * 解约：登记生效日期（自该日 00:00 起无效，最后有效日为其前一天）。
+     *
+     * @param id  签约ID
+     * @param req 解约请求（生效日 + 原因）
+     * @return 更新后的签约
+     */
+    @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "解约签约")
+    @PostMapping("/{id}/terminate")
+    public Result<VppSigning> terminate(@PathVariable Long id,
+                                        @Valid @RequestBody TerminateRequest req) {
+        return Result.success(vppSigningService.terminate(id, req.getEffectiveDate(), req.getReason()));
     }
 
     /**
@@ -72,6 +92,7 @@ public class VppSigningController {
      * @return 成功
      */
     @SaCheckRole(value = {"SUPER_ADMIN", "admin"}, mode = SaMode.OR)
+    @OpLog(module = "VPP", action = "删除签约")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         vppSigningService.delete(id);

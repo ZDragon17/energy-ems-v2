@@ -1,6 +1,6 @@
-# 工商业能源管理系统 - Web 前端（P0）
+# 源枢能源管理平台 - Web 前端（P0）
 
-基于 **Vue 3 + Vite + TypeScript + Element Plus + ECharts + Pinia + Vue Router** 的工商业能源管理系统 Web 端。
+基于 **Vue 3 + Vite + TypeScript + Element Plus + ECharts + Pinia + Vue Router** 的源枢能源管理平台 Web 端。
 
 > 本目录是 energy-ems-v2 新前端工程，与旧的 `D:\orcaworkspaces\energy-ems-web`（RuoYi 前端）相互独立，请勿混用。
 
@@ -100,6 +100,6 @@ frontend/
 
 - 所有金额 / 电量统一 `toFixed(2)` 后展示。
 - Token 存于 `localStorage` key = `ems_token`；用户信息 key = `ems_user`。
-- 白标信息在布局挂载时调用 `GET /api/white-label/public` 拉取，失败则回落到默认系统名「工商业能源管理系统」。
+- 白标信息在布局挂载时调用 `GET /api/white-label/public` 拉取，失败则回落到默认系统名「源枢能源管理平台」。
 - 401 响应会自动清除 token 并跳转 `/login`。
 - 金额导出接口 `GET /api/billing/export/monthly` 以 blob 下载，前端触发浏览器保存为 `monthly-report-<ts>.xlsx`。

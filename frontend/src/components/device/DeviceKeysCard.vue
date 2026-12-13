@@ -92,6 +92,9 @@ async function reload() {
   loading.value = true
   try {
     keys.value = (await listDeviceKeys(props.deviceId)) ?? []
+  } catch {
+    // 设备不存在（404）：就地空态，不产生 unhandled rejection 噪音（R98）
+    keys.value = []
   } finally {
     loading.value = false
   }
@@ -155,7 +158,8 @@ async function copyPlain() {
 .dd-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   padding: 16px;
 }
 .dd-card-title {

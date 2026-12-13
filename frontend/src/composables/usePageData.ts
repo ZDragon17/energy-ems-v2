@@ -17,18 +17,28 @@ export function usePageData<T>(fetcher: () => Promise<T>): PageDataState<T> {
   const data = ref(null) as Ref<T | null>
   const loading = ref(false)
   const error = ref('')
+  // 复审 F-2：序号守卫——快速切换站点/日期区间时「后发先至」，慢响应不再覆盖新数据；
+  // 组件卸载后丢弃响应（对齐 components/ai/useSiteScopedLoad 的标准实现）
+  let seq = 0
 
   async function reload() {
+    const mine = ++seq
     loading.value = true
     error.value = ''
     try {
-      data.value = await fetcher()
+      const result = await fetcher()
+      if (mine === seq) data.value = result
     } catch (e) {
+      if (mine !== seq) return
       error.value = e instanceof Error ? e.message : '加载失败，请稍后重试'
     } finally {
-      loading.value = false
+      if (mine === seq) loading.value = false
     }
   }
+
+  onUnmounted(() => {
+    seq++
+  })
 
   void reload()
   return { data, loading, error, reload }

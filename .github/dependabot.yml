@@ -1,0 +1,55 @@
+# 依赖更新机器人
+# 2026-11-21 接入；各模块的版本更新评估走 PR。
+# 安全告警由仓库 Code security 设置单独启用。
+version: 2
+updates:
+  # 后端 Maven：Spring Boot / MyBatis-Plus / sa-token 等安全补丁
+  - package-ecosystem: "maven"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    groups:
+      # 补丁版本聚合成一个 PR 减少噪音；minor/major 单独评审
+      patch:
+        update-types: ["patch"]
+    labels: ["dependencies", "backend"]
+
+  # 前端 npm
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    groups:
+      patch:
+        update-types: ["patch"]
+    labels: ["dependencies", "frontend"]
+
+  # 移动端 npm
+  - package-ecosystem: "npm"
+    directory: "/mobile"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    groups:
+      patch:
+        update-types: ["patch"]
+    labels: ["dependencies", "mobile"]
+
+  # GitHub Actions 自身（actions/upload-artifact 等）
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels: ["dependencies", "ci"]
+
+  # Docker 镜像基础层（backend/Dockerfile 的 temurin JRE）
+  - package-ecosystem: "docker"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+    labels: ["dependencies", "docker"]

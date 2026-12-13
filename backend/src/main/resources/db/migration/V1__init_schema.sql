@@ -73,7 +73,7 @@ CREATE TABLE sys_operation_log (
 CREATE TABLE sys_white_label (
     id            BIGSERIAL PRIMARY KEY,
     tenant_id     BIGINT      NOT NULL DEFAULT 1,
-    system_name   VARCHAR(128) NOT NULL DEFAULT '工商业能源管理系统',
+    system_name   VARCHAR(128) NOT NULL DEFAULT '源枢能源管理平台',
     logo_url      VARCHAR(512),
     login_bg_url  VARCHAR(512),
     favicon_url   VARCHAR(512)

@@ -15,12 +15,13 @@
       :data="rows"
       border
       stripe
-      :empty-text="error ? '加载失败' : '暂无数据'"
+      :empty-text="error ? '加载失败' : emptyText"
       @sort-change="onSortChange"
+      @selection-change="(rows: unknown[]) => emit('selection-change', rows)"
     >
       <slot />
       <template #empty>
-        <el-empty :image-size="64" :description="error || '暂无数据'">
+        <el-empty :image-size="64" :description="error || (noSite ? '你的账号还没有可访问的站点，请联系管理员在「用户站点绑定」中绑定' : emptyText)">
           <el-button v-if="error" size="small" type="primary" @click="refresh">重试</el-button>
         </el-empty>
       </template>
@@ -42,7 +43,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useUserStore } from '@/stores/user'
+
+/** 多选批量操作：行 selection 变化透传给页面（type="selection" 列由页面自行声明） */
+const emit = defineEmits<{ 'selection-change': [rows: unknown[]] }>()
 
 /**
  * 列表页标准骨架（B 类单薄问题的核心解法）：
@@ -57,11 +62,13 @@ const props = withDefaults(
       list?: unknown[]
       total?: number
     }>
+    /** 空列表引导文案（建议写清「缺什么 + 该做什么」，默认「暂无数据」） */
+    emptyText?: string
     /** 首次加载是否自动执行（含依赖外部筛选初始值时置 false，由页面调 refresh） */
     immediate?: boolean
     defaultPageSize?: number
   }>(),
-  { immediate: true, defaultPageSize: 10 }
+  { immediate: true, defaultPageSize: 10, emptyText: '暂无数据' }
 )
 
 const rows = ref<unknown[]>([])
@@ -70,19 +77,31 @@ const page = ref(1)
 const pageSize = ref(props.defaultPageSize)
 const loading = ref(false)
 const error = ref('')
+// 无站点权限（visibleSiteIds 空集）：空态引导改说「绑定站点」而不是「暂无数据」
+const userStore = useUserStore()
+const noSite = computed(() => {
+  const ids = userStore.userInfo.visibleSiteIds
+  return Array.isArray(ids) && ids.length === 0
+})
+
+// 复审 F-2：序号守卫——筛选+翻页连点时「后发先至」，慢响应不覆盖新结果
+let loadSeq = 0
 
 async function load() {
+  const mine = ++loadSeq
   loading.value = true
   error.value = ''
   try {
     const res = await props.loader({ page: page.value, size: pageSize.value })
+    if (mine !== loadSeq) return
     rows.value = (res.records ?? res.list ?? []) as unknown[]
     total.value = res.total ?? rows.value.length
   } catch (e) {
+    if (mine !== loadSeq) return
     error.value = e instanceof Error ? e.message : '加载失败'
     rows.value = []
   } finally {
-    loading.value = false
+    if (mine === loadSeq) loading.value = false
   }
 }
 
@@ -109,26 +128,30 @@ defineExpose({ refresh, reload: load })
 .pro-table {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
-  padding: 16px;
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+  padding: 16px 16px 20px;
 }
 .pt-search {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.pt-search:empty {
+  display: none;
 }
 .pt-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .pt-pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 12px;
+  margin-top: 16px;
 }
 </style>

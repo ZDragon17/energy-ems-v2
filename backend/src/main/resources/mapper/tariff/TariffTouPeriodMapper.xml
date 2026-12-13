@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.tariff.mapper.TariffTouPeriodMapper">
+
+    <!-- 方案行级锁（R164 并发重叠守卫）：SELECT FOR UPDATE 父方案行。 -->
+    <select id="lockSchemeRow" resultType="int">
+        <![CDATA[
+        SELECT id FROM tariff_scheme WHERE id = #{schemeId} FOR UPDATE
+        ]]>
+    </select>
+
+</mapper>

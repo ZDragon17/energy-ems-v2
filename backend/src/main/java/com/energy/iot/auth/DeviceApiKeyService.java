@@ -7,7 +7,7 @@ import com.energy.common.spi.DeviceKeyAdmin;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
 import com.energy.iot.auth.mapper.DeviceApiKeyMapper;
-import cn.dev33.satoken.exception.NotWebContextException;
+import cn.dev33.satoken.context.SaHolder;
 import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -70,7 +70,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
     public String issueForDevice(Long deviceId) {
         DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
         if (device == null) {
-            throw new BusinessException("设备不存在: " + deviceId);
+            throw new BusinessException(404, "设备不存在: " + deviceId);
         }
         return issue(deviceId, device.getTenantId());
     }
@@ -126,7 +126,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
     public void revoke(Long keyId) {
         DeviceApiKey key = apiKeyMapper.selectById(keyId);
         if (key == null) {
-            throw new BusinessException("Key 不存在: " + keyId);
+            throw new BusinessException(404, "Key 不存在: " + keyId);
         }
         assertTenantOwns(key.getTenantId(), "Key " + keyId);
         key.setStatus("revoked");
@@ -143,7 +143,7 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
     public String rotate(Long keyId) {
         DeviceApiKey old = apiKeyMapper.selectById(keyId);
         if (old == null || !"active".equals(old.getStatus())) {
-            throw new BusinessException("旧 Key 不存在或已吊销: " + keyId);
+            throw new BusinessException(404, "旧 Key 不存在或已吊销: " + keyId);
         }
         assertTenantOwns(old.getTenantId(), "Key " + keyId);
         String plain = issue(old.getDeviceId(), old.getTenantId());
@@ -159,24 +159,19 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
     public void assertDeviceOwned(Long deviceId) {
         DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
         if (device == null) {
-            throw new BusinessException("设备不存在: " + deviceId);
+            throw new BusinessException(404, "设备不存在: " + deviceId);
         }
         assertTenantOwns(device.getTenantId(), "设备 " + deviceId);
     }
 
     /** 资源归属校验：非 SUPER_ADMIN 只能操作本租户资源（fail-closed：无登录态且无租户上下文即拒绝） */
     private void assertTenantOwns(Long ownerTenantId, String what) {
-        try {
-            if (StpUtil.hasRole("SUPER_ADMIN")) {
-                return;
-            }
-        } catch (NotWebContextException e) {
-            // 非 web 调用链（内部任务/集成测试）没有角色判定，落到下方租户一致性校验——
-            // 不直接放行：内部调用须显式携带 TenantContext 才能通过（复审 P2-1）
+        if (SaHolder.getContext().isValid() && StpUtil.hasRole("SUPER_ADMIN")) {
+            return;
         }
         Long current = TenantContext.getTenantId();
         if (current == null || !current.equals(ownerTenantId)) {
-            throw new BusinessException("无权操作非本租户的" + what);
+            throw new BusinessException(403, "无权操作非本租户的" + what);
         }
     }
 
@@ -187,6 +182,12 @@ public class DeviceApiKeyService implements com.energy.common.spi.DeviceKeyVerif
      * @return Key 列表
      */
     public java.util.List<DeviceApiKey> listByDevice(Long deviceId) {
+        DeviceInstance device = deviceInstanceMapper.selectById(deviceId);
+        if (device == null) {
+            throw new BusinessException(404, "设备不存在: " + deviceId);
+        }
+        assertTenantOwns(device.getTenantId(), "设备 " + deviceId);
+        TenantContext.assertSiteVisible(device.getSiteId());
         return apiKeyMapper.selectList(
                 new LambdaQueryWrapper<DeviceApiKey>()
                         .eq(DeviceApiKey::getDeviceId, deviceId)

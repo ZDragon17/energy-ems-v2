@@ -2,7 +2,10 @@ package com.energy.iot.protocol;
 
 import com.energy.common.exception.BusinessException;
 import com.energy.device.decoder.TelemetryFrame;
+import com.energy.device.dto.CommandFrame;
+import com.energy.device.thingmodel.ThingPointMapFacade;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -33,6 +36,17 @@ public class MqttJsonCodec implements ProtocolCodec {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    /**
+     * 物模型短码门面。Spring 容器注入；单测按无参 new 时不注入，
+     * 紧凑帧路径会 fail-closed，普通 JSON 帧行为不受影响。
+     */
+    private ThingPointMapFacade pointMapFacade;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPointMapFacade(ThingPointMapFacade pointMapFacade) {
+        this.pointMapFacade = pointMapFacade;
+    }
+
     @Override
     public String protocolCode() {
         return "mqtt";
@@ -54,19 +68,33 @@ public class MqttJsonCodec implements ProtocolCodec {
     @Override
     public List<TelemetryFrame> decode(byte[] payload, DeviceContext ctx) {
         try {
-            JsonOrArray root = parse(payload);
+            List<Object> nodes = parse(payload);
+            if (nodes.stream().anyMatch(List.class::isInstance)) {
+                requireCompactContext(ctx);
+            }
             List<TelemetryFrame> frames = new ArrayList<>();
-            for (Map<String, Object> node : root.nodes()) {
-                TelemetryFrame frame = toFrame(node, ctx);
-                if (frame != null) {
-                    frames.add(frame);
+            int skipped = 0;
+            for (Object node : nodes) {
+                try {
+                    TelemetryFrame frame = toFrame(node, ctx);
+                    if (frame != null) {
+                        frames.add(frame);
+                    }
+                } catch (BusinessException | NumberFormatException e) {
+                    // 复审 F-05：单帧畸形（如 value 非数值触发 NumberFormatException）只跳过该帧
+                    // 并计数，绝不因一帧异常把整批报文一起丢弃（其余帧仍尽力解码）。
+                    skipped++;
+                    log.warn("mqtt frame skipped: sn={} cause={}", ctx.sn(), e.getClass().getSimpleName());
                 }
+            }
+            if (skipped > 0) {
+                log.warn("mqtt decode skipped {} malformed frame(s): sn={}", skipped, ctx.sn());
             }
             return frames;
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
-            throw new BusinessException("MQTT 报文解析失败: " + e.getMessage());
+            throw new BusinessException(500, "MQTT 报文解析失败: " + e.getMessage());
         }
     }
 
@@ -82,23 +110,70 @@ public class MqttJsonCodec implements ProtocolCodec {
             }
             return objectMapper.writeValueAsBytes(payload);
         } catch (Exception e) {
-            throw new BusinessException("MQTT 命令编码失败: " + e.getMessage());
+            throw new BusinessException(500, "MQTT 命令编码失败: " + e.getMessage());
         }
     }
 
-    /** 单对象或数组统一解析为节点列表 */
-    private JsonOrArray parse(byte[] payload) throws Exception {
-        String head = new String(payload, 0, 1, java.nio.charset.StandardCharsets.UTF_8).trim();
-        if ("[".equals(head)) {
-            List<Map<String, Object>> list = objectMapper.readValue(payload,
-                    new TypeReference<List<Map<String, Object>>>() {
-                    });
-            return new JsonOrArray(list);
+    /**
+     * 单对象、对象数组、紧凑短码数组统一解析为节点列表。
+     * 紧凑形态：{@code [["P", 8560, 1764000000000], ["Hz", 50.02]]}——
+     * 首元素是物模型 property.code，云端按产品短码表还原 metric。
+     */
+    private List<Object> parse(byte[] payload) throws Exception {
+        JsonNode root = objectMapper.readTree(payload);
+        if (root == null || !root.isArray()) {
+            return List.of(objectMapper.convertValue(root, new TypeReference<Map<String, Object>>() {
+            }));
         }
-        Map<String, Object> node = objectMapper.readValue(payload,
-                new TypeReference<Map<String, Object>>() {
-                });
-        return new JsonOrArray(List.of(node));
+        List<Object> out = new ArrayList<>(root.size());
+        for (JsonNode node : root) {
+            if (node.isArray()) {
+                List<Object> compact = new ArrayList<>(node.size());
+                node.forEach(v -> compact.add(v.isValueNode()
+                        ? objectMapper.convertValue(v, Object.class) : null));
+                out.add(compact);
+            } else {
+                out.add(objectMapper.convertValue(node, new TypeReference<Map<String, Object>>() {
+                }));
+            }
+        }
+        return out;
+    }
+
+    /** 节点分派：对象走原 JSON 帧，数组走紧凑短码帧。 */
+    private TelemetryFrame toFrame(Object node, DeviceContext ctx) {
+        if (node instanceof List<?> compact) {
+            return toCompactFrame(compact, ctx);
+        }
+        return toFrame((Map<String, Object>) node, ctx);
+    }
+
+    /** 紧凑帧 [code, value, ts?]：短码未知即跳过该帧（fail-closed，不猜指标）。 */
+    private TelemetryFrame toCompactFrame(List<?> node, DeviceContext ctx) {
+        if (node.size() < 2 || node.get(0) == null || node.get(1) == null) {
+            throw new BusinessException(500, "MQTT 紧凑帧须至少包含 [code, value]");
+        }
+        String code = str(node.get(0));
+        String metric = pointMapFacade.metricOf(ctx.productId(), code);
+        if (metric == null || metric.isBlank()) {
+            log.warn("mqtt compact code unknown, skip: product={}, code={}, sn={}",
+                    ctx.productId(), code, ctx.sn());
+            return null;
+        }
+        return new TelemetryFrame(ctx.sn(), metric, new BigDecimal(String.valueOf(node.get(1))),
+                node.size() >= 3 ? parseTs(node.get(2)) : LocalDateTime.now());
+    }
+
+    private void requireCompactContext(DeviceContext ctx) {
+        if (ctx.productId() == null) {
+            throw new BusinessException(400, "MQTT 紧凑上报要求设备绑定产品模板（productId 缺失）");
+        }
+        if (ctx.sn() == null || ctx.sn().isBlank()) {
+            throw new BusinessException(400, "MQTT 紧凑上报须由 topic 携带设备 SN");
+        }
+        if (pointMapFacade == null) {
+            throw new BusinessException(500, "MQTT 紧凑上报的物模型短码服务不可用");
+        }
     }
 
     /** 身份不一致/无有效内容的帧返回 null（跳过该帧，不拖垮整批） */
@@ -121,7 +196,7 @@ public class MqttJsonCodec implements ProtocolCodec {
         String metric = str(node.get("metric"));
         Object rawValue = node.get("value");
         if (sn == null || sn.isEmpty() || metric == null || metric.isEmpty() || rawValue == null) {
-            throw new BusinessException("MQTT 报文缺少 sn/metric/value");
+            throw new BusinessException(500, "MQTT 报文缺少 sn/metric/value");
         }
         return new TelemetryFrame(sn, metric, new BigDecimal(String.valueOf(rawValue)), parseTs(node.get("ts")));
     }
@@ -164,7 +239,4 @@ public class MqttJsonCodec implements ProtocolCodec {
         return o == null ? null : String.valueOf(o);
     }
 
-    /** 解析结果统一容器（单帧/批量归一） */
-    private record JsonOrArray(List<Map<String, Object>> nodes) {
-    }
 }

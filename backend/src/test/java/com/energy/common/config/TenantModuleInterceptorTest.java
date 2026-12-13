@@ -67,10 +67,57 @@ class TenantModuleInterceptorTest {
     }
 
     @Test
-    void 站点写操作需要后台模块() {
+    void 策略评估历史与策略接口同属储能或光储充模块() {
+        // 回归：评估历史曾落入 /api/devices/** 读公共兜底，未开通储能的租户也能访问
+        assertThatThrownBy(() -> call(Set.of("dashboard"), "GET", "/api/devices/12/strategy/evaluations"))
+                .isInstanceOf(BusinessException.class);
+        assertThat(call(Set.of("storage"), "GET", "/api/devices/12/strategy/evaluations")).isTrue();
+        assertThat(call(Set.of("evcs"), "GET", "/api/devices/12/strategy/evaluations")).isTrue();
+        // 策略回显本身（无尾段）同样受限：证明 /strategy/** 匹配零段，而不是落到设备读公共兜底
+        assertThatThrownBy(() -> call(Set.of("dashboard"), "GET", "/api/devices/12/strategy"))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void 当前用户菜单与模块无关_后台管理其余接口仍需后台模块() {
+        assertThat(call(Set.of("dashboard"), "GET", "/api/system/users/me/menus")).isTrue();
+        assertThatThrownBy(() -> call(Set.of("dashboard"), "GET", "/api/system/users"))
+                .isInstanceOf(BusinessException.class);
+    }
+    @Test
+    void 白标读自身租户为登录公共读_写继续平台门() {
+        // 回归（闭环批次C）：GET/HEAD 曾与 PUT 同锁 admin 纯平台门，登录客户读自己白标 403。
+        // 现读不校验模块（登录仍由 Sa-Token 拦截器强制，服务端按会话租户返回，无 tenantId 参数）；
+        // 写继续 admin：平台门（非超管拒）+ admin 模块门。
+        assertThat(call(Set.of(), "GET", "/api/white-label")).isTrue();
+        assertThat(call(Set.of(), "HEAD", "/api/white-label")).isTrue();
+        assertThat(ModuleAccessRules.requiredModules("GET", "/api/white-label")).isNull();
+        assertThatThrownBy(() -> call(Set.of("dashboard"), "PUT", "/api/white-label"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("平台管理功能仅平台方可用");
+        // 匿名公开读端点语义不变（固定平台租户，不校验模块）
+        assertThat(call(Set.of(), "GET", "/api/white-label/public")).isTrue();
+    }
+
+
+    @Test
+    void 站点写操作需要后台或资产自助模块() {
         assertThatThrownBy(() -> call(Set.of("dashboard"), "DELETE", "/api/sites/1"))
                 .isInstanceOf(BusinessException.class);
+        // 资产自助划界：站点/设备写 = admin|asset 双归属——客户开通 asset 即可写自己资产
+        //（服务层 assertSiteVisible 隔离；anyOf={admin,asset} 非纯平台门，不触发平台拦截）
+        assertThat(call(Set.of("asset"), "DELETE", "/api/sites/1")).isTrue();
         assertThat(call(Set.of("admin"), "DELETE", "/api/sites/1")).isTrue();
+    }
+
+    @Test
+    void admin门_无会话客户侧fail_closed_平台接口一律拒绝() {
+        // 租户开通了 admin 积木也无用——平台管理面按"当前用户"而非"租户开通"判定
+        assertThatThrownBy(() -> call(Set.of("dashboard", "admin"), "GET", "/api/system/users"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("平台管理功能仅平台方可用");
+        assertThatThrownBy(() -> call(Set.of("dashboard", "admin"), "GET", "/api/operation-logs"))
+                .isInstanceOf(BusinessException.class);
     }
 
     @Test
@@ -95,6 +142,6 @@ class TenantModuleInterceptorTest {
             "GET, /api/tariff/schemes, admin"
     })
     void 专属接口映射到对应模块(String method, String uri, String module) {
-        assertThat(ModuleAccessRules.requiredModules(method, uri)).containsExactly(module);
+        assertThat(ModuleAccessRules.requiredModules(method, uri)).contains(module);
     }
 }

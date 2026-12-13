@@ -1,5 +1,7 @@
 package com.energy.vpp.dto;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -30,8 +32,10 @@ public class DispatchRequest implements Serializable {
     @NotNull(message = "reductionKw 不能为空")
     private BigDecimal reductionKw;
 
-    /** 时长 h */
+    /** 时长 h（单次调度 ≤ 24h，与响应时长口径一致） */
     @NotNull(message = "hours 不能为空")
+    @DecimalMin(value = "0.01", message = "hours 必须 > 0")
+    @DecimalMax(value = "24", message = "hours 不能超过 24 小时")
     private BigDecimal hours;
 
     /** 备注 */

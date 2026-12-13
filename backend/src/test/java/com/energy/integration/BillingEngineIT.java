@@ -11,8 +11,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -21,6 +22,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -44,6 +47,9 @@ class BillingEngineIT extends AbstractIT {
 
     @Autowired
     private BillingPeriodService periodService;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     private static final Long SITE_ID = 200L;
     private static final LocalDate BILL_DATE = LocalDate.now().minusDays(1);
@@ -175,5 +181,120 @@ class BillingEngineIT extends AbstractIT {
 
         // 清理（不污染其他用例）
         jdbcTemplate.update("DELETE FROM billing_period WHERE id = ?", p.getId());
+    }
+
+    /**
+     * 月单历史保护（F1 + G2 前置）：月单只对完整已过月生成一次；日账单变化后再次触发
+     * 不再静默 delete+insert 替换旧月单（409 失败），原单 id/金额保持不变；指纹未变则
+     * 幂等复用不重算。
+     */
+    @Test
+    void monthlyBillIsNotSilentlyReplaced() {
+        Long site = 200L;
+        String month = "2025-03"; // 固定已整月结束的过去月（31 天）：满足 F1「只出已结束月」，且无其他用例写此窗口
+        cleanupMonthlyFixture(site, month);
+        try {
+            // 整月日账单（满足完整性检查），首轮生成 v1
+            for (int day = 1; day <= 31; day++) {
+                seedDaily(site, String.format("2025-03-%02d", day), "10.00", 1);
+            }
+            BillingJobRecord first = jobService.runMonthlyBill(site, month, 1);
+            assertEquals("success", first.getStatus());
+            assertEquals(1, first.getBillVersion());
+            assertTrue(first.getResultSnippet().startsWith("fp="), "摘要应含指纹: " + first.getResultSnippet());
+            Long firstBillId = monthlyBillId(site, month);
+            assertEquals(0, new java.math.BigDecimal("310.00").compareTo(monthlyTotal(site, month)),
+                    "月单电度费 = Σ日单电度费");
+
+            // 日账单未变：指纹一致 → 幂等复用 v1，不重算
+            BillingJobRecord second = jobService.runMonthlyBill(site, month, 1);
+            assertEquals(first.getId(), second.getId(), "指纹未变应幂等命中同一任务");
+            assertEquals(1, monthlyRowCount(site, month), "指纹未变不得重复生成月账单");
+
+            // 日账单变化：禁止静默替换 → 409 失败，原单保留
+            jdbcTemplate.update("UPDATE bill_daily SET total_fee = 99.00, energy_fee = 99.00 "
+                    + "WHERE site_id = ? AND bill_date = ?", site, java.sql.Date.valueOf("2025-03-15"));
+            BusinessException ex = assertThrows(BusinessException.class,
+                    () -> jobService.runMonthlyBill(site, month, 1));
+            assertTrue(ex.getMessage().contains("已有正式月账单"), "应提示已有月单需走更正流程: " + ex.getMessage());
+            assertEquals(firstBillId, monthlyBillId(site, month), "原月单 id 必须保留（不得 delete+insert）");
+            assertEquals(0, new java.math.BigDecimal("310.00").compareTo(monthlyTotal(site, month)),
+                    "原月单金额不得被自动改写");
+            assertEquals(1, monthlyRowCount(site, month), "不得因重算新增月单行");
+        } finally {
+            cleanupMonthlyFixture(site, month);
+        }
+    }
+
+    @Test
+    void monthlyBillUsesTheDailyWriteThatCommitsWhileItWaitsForTheSiteLock() throws Exception {
+        String month = "2025-04";
+        String editedDay = month + "-01";
+        cleanupMonthlyFixture(SITE_ID, month);
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            for (int day = 1; day <= 30; day++) {
+                seedDaily(SITE_ID, String.format("2025-04-%02d", day), "10.00", 1);
+            }
+            Future<BillingJobRecord> monthly = transactionTemplate.execute(status -> {
+                periodService.lockSite(SITE_ID);
+                var submitted = executor.submit(() -> jobService.runMonthlyBill(SITE_ID, month, 1));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (System.nanoTime() < deadline) {
+                    if (Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                            SELECT EXISTS(SELECT 1 FROM billing_job
+                            WHERE job_type = 'monthly_bill' AND site_id = ? AND period = ? AND status = 'running')
+                            """, Boolean.class, SITE_ID, month))) {
+                        jdbcTemplate.update("""
+                                UPDATE bill_daily SET energy_fee = 11, total_fee = 11
+                                WHERE site_id = ? AND bill_date = ?
+                                """, SITE_ID, LocalDate.parse(editedDay));
+                        return submitted;
+                    }
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                }
+                throw new AssertionError("月单任务未进入生成阶段");
+            });
+
+            assertEquals("success", monthly.get(10, TimeUnit.SECONDS).getStatus());
+            assertEquals(0, new java.math.BigDecimal("301.00").compareTo(monthlyTotal(SITE_ID, month)));
+        } finally {
+            cleanupMonthlyFixture(SITE_ID, month);
+        }
+    }
+
+    private void seedDaily(Long siteId, String date, String energyFee, int version) {
+        jdbcTemplate.update(
+                "INSERT INTO bill_daily (tenant_id, site_id, bill_date, kwh, energy_fee, demand_fee, total_fee, "
+                        + "bill_version, status, generated_at) "
+                        + "VALUES (1, ?, ?, 1.00, ?, 0, ?, ?, 'active', now())",
+                siteId, java.sql.Date.valueOf(date), new java.math.BigDecimal(energyFee),
+                new java.math.BigDecimal(energyFee), version);
+    }
+
+    private java.math.BigDecimal monthlyTotal(Long siteId, String month) {
+        return jdbcTemplate.queryForObject(
+                "SELECT total_fee FROM bill_monthly WHERE site_id = ? AND bill_month = ?",
+                java.math.BigDecimal.class, siteId, month);
+    }
+
+    private Long monthlyBillId(Long siteId, String month) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM bill_monthly WHERE site_id = ? AND bill_month = ?",
+                Long.class, siteId, month);
+    }
+
+    private int monthlyRowCount(Long siteId, String month) {
+        Integer n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM bill_monthly WHERE site_id = ? AND bill_month = ?",
+                Integer.class, siteId, month);
+        return n == null ? 0 : n;
+    }
+
+    private void cleanupMonthlyFixture(Long siteId, String month) {
+        jdbcTemplate.update("DELETE FROM bill_monthly WHERE site_id = ? AND bill_month = ?", siteId, month);
+        jdbcTemplate.update("DELETE FROM billing_job WHERE job_type = 'monthly_bill' AND site_id = ? AND period = ?",
+                siteId, month);
+        jdbcTemplate.update("DELETE FROM bill_daily WHERE site_id = ? AND bill_date >= ? AND bill_date <= ?",
+                siteId, java.sql.Date.valueOf("2025-03-01"), java.sql.Date.valueOf("2025-03-31"));
     }
 }

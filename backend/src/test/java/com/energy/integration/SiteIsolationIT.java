@@ -1,9 +1,10 @@
 package com.energy.integration;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -27,10 +28,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class SiteIsolationIT extends AbstractIT {
 
-    private static final long SITE1_ID = 9101L;
-    private static final long SITE2_ID = 9102L;
-    private static final long USER_A_ID = 9101L;
-    private static final long USER_B_ID = 9102L;
+    private Long siteA;
+    private Long siteB;
+    private Long userA;
+    private Long userB;
 
     @Autowired
     private BCryptPasswordEncoder passwordEncoder;
@@ -40,31 +41,33 @@ class SiteIsolationIT extends AbstractIT {
      */
     @BeforeEach
     void setUp() {
-        // 清理
-        jdbcTemplate.update("DELETE FROM user_site WHERE user_id IN (?, ?)", USER_A_ID, USER_B_ID);
-        jdbcTemplate.update("DELETE FROM sys_user WHERE id IN (?, ?)", USER_A_ID, USER_B_ID);
-        jdbcTemplate.update("DELETE FROM site WHERE id IN (?, ?)", SITE1_ID, SITE2_ID);
-
-        // 两个站点
-        jdbcTemplate.update(
-                "INSERT INTO site (id, tenant_id, name, type, status, deleted) VALUES (?, 1, '隔离站点A', 'factory', 1, 0)",
-                SITE1_ID);
-        jdbcTemplate.update(
-                "INSERT INTO site (id, tenant_id, name, type, status, deleted) VALUES (?, 1, '隔离站点B', 'evcs', 1, 0)",
-                SITE2_ID);
-
-        // 两个普通用户（密码均为 pass123）
+        siteA = insertSite("隔离站点A", "factory");
+        siteB = insertSite("隔离站点B", "evcs");
         String encoded = passwordEncoder.encode("pass123");
-        jdbcTemplate.update(
-                "INSERT INTO sys_user (id, tenant_id, username, password, nickname, status, deleted) VALUES (?, 1, 'userA', ?, '用户A', 1, 0)",
-                USER_A_ID, encoded);
-        jdbcTemplate.update(
-                "INSERT INTO sys_user (id, tenant_id, username, password, nickname, status, deleted) VALUES (?, 1, 'userB', ?, '用户B', 1, 0)",
-                USER_B_ID, encoded);
+        userA = insertUser("userA", encoded);
+        userB = insertUser("userB", encoded);
 
-        // 绑定：userA → site1；userB → site2
-        jdbcTemplate.update("INSERT INTO user_site (user_id, site_id) VALUES (?, ?)", USER_A_ID, SITE1_ID);
-        jdbcTemplate.update("INSERT INTO user_site (user_id, site_id) VALUES (?, ?)", USER_B_ID, SITE2_ID);
+        jdbcTemplate.update("INSERT INTO user_site (user_id, site_id) VALUES (?, ?)", userA, siteA);
+        jdbcTemplate.update("INSERT INTO user_site (user_id, site_id) VALUES (?, ?)", userB, siteB);
+    }
+
+    @AfterEach
+    void removeFixtures() {
+        jdbcTemplate.update("DELETE FROM user_site WHERE user_id IN (?, ?)", userA, userB);
+        jdbcTemplate.update("DELETE FROM sys_user WHERE id IN (?, ?)", userA, userB);
+        jdbcTemplate.update("DELETE FROM site WHERE id IN (?, ?)", siteA, siteB);
+    }
+
+    private Long insertSite(String name, String type) {
+        return jdbcTemplate.queryForObject(
+                "INSERT INTO site(tenant_id,name,type) VALUES (1,?,?) RETURNING id", Long.class, name, type);
+    }
+
+    private Long insertUser(String name, String password) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO sys_user(tenant_id,username,password,nickname,status,deleted)
+                VALUES (1,?,?,?,1,0) RETURNING id
+                """, Long.class, name, password, name);
     }
 
     /**

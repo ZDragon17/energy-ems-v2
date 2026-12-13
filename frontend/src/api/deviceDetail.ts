@@ -31,3 +31,21 @@ export function getDeviceState(id: number | string) {
 export function sendDeviceCommand(id: number | string, data: { functionCode: string; params?: string }) {
   return request.post<unknown, number>(`/devices/${id}/command`, data)
 }
+
+/** 命令执行结果（V60 ACK 闭环读侧；result=pending/success/failed） */
+export interface CommandResultView {
+  id: number
+  deviceId: number
+  functionCode: string
+  requestId?: string | null
+  result: string
+  sentTime?: string | null
+  deadlineTime?: string | null
+  ackTime?: string | null
+  errorCode?: string | null
+  errorMessage?: string | null
+}
+
+export function getCommandResult(deviceId: number | string, commandId: number) {
+  return request.get<unknown, CommandResultView>(`/devices/${deviceId}/commands/${commandId}`)
+}

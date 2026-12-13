@@ -15,6 +15,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -47,6 +49,7 @@ public class BillingJobService {
     private final RevenueService revenueService;
     private final BillingPeriodService periodService;
     private final TransactionTemplate transactionTemplate;
+    private final com.energy.common.observability.BusinessMetrics metrics;
 
     /**
      * 日账单任务（带账期锁校验：locked 账期禁止补算）。
@@ -57,8 +60,11 @@ public class BillingJobService {
      * @return 任务记录
      */
     public BillingJobRecord runDailyBill(Long siteId, LocalDate date, int billVersion) {
+        // 站点授权前置（复核 R12）：幂等复用路径（已 success 任务直接返回金额摘要）
+        // 不经过 executor 内的权限检查，必须在入口统一收口
+        com.energy.common.context.TenantContext.assertSiteVisible(siteId);
         if (periodService.isLocked(siteId, date)) {
-            throw new BusinessException("账期已锁定, 禁止补算: site=" + siteId + " date=" + date);
+            throw new BusinessException(409, "账期已锁定, 禁止补算: site=" + siteId + " date=" + date);
         }
         String jobId = "daily_bill:" + siteId + ":" + date + ":" + billVersion;
         var trace = new com.energy.billing.service.BillTrace(jobId, billVersion,
@@ -87,20 +93,30 @@ public class BillingJobService {
         BillingJobRecord claimed = transactionTemplate.execute(tx ->
                 claim(jobId, jobType, siteId, period, billVersion));
         if (claimed == null) {
-            // 幂等命中：已完成任务直接复用
+            // 幂等命中：已完成任务直接复用（R07 监控：复用也是一次任务执行，
+            // 此前该路径无任何指标——复用逻辑异常（如永远命中旧结果而不重算）
+            // 在监控侧完全无信号；单列 idempotent-hit 标签供告警区分）
+            metrics.billingJob(jobType, "idempotent-hit");
             return jobMapper.selectOne(
                     new LambdaQueryWrapper<BillingJobRecord>().eq(BillingJobRecord::getJobId, jobId));
         }
 
         // 事务外执行实际计费（BillDailyService.generate 等自带事务）
+        int failureCode = 422;
         try {
             String snippet = executor.get();
             claimed.setStatus("success");
             claimed.setResultSnippet(snippet);
             claimed.setErrorMsg(null);
+            metrics.billingJob(jobType, "success");
         } catch (Exception e) {
+            if (e instanceof BusinessException business && business.getCode() == 409) {
+                failureCode = 409;
+            }
             claimed.setStatus("failed");
             claimed.setErrorMsg(e.getMessage());
+            // 失败计数（R07 监控告警输入）：此前计费失败仅落日志，Prometheus 侧无信号
+            metrics.billingJob(jobType, "failed");
             log.error("billing job failed: {}", jobId, e);
         }
 
@@ -119,10 +135,14 @@ public class BillingJobService {
                         .set(BillingJobRecord::getUpdateTime, LocalDateTime.now())));
         if (updated == null || updated == 0) {
             log.warn("billing job result discarded (已被 stale 接管): {}", jobId);
-            throw new BusinessException("任务已被其他执行者接管, 本轮结果丢弃: " + jobId);
+            throw new BusinessException(409, "任务已被其他执行者接管, 本轮结果丢弃: " + jobId);
         }
         if ("failed".equals(claimed.getStatus())) {
-            throw new BusinessException("计费任务失败: " + jobId + " - " + claimed.getErrorMsg());
+            // 422（可预期的业务拒绝）：无生效费率方案、计量不完整等是数据/配置状态问题，
+            // 不是系统故障——500 会让前端按「系统内部错误」提示，掩盖真正原因。
+            // 文案把原始拒绝原因放在前面（运营人员看的是缺什么，不是 jobId）。
+            String reason = claimed.getErrorMsg() == null ? "" : claimed.getErrorMsg();
+            throw new BusinessException(failureCode, "计费未完成：" + reason + "（任务 " + jobId + "）");
         }
         return claimed;
     }
@@ -142,7 +162,7 @@ public class BillingJobService {
                 boolean stale = existing.getUpdateTime() == null
                         || existing.getUpdateTime().isBefore(LocalDateTime.now().minusMinutes(STALE_RUNNING_MINUTES));
                 if (!stale) {
-                    throw new BusinessException("任务执行中: " + jobId);
+                    throw new BusinessException(409, "任务执行中: " + jobId);
                 }
                 // 崩溃残留（>15min 未更新）→ 乐观锁抢占接管：直接置 running 并刷新
                 // updateTime（复审 P1-1：不落 pending——中间态会绕过 running 防重入闸，
@@ -155,7 +175,7 @@ public class BillingJobService {
                         .set(BillingJobRecord::getUpdateTime, LocalDateTime.now())
                         .set(BillingJobRecord::getLockVersion, existing.getLockVersion() + 1)) > 0;
                 if (!took) {
-                    throw new BusinessException("任务执行中: " + jobId);
+                    throw new BusinessException(409, "任务执行中: " + jobId);
                 }
                 existing.setStatus("running");
                 existing.setUpdateTime(LocalDateTime.now());
@@ -192,7 +212,7 @@ public class BillingJobService {
             } catch (org.springframework.dao.DuplicateKeyException e) {
                 // 并发插入竞争：PG 约束冲突后本事务已 aborted，无法再读，
                 // 直接判并发冲突；对方完成后重试会走幂等命中路径
-                throw new BusinessException("并发触发，任务已被其他执行者占用: " + jobId);
+                throw new BusinessException(409, "并发触发，任务已被其他执行者占用: " + jobId);
             }
         }
 
@@ -209,7 +229,7 @@ public class BillingJobService {
                     .set(BillingJobRecord::getLockVersion, job.getLockVersion())
                     .set(BillingJobRecord::getRetryCount, job.getRetryCount())) > 0;
             if (!took) {
-                throw new BusinessException("任务执行中: " + jobId);
+                throw new BusinessException(409, "任务执行中: " + jobId);
             }
         } else {
             jobMapper.updateById(job);
@@ -226,6 +246,11 @@ public class BillingJobService {
      * @return 任务记录
      */
     public BillingJobRecord runDailyRevenue(Long siteId, LocalDate date, int billVersion) {
+        // 复审 X-01/W4-03：封账月收益不可重写（与 runDailyBill 的账期锁同口径）
+        if (periodService.isLocked(siteId, date)) {
+            throw new BusinessException(409, "账期 " + date + " 所在账期已封账（locked），收益不可重写");
+        }
+
         return executeIdempotent("daily_revenue", siteId, date.toString(), billVersion, () -> {
             var r = revenueService.calculateDaily(siteId, date);
             return "total=" + r.getTotal();
@@ -238,16 +263,100 @@ public class BillingJobService {
      * <p>月账期锁按日粒度兜底：月汇总前该月各日账期若已锁定，
      * 汇总数据本身不再变化，故月任务不再重复校验日锁。</p>
      *
+     * <p>幂等口径（P1 修复）：billVersion=1 的裸幂等会让「提前生成的月账单」永久
+     * 挡住后续调度——11-15 手动生成 11 月账单（只含 1-14 日），12-01 定时跑同
+     * site+month+version=1 幂等命中直接复用，15-30 日金额静默缺失；日账单费率重算
+     * 升版后月账单也复用旧金额。现按「日账单指纹」判定：指纹（活跃日账单集合的
+     * 日期+轮次+金额）未变 → 幂等复用；变了/历史记录无指纹 → 自动 version+1 重汇总，
+     * 结果摘要记 fp= 供下轮比对。</p>
+     *
      * @param siteId 站点
      * @param month  账单月（yyyy-MM）
-     * @param billVersion 补算轮次
+     * @param billVersion 补算轮次（传 1 = 自动判定；显式传 &gt;1 = 强制重算）
      * @return 任务记录
      */
     public BillingJobRecord runMonthlyBill(Long siteId, String month, int billVersion) {
-        return executeIdempotent("monthly_bill", siteId, month, billVersion, () -> {
+        // 月份合法性前置（R130 实证）：DTO @Pattern 只验形态不验范围，"2026-13" 会穿过
+        // resolveMonthlyVersion → monthlyDailyFingerprint 的裸 YearMonth.parse 炸 500
+        try {
+            java.time.YearMonth.parse(month);
+        } catch (Exception e) {
+            throw new BusinessException(400, "账期月非法（须 yyyy-MM 且月份 01-12）: " + month);
+        }
+        // 站点授权前置（复核 R12）：同 runDailyBill，幂等复用不经过 executor 内权限检查
+        com.energy.common.context.TenantContext.assertSiteVisible(siteId);
+        int effective = billVersion > 1 ? billVersion : resolveMonthlyVersion(siteId, month, 1);
+        return executeIdempotent("monthly_bill", siteId, month, effective, () -> {
             var bill = billMonthlyService.generate(siteId, month);
-            return "total=" + bill.getTotalFee();
+            // 月单提交后日单受写保护，指纹包含月单事务内补齐的日单。
+            return "fp=" + monthlyDailyFingerprint(siteId, month) + ";total=" + bill.getTotalFee();
         });
+    }
+
+    /** 从结果摘要提取 fp= 段（历史记录无指纹返回 null，判不匹配走升级重算） */
+    private static String extractFp(String resultSnippet) {
+        if (resultSnippet == null || !resultSnippet.startsWith("fp=")) {
+            return null;
+        }
+        int end = resultSnippet.indexOf(';');
+        return end < 0 ? resultSnippet.substring(3) : resultSnippet.substring(3, end);
+    }
+
+    /**
+     * 解析本次月账单应使用的轮次：最新成功记录的指纹与当前日账单状态一致则复用其轮次
+     * （幂等），不一致（含历史记录无指纹）则递增。
+     *
+     * @param siteId      站点
+     * @param month       账单月
+     * @param defaultVersion 基准轮次（通常 1）
+     * @return 实际执行轮次
+     */
+    private int resolveMonthlyVersion(Long siteId, String month, int defaultVersion) {
+        BillingJobRecord top = jobMapper.selectOne(
+                new LambdaQueryWrapper<BillingJobRecord>()
+                        .eq(BillingJobRecord::getJobType, "monthly_bill")
+                        .eq(BillingJobRecord::getSiteId, siteId)
+                        .eq(BillingJobRecord::getPeriod, month)
+                        .eq(BillingJobRecord::getStatus, "success")
+                        .orderByDesc(BillingJobRecord::getBillVersion)
+                        .last("LIMIT 1"));
+        if (top == null) {
+            return defaultVersion;
+        }
+        String currentFp = monthlyDailyFingerprint(siteId, month);
+        String storedFp = extractFp(top.getResultSnippet());
+        // 指纹一致 → 复用（后续 executeIdempotent 幂等命中）；不一致/无指纹（历史记录）→ 轮次+1 重汇总
+        return currentFp.equals(storedFp) ? top.getBillVersion() : top.getBillVersion() + 1;
+    }
+
+    /**
+     * 月内活跃日账单的汇总指纹（日期+轮次+金额，排序后哈希）。
+     *
+     * @param siteId 站点
+     * @param month  账单月 yyyy-MM
+     * @return 16 位十六进制指纹
+     */
+    private String monthlyDailyFingerprint(Long siteId, String month) {
+        YearMonth ym = YearMonth.parse(month);
+        List<com.energy.billing.entity.BillDaily> bills = billDailyService.listActiveBetween(
+                siteId, ym.atDay(1), ym.atEndOfMonth());
+        StringBuilder sb = new StringBuilder();
+        bills.stream()
+                .sorted(java.util.Comparator.comparing(com.energy.billing.entity.BillDaily::getBillDate))
+                .forEach(d -> sb.append(d.getBillDate()).append(':')
+                        .append(d.getBillVersion()).append(':')
+                        .append(d.getTotalFee()).append('|'));
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                hex.append(String.format("%02x", hash[i]));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return String.valueOf(sb.hashCode());
+        }
     }
 
     /**

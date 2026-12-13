@@ -1,6 +1,7 @@
 package com.energy.common.context;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.energy.common.security.AccessCodes;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -13,7 +14,9 @@ import java.util.Set;
  * 登录时算一次即可；会话读取是内存操作，避免每个请求多一次 user_site 查询。</p>
  *
  * <p>会话存储约定（会话实现是 ConcurrentHashMap，不允许 null 值）：
- * 超管（不限站点）不写 SESSION_VISIBLE_SITES 键，读取时缺键即视为超管；
+ * 超管（不限站点）不写 SESSION_VISIBLE_SITES 键；读取时缺键仅在会话仍拥有
+ * SUPER_ADMIN 角色时返回 null（不限站点）——被降权的旧超管会话缺键返回空集，
+ * 不把已撤销的超管特权误当全站，重登后按新绑定集合生效；
  * 普通用户写入实际绑定集合（可为空集=无任何站点权限）。</p>
  */
 public final class TenantContextHolder {
@@ -50,7 +53,10 @@ public final class TenantContextHolder {
     public static void restoreFromSession() {
         TenantContext.setTenantId(getSessionLong(SESSION_TENANT_ID));
         TenantContext.setUserId(StpUtil.getLoginIdAsLong());
+        // 判定超管要查角色表，这几次查询本身不能被租户行级插件过滤，先旁路再落定
+        TenantContext.setCrossTenant(true);
         TenantContext.setVisibleSiteIds(getSessionSiteIds());
+        TenantContext.setCrossTenant(isSuperAdmin());
     }
 
     /**
@@ -63,7 +69,7 @@ public final class TenantContextHolder {
         Object v = StpUtil.getSession().get(SESSION_VISIBLE_SITES);
         // 缺键=超管（store 时对 null 不写键）
         if (v == null) {
-            return null;
+            return isSuperAdmin() ? null : java.util.Set.of();
         }
         if (v instanceof Set<?> set) {
             return (Set<Long>) set;
@@ -78,7 +84,8 @@ public final class TenantContextHolder {
             }
             return ids;
         }
-        return null;
+        // 会话值损坏/类型不符：fail-closed 返回空集（全拒，重登自愈），null 会被下游
+        return java.util.Set.of();
     }
 
     /**
@@ -90,5 +97,44 @@ public final class TenantContextHolder {
             return n.longValue();
         }
         return null;
+    }
+
+    /**
+     * 当前会话是否平台超管（SUPER_ADMIN 角色）。
+     *
+     * <p>双角色后台分离的判定锚点（admin 积木 = 平台管理面，客户租户不可见）：
+     * 非超管时菜单裁剪/modules 快照/模块拦截器三层一致剔除 admin 积木。
+     * 无会话或非 web 线程按 false 处理（fail-closed：宁严勿漏）。</p>
+     */
+    public static boolean isSuperAdmin() {
+        try {
+            return StpUtil.hasRole("SUPER_ADMIN");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 当前会话是否租户管理员（admin 角色码）。
+     *
+     * <p>组织管理面（/org/*）的判定锚点：admin 角色 = 租户管理员，可管理本租户用户与私有角色；
+     * 普通用户（无 admin 角色）不可见组织管理菜单（所见即所得，与平台面剔除同构）。
+     * 超管天然满足（SUPER_ADMIN 角色绑定全量菜单，admin 门对其不生效）。</p>
+     */
+    public static boolean isAdmin() {
+        try {
+            return StpUtil.hasRole(AccessCodes.ROLE_TENANT_ADMIN);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 当前会话是否按租户隔离（非超管=true）。
+     * 用户/角色各自管理的数据面开关：隔离侧只读/写本租户数据，
+     * 全局数据（平台角色、平台账号）不可触达。
+     */
+    public static boolean isTenantScoped() {
+        return !isSuperAdmin();
     }
 }

@@ -6,7 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.io.FileWriter;
@@ -44,10 +44,13 @@ class RevenueReconciliationIT extends AbstractIT {
     private static final long SITE_ID = 9501L;
     private static final long EMPTY_SITE_ID = 9502L;
     private static final long NOPRICE_SITE_ID = 9503L;
-    private static final long NOPRICE_CHARGER_ID = 9503L;
+    // 复审 T-01：V35 生产演示种子占用 device_instance 9500-9502（V4 的 9xxx 测试独占段被
+    // 单方面破坏），测试设备 id 移到 99xxxx 段（与 BillPaymentIT USER=990001 同族约定），
+    // 避免每次 IT 运行把 V35 演示设备 DELETE 掉
+    private static final long NOPRICE_CHARGER_ID = 990003L;
     private static final String NOPRICE_CHARGER_SN = "REVCON-CHG-003";
-    private static final long PCS_DEVICE_ID = 9501L;
-    private static final long CHARGER_DEVICE_ID = 9502L;
+    private static final long PCS_DEVICE_ID = 990001L;
+    private static final long CHARGER_DEVICE_ID = 990002L;
     private static final long SCHEME_ID = 9501L;
     private static final long PRODUCT_PCS_ID = 1L;    // V2 种子：储能 PCS
     private static final long PRODUCT_CHARGER_ID = 4L; // V2 种子：直流充电桩
@@ -204,6 +207,96 @@ class RevenueReconciliationIT extends AbstractIT {
         assertEquals(0, real.getChargeFee().compareTo(expectChargeFee), "充电电费应为 240.00（evcs_pricing 0.80）");
         assertEquals(0, real.getServiceFee().compareTo(expectServiceFee), "服务费应为 180.00（evcs_pricing 0.60）");
         assertEquals(0, real.getTotal().compareTo(expectTotal), "合计应为 708.00");
+    }
+
+    /**
+     * 复审 B-1 口径：套利只统计 TOU 窗口内的电量——峰段（10 时）充电不计入谷充成本。
+     *
+     * <p>种子：在正常谷充 440 之外，10 时（峰段）追加 100 kWh 充电。旧口径（全天电量
+     * 套谷价）会把套利拉低 30 元（100×0.30 计入成本）；新口径只认谷段窗口内的增量，
+     * 套利仍为 288.00。</p>
+     */
+    @Test
+    void should_ignoreChargeOutsideValleyWindow_when_peakingHourCharging() {
+        // 峰段 10 时充电 100 kWh（谷段为 00:00-08:00，该拍不在窗口内）
+        jdbcTemplate.update(
+                "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'chargeKwh', ?)",
+                Timestamp.valueOf(DATE.atTime(10, 0)), PCS_SN, new BigDecimal("100"));
+
+        RevenueDaily real = revenueService.calculateDaily(SITE_ID, DATE);
+
+        // 套利仍 = 400×1.05 − 440×0.30 = 288.00；窗口外充电不计成本
+        BigDecimal expectArbitrage = new BigDecimal("400").multiply(new BigDecimal("1.05"))
+                .subtract(new BigDecimal("440").multiply(new BigDecimal("0.30")))
+                .setScale(2, RoundingMode.HALF_UP);
+        assertEquals(0, real.getArbitrageFee().compareTo(expectArbitrage),
+                "峰段充电不应按谷价计入成本（B-1 窗口化）");
+    }
+
+    /**
+     * 复审 LC-02 口径（数据感知守卫）：当日原始遥测缺失且历史收益非零时，重算必须 422
+     * 拒绝——raw 已被 V71 保留策略清理（或当日无遥测），delete-then-insert 会把正确历史
+     * 清零。有遥测（含走查夹具旧账期数据）则放行，全零历史写全零行无害。
+     */
+    @Test
+    void should_rejectRecalc_when_overwritingNonzeroWithoutTelemetry() {
+        LocalDate oldDate = LocalDate.now().minusDays(200);
+        jdbcTemplate.update("DELETE FROM revenue_daily WHERE site_id = ? AND revenue_date = ?",
+                SITE_ID, java.sql.Date.valueOf(oldDate));
+        jdbcTemplate.update(
+                "INSERT INTO revenue_daily (tenant_id, site_id, revenue_date, arbitrage_fee, "
+                        + "demand_save_fee, charge_fee, service_fee, total) "
+                        + "VALUES (1, ?, ?, 10.00, 0, 0, 0, 10.00)",
+                SITE_ID, java.sql.Date.valueOf(oldDate));
+        try {
+            com.energy.common.exception.BusinessException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                    com.energy.common.exception.BusinessException.class,
+                    () -> revenueService.calculateDaily(SITE_ID, oldDate));
+
+            org.junit.jupiter.api.Assertions.assertEquals(422, ex.getCode());
+            org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("非零历史收益"), ex.getMessage());
+        } finally {
+            jdbcTemplate.update("DELETE FROM revenue_daily WHERE site_id = ? AND revenue_date = ?",
+                    SITE_ID, java.sql.Date.valueOf(oldDate));
+        }
+    }
+
+    @Test
+    void should_rejectRecalc_when_periodLocked() {
+        // 复审 X-01/W4-03：封账月收益不可重写（电费链三道闸的对称闸）
+        LocalDate d = LocalDate.now().minusDays(3);
+        java.sql.Date start = java.sql.Date.valueOf(d.withDayOfMonth(1));
+        java.sql.Date end = java.sql.Date.valueOf(d.withDayOfMonth(1).plusMonths(1).minusDays(1));
+        jdbcTemplate.update(
+                "INSERT INTO billing_period (tenant_id, site_id, period_type, period_start, period_end, status) "
+                        + "VALUES (1, ?, 'natural_month', ?, ?, 'locked')", SITE_ID, start, end);
+        try {
+            com.energy.common.exception.BusinessException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                    com.energy.common.exception.BusinessException.class,
+                    () -> revenueService.calculateDaily(SITE_ID, d));
+            org.junit.jupiter.api.Assertions.assertEquals(409, ex.getCode());
+            org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("封账"), ex.getMessage());
+        } finally {
+            jdbcTemplate.update("DELETE FROM billing_period WHERE site_id = ? AND status = 'locked' "
+                    + "AND period_start = ?", SITE_ID, start);
+        }
+    }
+
+    @Test
+    void should_allowRecalc_when_telemetryStillPresent() {
+        LocalDate oldDate = LocalDate.now().minusDays(200);
+        // 当日有遥测（走查夹具形态）：数据感知守卫放行正常重算
+        jdbcTemplate.update(
+                "INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, 'soc', ?)",
+                Timestamp.valueOf(oldDate.atTime(10, 0)), PCS_SN, new BigDecimal("50"));
+        try {
+            RevenueDaily d = org.junit.jupiter.api.Assertions
+                    .assertDoesNotThrow(() -> revenueService.calculateDaily(SITE_ID, oldDate));
+            org.junit.jupiter.api.Assertions.assertNotNull(d.getId(), "有遥测的旧账期重算应正常落库");
+        } finally {
+            jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ? AND time >= ? AND time < ?",
+                    PCS_SN, Timestamp.valueOf(oldDate.atStartOfDay()), Timestamp.valueOf(oldDate.plusDays(1).atStartOfDay()));
+        }
     }
 
     /**

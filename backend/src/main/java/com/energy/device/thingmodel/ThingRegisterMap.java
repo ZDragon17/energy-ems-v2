@@ -22,6 +22,9 @@ public class ThingRegisterMap {
     /** 产品模板ID */
     private Long productId;
 
+    /** 点位映射版本（与 thing_model_version.version_no 对齐；空=落当前版本） */
+    private Integer versionNo;
+
     /** 指标名（与物模型 property 的 metric 对齐） */
     private String metric;
 

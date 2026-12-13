@@ -1,8 +1,14 @@
 package com.energy.integration;
 
+import cn.dev33.satoken.SaManager;
+import cn.dev33.satoken.config.SaTokenConfig;
+import cn.dev33.satoken.dao.SaTokenDao;
+import cn.dev33.satoken.stp.StpInterface;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -18,6 +24,7 @@ import java.io.IOException;
  *
  * <p>外部依赖（MQTT / RocketMQ）均为懒连接 / 自动重连，不会阻塞 Spring 启动。</p>
  */
+@AutoConfigureTestRestTemplate
 public abstract class AbstractIT {
 
     /** 进程内 PG 实例（静态单例：@DynamicPropertySource 求值早于 @BeforeAll，必须类加载即起） */
@@ -54,4 +61,21 @@ public abstract class AbstractIT {
     /** 直接操作数据库（断言落库情况 / 预置数据） */
     @Autowired
     protected JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private SaTokenConfig saTokenConfig;
+    @Autowired
+    private SaTokenDao saTokenDao;
+    @Autowired
+    private StpInterface stpInterface;
+
+    @BeforeEach
+    void bindSaTokenToCurrentContext() {
+        // Spring 暂停离开的测试上下文。Sa-Token 的静态组件需要重新绑定到当前上下文。
+        SaManager.setConfig(saTokenConfig);
+        if (SaManager.getSaTokenDao() != saTokenDao) {
+            SaManager.setSaTokenDao(saTokenDao);
+        }
+        SaManager.setStpInterface(stpInterface);
+    }
 }

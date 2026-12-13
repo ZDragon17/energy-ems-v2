@@ -9,7 +9,7 @@ import com.energy.iot.protocol.DeviceContext;
 import com.energy.iot.protocol.ModbusRtuCodec;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.ArrayList;
@@ -83,6 +83,11 @@ class ThingModelIT extends AbstractIT {
         ThingModelVersion v3 = thingModelService.publish(productId, v3Removed, true);
         assertEquals(3, v3.getVersionNo());
         assertTrue(v3.getCompatNote().contains("soc"), "不兼容项应记录在 compat_note");
+        // 发布内容应同事务回写产品模板草稿（前端草稿读 thing_model_json）
+        Boolean draftSynced = jdbcTemplate.queryForObject(
+                "SELECT thing_model_json = ?::jsonb FROM product_template WHERE id = ?",
+                Boolean.class, v3Removed, productId);
+        assertTrue(Boolean.TRUE.equals(draftSynced), "发布后应回写 product_template.thing_model_json");
     }
 
     /**
@@ -92,12 +97,12 @@ class ThingModelIT extends AbstractIT {
     void registerMapDrivesCodec() {
         Long productId = anyProductId();
         List<ThingRegisterMap> maps = new ArrayList<>();
-        maps.add(mapOf(productId, "activePower", 40101, 1));
+        maps.add(mapOf(productId, "activePower", 40101, 0)); // scale=0：下发写寄存器要求映射 scale=0（encode 契约）
         maps.add(mapOf(productId, "batteryTemp", 40103, 1));
         thingModelService.saveRegisterMap(productId, maps);
         registerMapCache.evict(productId);
 
-        // 构造 2 寄存器（4 字节）响应帧：4000（×10^-1=400.0）、255（×10^-1=25.5）
+        // 构造 2 寄存器（4 字节）响应帧：activePower scale=0 → 4000.0 原值、batteryTemp scale=1 → 25.5
         byte[] body = new byte[5];
         body[0] = 1;      // 从站地址
         body[1] = 0x03;   // 功能码
@@ -119,16 +124,17 @@ class ThingModelIT extends AbstractIT {
                 DeviceContext.of("SN-REG", "modbus", null, null, productId));
         assertEquals(2, frames.size());
         assertEquals("activePower", frames.get(0).metric(), "映射指标名应生效");
-        assertEquals(0, new java.math.BigDecimal("400.0").compareTo(frames.get(0).value()),
-                "缩放 10^-1 应生效");
+        assertEquals(0, new java.math.BigDecimal("4000.0").compareTo(frames.get(0).value()),
+                "scale=0 映射原值应生效");
         assertEquals("batteryTemp", frames.get(1).metric());
         assertEquals(0, new java.math.BigDecimal("25.5").compareTo(frames.get(1).value()));
 
-        // 编码：functionCode 命中映射地址 40101
-        byte[] cmd = modbusCodec.encode(new com.energy.iot.protocol.CommandFrame(
+        // 编码：functionCode 命中映射地址 40101；映射表按 Modbus 惯例登记 4xxxx 编号，
+        // 线上 PDU 携带 0 基址地址（toPduAddress：40101 → 100），符合标准语义
+        byte[] cmd = modbusCodec.encode(new com.energy.device.dto.CommandFrame(
                 "SN-REG", "activePower", java.util.Map.of("value", 300), null, productId));
         int addr = ((cmd[2] & 0xFF) << 8) | (cmd[3] & 0xFF);
-        assertEquals(40101, addr, "编码地址应取映射表");
+        assertEquals(40101 - 40001, addr, "编码地址应取映射表并按 4xxxx 惯例转 PDU 0 基址");
         assertTrue(modbusCodec.validate(cmd), "命令帧 CRC 自洽");
 
         // 清理映射，防污染其他用例

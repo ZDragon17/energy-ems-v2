@@ -33,6 +33,9 @@ public class TenantModule implements Serializable {
     /** 排序 */
     private Integer sort;
 
+    /** 付费积木授权有效期（NULL=免费/永久）；过期视为未开通 */
+    private LocalDateTime expiresAt;
+
     /** 创建时间 */
     private LocalDateTime createTime;
 }

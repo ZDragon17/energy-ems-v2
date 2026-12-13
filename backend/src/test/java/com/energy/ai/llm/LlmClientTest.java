@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * LLM 客户端测试：OpenAI 兼容响应解析、未启用语义、网关异常降级 503。
+ * LLM 客户端测试：OpenAI 兼容响应解析、未启用语义（409 配置预检）、网关异常降级 503（依赖故障）。
  * 覆写 doSend 注入预置响应，不发起真实网络。
  */
 class LlmClientTest {
@@ -66,12 +66,12 @@ class LlmClientTest {
     }
 
     @Test
-    @DisplayName("base-url 为空：enabled=false，chat 抛 503 明确提示未启用")
+    @DisplayName("base-url 为空：enabled=false，chat 抛 409（配置预检，避开 GEH 500 屏蔽）")
     void should_reportDisabled_when_baseUrlBlank() {
         StubClient c = new StubClient("", 200, "{}", null);
         assertFalse(c.enabled());
         BusinessException e = assertThrows(BusinessException.class, () -> c.chat("s", "u"));
-        assertEquals(503, e.getCode());
+        assertEquals(409, e.getCode());
         assertTrue(e.getMessage().contains("未启用"));
     }
 

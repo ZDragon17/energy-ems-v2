@@ -13,6 +13,10 @@ export function getRevenueComposition() {
   return request.get<unknown, RevenueCompositionItem[]>('/billing/composition')
 }
 
-export function exportMonthly() {
-  return request.get('/billing/export/monthly', { responseType: 'blob' })
+/**
+ * 月账单导出。month=yyyy-MM 时后端精确导出单月；不传时按 year（兼容旧调用），
+ * 两者都不传导出全部——前端应先校验选择，避免无意义的全量下载。
+ */
+export function exportMonthly(params: { year?: number; month?: string } = {}) {
+  return request.get('/billing/export/monthly', { responseType: 'blob', params })
 }

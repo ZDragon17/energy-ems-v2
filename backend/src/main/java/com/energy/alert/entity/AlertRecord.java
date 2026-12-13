@@ -54,4 +54,7 @@ public class AlertRecord {
 
     /** 恢复时间 */
     private LocalDateTime recoverTime;
+
+    /** 恢复原因（timeout/manual/value/dedup-merge），横向扩展批次 V74 新增 */
+    private String recoverReason;
 }

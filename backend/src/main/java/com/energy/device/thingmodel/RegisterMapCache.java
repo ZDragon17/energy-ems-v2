@@ -1,6 +1,8 @@
 package com.energy.device.thingmodel;
 
-import com.energy.common.exception.BusinessException;
+import com.energy.common.support.CacheGeneration;
+import com.energy.common.support.ClusterSignals;
+import org.springframework.context.event.EventListener;
 import com.energy.device.thingmodel.mapper.ThingRegisterMapMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -38,6 +40,7 @@ public class RegisterMapCache {
     }
 
     private final Map<Long, Entry> cache = new ConcurrentHashMap<>();
+    private final CacheGeneration generation = new CacheGeneration();
 
     /**
      * 产品寄存器映射（未配置返回空列表，codec 回落内置占位映射）。
@@ -49,31 +52,39 @@ public class RegisterMapCache {
         if (productId == null) {
             return List.of();
         }
+        Instant now = Instant.now();
         Entry hit = cache.get(productId);
-        if (hit != null) {
-            if (Instant.now().isBefore(hit.expireAt())) {
-                return hit.defs();
-            }
-            cache.remove(productId);
+        if (hit != null && now.isBefore(hit.expireAt())) {
+            return hit.defs();
         }
-        List<ThingRegisterMap> rows = mapper.selectList(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ThingRegisterMap>()
-                        .eq(ThingRegisterMap::getProductId, productId));
+        long snapshot = generation.snapshot();
+        // V90：只读当前生效版本（MAX(version_no)）；历史版本由管理端按版本查询，
+        // 解码口径随发布切换，旧帧仍可用历史版本复现。
+        List<ThingRegisterMap> rows = mapper.selectCurrent(productId);
         List<RegisterDef> defs = rows.stream()
                 .map(r -> new RegisterDef(r.getMetric(), r.getRegisterAddr(), r.getScale(),
                         r.getRegisterType()))
                 .toList();
-        if (cache.size() > MAX_ENTRIES) {
-            cache.clear();
-        }
-        cache.put(productId, new Entry(defs, Instant.now().plus(TTL)));
+        generation.storeIfCurrent(snapshot, () -> {
+            if (cache.size() >= MAX_ENTRIES && !cache.containsKey(productId)) {
+                cache.clear();
+            }
+            cache.put(productId, new Entry(defs, now.plus(TTL)));
+        });
         return defs;
     }
 
-    /** 测试/管理端主动失效 */
+    @EventListener
+    public void onClusterEviction(ClusterSignals.Eviction eviction) {
+        if (eviction.cache() == ClusterSignals.Cache.REGISTER_MAP) {
+            evict(Long.valueOf(eviction.key()));
+        }
+    }
+
+    /** 清除本实例缓存。业务写入通过提交后通知触发。 */
     public void evict(Long productId) {
         if (productId != null) {
-            cache.remove(productId);
+            generation.evict(() -> cache.remove(productId));
         }
     }
 }

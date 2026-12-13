@@ -9,15 +9,24 @@ spring:
     import: "optional:file:./.env[.properties],optional:file:../.env[.properties]"
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/energy_ems}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/energy_ems?callableStatementMode=native&reWriteBatchedInserts=true}
     username: ${DB_USER:energy}
     password: ${DB_PASSWORD:change-me}
+    hikari:
+      # 默认 10 连接需同时服务：遥测冲刷短事务 + 月账单长事务 + 定时任务 + HTTP 请求，
+      # 并发下排队表现为尾延迟毛刺；显式扩池 + 5s fail-fast（饱和即暴露而非挂 30s）
+      maximum-pool-size: 16
+      connection-timeout: 5000
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:change-me}
       database: 0
+      # Lettuce 默认命令超时 60s：挂起式 Redis 故障（黑洞/主从切换）时逐帧阻塞 60s，
+      # 入站线程被占死；2s 快速失败让 redisState 断路器与 isSilenced fail-open 及时生效
+      timeout: 2s
+      connect-timeout: 2s
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -30,8 +39,8 @@ mqtt:
   username: ${MQTT_USERNAME:}
   password: ${MQTT_PASSWORD:}
   topic:
-    telemetry: energy/+/telemetry
-    command-prefix: energy
+    # 第四段兼容真实 Modbus 网关携带的 FC03 起始寄存器地址
+    telemetry: energy/+/telemetry/#
 
 # dev 遥测模拟器：合成演示数据走真实上报管道（TelemetryService→批量落库/在线/告警）
 # 生产严禁开启：伪造遥测会毒化计费与收益输入（prod 已显式 false）
@@ -44,6 +53,19 @@ energy:
     llm:
       base-url: ${AI_LLM_BASE_URL:http://127.0.0.1:3425/v1}
 
+# 日志开关（环境变量即可切换，无需改文件）：
+#   LOG_LEVEL=debug  业务代码 DEBUG（如告警链路节点）
+#   LOG_SQL=debug    打印全部 MyBatis SQL（mapper 包不能按前缀通配，故列成 group）
 logging:
+  group:
+    mapper: >
+      com.energy.ai.strategy.mapper,com.energy.alert.mapper,com.energy.billing.engine.mapper,
+      com.energy.billing.mapper,com.energy.carbon.mapper,com.energy.compute.mapper,
+      com.energy.dashboard.mapper,com.energy.device.lifecycle.mapper,com.energy.device.mapper,
+      com.energy.device.thingmodel.mapper,com.energy.evcs.mapper,com.energy.iot.auth.mapper,
+      com.energy.oneline.mapper,com.energy.report.mapper,com.energy.revenue.mapper,
+      com.energy.site.mapper,com.energy.system.mapper,com.energy.tariff.mapper,
+      com.energy.vpp.mapper,com.energy.workorder.mapper
   level:
-    com.energy: debug
+    com.energy: ${LOG_LEVEL:info}
+    mapper: ${LOG_SQL:info}

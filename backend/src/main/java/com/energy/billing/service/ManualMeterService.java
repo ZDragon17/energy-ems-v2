@@ -31,6 +31,15 @@ public class ManualMeterService {
         if (req.getSiteId() == null || req.getRecordDate() == null || req.getKwh() == null) {
             throw new BusinessException("siteId / recordDate / kwh 不能为空");
         }
+        // 负电量是录入错误（R130 实证：-3 被接受会污染账单/收益装配）；
+        // 0 允许（停机日抄表读数持平合法），上限防御异常巨值
+        if (req.getKwh().signum() < 0) {
+            throw new BusinessException(400, "电量不能为负: " + req.getKwh());
+        }
+        if (req.getKwh().doubleValue() > 1_000_000) {
+            throw new BusinessException(400, "电量异常巨值（>100 万 kWh），请核对录入: " + req.getKwh());
+        }
+        TenantContext.assertSiteVisible(req.getSiteId());
         ManualMeter m = new ManualMeter();
         m.setTenantId(currentTenantId());
         m.setSiteId(req.getSiteId());

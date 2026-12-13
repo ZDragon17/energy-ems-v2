@@ -136,6 +136,10 @@ async function reload() {
     ])
     assets.value = a ?? []
     events.value = e ?? []
+  } catch {
+    // 设备不存在（404，深链敲错 id 等）：就地空态，不产生 unhandled rejection 噪音（R98）
+    assets.value = []
+    events.value = []
   } finally {
     loading.value = false
   }
@@ -221,7 +225,8 @@ async function onScrap() {
 .dd-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   padding: 16px;
 }
 .dd-card-title {

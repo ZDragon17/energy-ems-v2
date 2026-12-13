@@ -46,6 +46,7 @@ public class SystemUserController {
      * @param username 登录名模糊，可空
      * @param nickname 昵称模糊，可空
      * @param phone    手机号模糊，可空
+     * @param includeTenantUsers 平台视角是否包含客户租户账号，默认否（只见平台自身账号）
      * @return 分页用户（不含密码，手机号脱敏）
      */
     @GetMapping
@@ -53,8 +54,10 @@ public class SystemUserController {
                                     @RequestParam(defaultValue = "10") int pageSize,
                                     @RequestParam(required = false) String username,
                                     @RequestParam(required = false) String nickname,
-                                    @RequestParam(required = false) String phone) {
-        return Result.success(userService.pageUsers(pageNum, pageSize, username, nickname, phone));
+                                    @RequestParam(required = false) String phone,
+                                    @RequestParam(defaultValue = "false") boolean includeTenantUsers) {
+        return Result.success(userService.pageUsers(pageNum, pageSize, username, nickname, phone,
+                includeTenantUsers));
     }
 
     /**
@@ -95,6 +98,22 @@ public class SystemUserController {
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         userService.deleteUser(id);
+        return Result.success();
+    }
+
+    /**
+     * 设置用户级菜单覆盖：空列表 = 清空覆盖（继承角色菜单）；非空 = 用户自定义菜单。
+     * 可选项受租户已开通模块过滤（前端按可见菜单树勾选），与模块授权联动。
+     *
+     * @param id  用户ID
+     * @param req 菜单ID列表
+     * @return 无数据
+     */
+    @OpLog(module = "用户管理", action = "设置用户菜单")
+    @PutMapping("/{id}/menus")
+    public Result<Void> setMenus(@PathVariable Long id,
+                                 @RequestBody com.energy.system.dto.AssignMenusReq req) {
+        userService.setUserMenus(id, req.getMenuIds());
         return Result.success();
     }
 }

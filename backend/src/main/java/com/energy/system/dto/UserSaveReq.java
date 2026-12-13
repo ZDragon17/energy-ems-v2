@@ -40,4 +40,10 @@ public class UserSaveReq implements Serializable {
 
     /** 角色ID列表 */
     private List<Long> roleIds;
+
+    /** 用户级菜单覆盖：NULL/空 = 继承角色菜单；非空 = 用户自定义可见菜单（仍受租户模块过滤） */
+    private List<Long> menuIds;
+
+    /** 租户ID（仅超管可指定；非超管强制为本租户，服务层覆盖） */
+    private Long tenantId;
 }

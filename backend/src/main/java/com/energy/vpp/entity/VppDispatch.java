@@ -33,4 +33,7 @@ public class VppDispatch {
 
     /** 备注 */
     private String remark;
+
+    /** 更正冲销标记：TRUE=已通过修订撤销（原行保留可追溯，不物理删除） */
+    private Boolean voided;
 }

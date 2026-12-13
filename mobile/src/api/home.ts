@@ -12,6 +12,8 @@ export interface HomeOverview {
   soc?: number // 储能 SOC %
   socStale?: boolean
   todayChargeKwh?: number // 充电量 kWh
+  /** 最近账单日（yyyy-MM-dd，R79）：今日收益/充电量取自该日而非自然日，页面据此渲染副标注；无账单数据时后端返回 null */
+  dataDate?: string
 }
 
 /** GET /api/revenue/power-curve 最近完整数据日的逐时功率（kW），grid 为负表示上网 */

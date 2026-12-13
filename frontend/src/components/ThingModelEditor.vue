@@ -417,7 +417,7 @@ function saveParams() {
 .tm-empty {
   padding: 16px;
   border: 1px dashed var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
   margin-bottom: 4px;
 }
 .tm-empty p {
@@ -459,7 +459,7 @@ function saveParams() {
   overflow: auto;
   background: var(--bg-hover);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
   font-family: 'JetBrains Mono', Consolas, monospace;
   font-size: 12px;
   color: var(--text-primary);

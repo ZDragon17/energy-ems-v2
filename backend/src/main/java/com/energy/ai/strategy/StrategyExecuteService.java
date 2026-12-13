@@ -3,6 +3,7 @@ package com.energy.ai.strategy;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.ai.strategy.mapper.DispatchStrategyMapper;
 import com.energy.ai.strategy.mapper.StrategyModeMapper;
+import com.energy.common.observability.BusinessMetrics;
 import com.energy.device.entity.DeviceCommandLog;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.entity.ProductTemplate;
@@ -50,6 +51,7 @@ public class StrategyExecuteService {
     private final ProductTemplateMapper productTemplateMapper;
     private final DeviceInstanceMapper deviceInstanceMapper;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final BusinessMetrics metrics;
 
     /** 执行开关：默认 false，验证期仅由测试/手动触发 */
     @Value("${energy.strategy.execute-enabled:false}")
@@ -74,6 +76,7 @@ public class StrategyExecuteService {
             }
             try {
                 executeOne(strategy, hour, owns);
+                metrics.strategyExecuted();
             } catch (Exception e) {
                 log.error("策略执行失败, strategyId={}, siteId={}", strategy.getId(), strategy.getSiteId(), e);
             }
@@ -122,12 +125,14 @@ public class StrategyExecuteService {
     /** 单策略执行：RL 跳过 → 字典/参数合并 → 动作计算 → dry-run 落日志（仅落 owns 命中的 PCS） */
     void executeOne(DispatchStrategy strategy, int hour, Predicate<DeviceInstance> owns) {
         if ("rl".equals(strategy.getStrategyType())) {
+            metrics.strategySkipped("rl");
             log.info("RL 策略暂不走规则执行引擎, strategyId={}, siteId={}", strategy.getId(), strategy.getSiteId());
             return;
         }
         Map<String, Object> params = readParams(strategy.getParamsJson());
         String mode = params.get("mode") == null ? null : String.valueOf(params.get("mode"));
         if (mode == null) {
+            metrics.strategySkipped("no-mode");
             log.warn("active 策略缺少 mode 参数, 跳过: strategyId={}", strategy.getId());
             return;
         }
@@ -135,15 +140,37 @@ public class StrategyExecuteService {
                 .eq(StrategyMode::getCode, mode)
                 .eq(StrategyMode::getEnabled, 1));
         if (modeDef == null) {
+            metrics.strategySkipped("mode-disabled");
             log.warn("策略模式不在字典中或已停用, 跳过: strategyId={}, mode={}", strategy.getId(), mode);
             return;
         }
         ResolvedAction action = resolveAction(mode, mergedParams(modeDef, strategy), hour);
         if (action == null) {
+            metrics.strategySkipped("no-params");
             log.debug("模式无时段参数, 执行引擎暂不产出动作: strategyId={}, mode={}", strategy.getId(), mode);
             return;
         }
         writeDryRunLogs(strategy, mode, action, owns);
+    }
+
+    /**
+     * 执行引擎视角的策略参数（离线评估复用，保证「评估的就是会执行的」）。
+     *
+     * <p>与 {@link #executeOne} 同口径：RL、缺 mode、模式不在字典或已停用的策略不会被执行，返回 null；
+     * 其余返回模式与合并后的动作参数（是否含时段参数由调用方判断）。</p>
+     */
+    Executable executable(DispatchStrategy strategy) {
+        if ("rl".equals(strategy.getStrategyType())) {
+            return null;
+        }
+        Object mode = readParams(strategy.getParamsJson()).get("mode");
+        if (mode == null) {
+            return null;
+        }
+        StrategyMode modeDef = strategyModeMapper.selectOne(new LambdaQueryWrapper<StrategyMode>()
+                .eq(StrategyMode::getCode, String.valueOf(mode))
+                .eq(StrategyMode::getEnabled, 1));
+        return modeDef == null ? null : new Executable(String.valueOf(mode), mergedParams(modeDef, strategy));
     }
 
     /**
@@ -187,6 +214,7 @@ public class StrategyExecuteService {
                         .eq(ProductTemplate::getCategory, "pcs"))
                 .stream().map(ProductTemplate::getId).toList();
         if (pcsProductIds.isEmpty()) {
+            metrics.strategySkipped("no-pcs");
             log.warn("无 PCS 产品模板, 策略动作无落点: strategyId={}, siteId={}", strategy.getId(), strategy.getSiteId());
             return;
         }
@@ -214,6 +242,7 @@ public class StrategyExecuteService {
             cmdLog.setResult("dryRun");
             // 定时调度无登录用户，operatorId 保持 null
             commandLogMapper.insert(cmdLog);
+            metrics.strategyAction(action.action());
         }
         log.info("策略 dry-run 执行完成: strategyId={}, siteId={}, mode={}, action={}, pcs={}",
                 strategy.getId(), strategy.getSiteId(), mode, action.action(), pcsDevices.size());
@@ -272,5 +301,9 @@ public class StrategyExecuteService {
 
     /** 计算结果：动作 + 功率百分比 */
     record ResolvedAction(String action, int powerPct, String mode) {
+    }
+
+    /** 可执行策略：模式编码 + 合并后的动作参数 */
+    record Executable(String mode, Map<String, Object> params) {
     }
 }

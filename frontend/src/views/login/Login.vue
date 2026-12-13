@@ -22,7 +22,7 @@
         </div>
         <el-form ref="formRef" :model="form" :rules="rules" size="large">
           <el-form-item prop="username">
-            <el-input v-model="form.username" placeholder="账号" :prefix-icon="User" />
+            <el-input v-model="form.username" placeholder="账号" :prefix-icon="User" @keyup.enter="onSubmit" />
           </el-form-item>
           <el-form-item prop="password">
             <el-input
@@ -46,11 +46,12 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { User, Lock } from '@element-plus/icons-vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import { useTheme } from '@/composables/useTheme'
 import BrandLogo from '@/components/BrandLogo.vue'
+import { SESSION_EXPIRED_FLAG } from '@/api/request'
 
 const formRef = ref<FormInstance>()
 const form = reactive({ username: '', password: '' })
@@ -73,6 +74,11 @@ const bgStyle = computed(() => {
 })
 
 onMounted(() => {
+  // 会话过期硬跳而来：拦截器无法在跳转前弹提示（页面随即重载），标记转交此处展示
+  if (sessionStorage.getItem(SESSION_EXPIRED_FLAG)) {
+    sessionStorage.removeItem(SESSION_EXPIRED_FLAG)
+    ElMessage.warning('登录已过期，请重新登录')
+  }
   appStore.loadWhiteLabel()
 })
 
@@ -81,17 +87,36 @@ const rules: FormRules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
 }
 
-async function onSubmit() {
-  if (!formRef.value) return
-  await formRef.value.validate()
-  loading.value = true
-  try {
-    await userStore.login(form.username, form.password)
-    router.push((route.query.redirect as string) || '/dashboard')
-  } finally {
-    loading.value = false
+  async function onSubmit() {
+    if (!formRef.value) return
+    await formRef.value.validate()
+    loading.value = true
+    try {
+      await userStore.login(form.username, form.password)
+      // 落地页分流：redirect 优先；admin 优先落 /platform（平台视角），客户按场景分流。
+      // 超管（平台运营方）不被站点级 redirect 拽回客户视角：如此前访问 /dashboard 被守卫踢回登录，
+      // 重登后应固定落平台概览，而非回到工商储站点页；仅平台级路由（/platform /bigscreen /admin/**）才回跳。
+      const redirect = route.query.redirect as string | undefined
+      const scene = userStore.currentScene
+      // 记忆场景命中（上次进过且仍开通）：不再弹选择页，直接回到该场景
+      const sceneRemembered = !!scene && userStore.activeScene === scene.key
+      if (redirect && !userStore.isSuperAdmin) {
+        router.push(redirect)
+      } else if (userStore.isAdmin && userStore.menuPaths.includes('/platform')) {
+        router.push('/platform')
+      } else if (userStore.needsScenePicker && !sceneRemembered) {
+        // 多场景租户首次登录（或上次场景已失效）：先进场景选择页
+        router.push('/scene')
+      } else if (scene) {
+        router.push(scene.home)
+      } else {
+        const { fallbackRoute } = await import('@/router')
+        router.push(fallbackRoute(userStore) ?? '/dashboard')
+      }
+    } finally {
+      loading.value = false
+    }
   }
-}
 </script>
 
 <style scoped>
@@ -103,26 +128,34 @@ async function onSubmit() {
   justify-content: center;
   gap: 20px;
   background:
-    radial-gradient(1200px 500px at 15% -10%, rgb(37 99 235 / 14%), transparent 60%),
-    radial-gradient(900px 420px at 110% 110%, rgb(22 163 74 / 10%), transparent 55%),
+    radial-gradient(1200px 500px at 15% -10%, color-mix(in srgb, var(--brand-600) 10%, transparent), transparent 60%),
+    radial-gradient(900px 420px at 110% 110%, color-mix(in srgb, var(--success-500) 7%, transparent), transparent 55%),
     var(--bg-page);
   padding: 24px;
 }
 .login-panel {
   display: flex;
-  width: 860px;
+  width: 880px;
   max-width: 100%;
-  min-height: 480px;
-  border-radius: 14px;
+  min-height: 500px;
+  border-radius: 20px;
   overflow: hidden;
   border: 1px solid var(--border-base);
   background: var(--bg-card);
-  box-shadow: 0 12px 48px rgb(15 23 42 / 12%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 4%), 0 24px 80px rgb(0 0 0 / 14%);
 }
 .brand-side {
   flex: 1;
-  padding: 48px 40px;
-  background: linear-gradient(160deg, var(--brand-700) 0%, var(--brand-600) 55%, #0ea5e9 130%);
+  padding: 52px 44px;
+  /* 渐变停靠点全部由品牌 token 派生（复审意见：不写死 hex），深蓝起点加深 22%、终点借图表青 */
+  background:
+    radial-gradient(600px 320px at 110% -10%, rgb(255 255 255 / 14%), transparent 60%),
+    linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--brand-700) 78%, black) 0%,
+      var(--brand-600) 52%,
+      color-mix(in srgb, var(--chart-5) 70%, var(--brand-600)) 135%
+    );
   color: #fff;
   display: flex;
   flex-direction: column;
@@ -131,15 +164,16 @@ async function onSubmit() {
   color: #fff;
 }
 .brand-title {
-  margin: 28px 0 0;
-  font-size: 26px;
-  line-height: 1.5;
+  margin: 32px 0 0;
+  font-size: 27px;
+  line-height: 1.45;
   font-weight: 700;
+  letter-spacing: 0.01em;
 }
 .brand-desc {
   margin-top: 12px;
   font-size: 14px;
-  opacity: 0.85;
+  opacity: 0.82;
 }
 .brand-points {
   margin: auto 0 0;
@@ -154,11 +188,11 @@ async function onSubmit() {
 .brand-points li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
 }
 .form-side {
   width: 380px;
-  padding: 48px 40px;
+  padding: 52px 44px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -170,13 +204,17 @@ async function onSubmit() {
   margin-bottom: 28px;
 }
 .form-title {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
 }
 .btn {
   width: 100%;
   margin-top: 8px;
+  height: 42px;
+  font-size: 15px;
+  border-radius: 10px;
 }
 .login-footer {
   color: var(--text-muted);

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.device.mapper.DeviceInstanceMapper">
+
+    <!-- 历史读鉴权专用：含逻辑删除，仍经过租户行级过滤；查不到返回 null。 -->
+    <select id="selectSiteIdIncludingDeleted" resultType="java.lang.Long">
+        <![CDATA[
+        SELECT site_id FROM device_instance WHERE id = #{id}
+        ]]>
+    </select>
+
+    <!-- 上报时刷新设备心跳与在线状态。 -->
+    <update id="refreshHeartbeat">
+        <![CDATA[
+        UPDATE device_instance SET last_heartbeat = #{heartbeat}, status = 'online', update_time = now()
+        WHERE sn = #{sn} AND deleted = 0
+        ]]>
+    </update>
+
+</mapper>

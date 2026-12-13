@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.ocpp.mapper.OcppMessageReceiptMapper">
+
+    <!-- 查缓存响应 payload（NULL 表示尚未处理完或不存在）。 -->
+    <select id="findResponseJson" resultType="java.lang.String">
+        <![CDATA[
+        SELECT response_json FROM ocpp_message_receipt
+        WHERE tenant_id = #{tenantId}
+          AND charge_point_id = #{chargePointId}
+          AND message_id = #{messageId}
+        ]]>
+    </select>
+
+    <!-- 幂等占位：同键只插入一次。 -->
+    <insert id="reserve">
+        <![CDATA[
+        INSERT INTO ocpp_message_receipt
+            (tenant_id, charge_point_id, message_id, action, response_json, create_time)
+        VALUES
+            (#{tenantId}, #{chargePointId}, #{messageId}, #{action}, NULL, now())
+        ON CONFLICT (tenant_id, charge_point_id, message_id) DO NOTHING
+        ]]>
+    </insert>
+
+    <!-- 回填响应 payload；只写一次，防后来者覆盖重放结果。 -->
+    <update id="complete">
+        <![CDATA[
+        UPDATE ocpp_message_receipt SET response_json = #{responseJson}
+        WHERE tenant_id = #{tenantId}
+          AND charge_point_id = #{chargePointId}
+          AND message_id = #{messageId}
+          AND response_json IS NULL
+        ]]>
+    </update>
+
+    <!-- 复审 M-01：dispatch 异常 / complete 失败时释放未完成占位，允许桩用同一 messageId 重试。
+         只删 response_json IS NULL 的 PENDING 行，完成回执不受影响。 -->
+    <delete id="deleteReservation">
+        <![CDATA[
+        DELETE FROM ocpp_message_receipt
+        WHERE tenant_id = #{tenantId}
+          AND charge_point_id = #{chargePointId}
+          AND message_id = #{messageId}
+          AND response_json IS NULL
+        ]]>
+    </delete>
+
+    <!-- 清理过期回执（调度线程调用，无 TenantContext 时行级过滤器旁路=全租户清理）。 -->
+    <delete id="purgeExpired">
+        <![CDATA[
+        DELETE FROM ocpp_message_receipt WHERE create_time < now() - (#{days}::int * interval '1 day')
+        ]]>
+    </delete>
+
+</mapper>

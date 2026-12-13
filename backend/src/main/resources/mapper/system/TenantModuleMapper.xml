@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.system.mapper.TenantModuleMapper">
+
+    <!-- 激活/开通 upsert：GREATEST 保留更长授权，NULL（永久）显式保留，不降级。 -->
+    <insert id="upsertGrant">
+        <![CDATA[
+        INSERT INTO tenant_module (tenant_id, module_code, module_name, enabled, sort, expires_at)
+        VALUES (#{tenantId}, #{moduleCode}, #{moduleName}, 1, #{sort}, #{expiresAt})
+        ON CONFLICT (tenant_id, module_code) DO UPDATE SET
+        enabled = 1,
+        module_name = EXCLUDED.module_name,
+        expires_at = CASE WHEN tenant_module.expires_at IS NULL THEN NULL
+        ELSE GREATEST(tenant_module.expires_at, EXCLUDED.expires_at) END
+        ]]>
+    </insert>
+
+    <!-- 平台开通 upsert（覆写语义，区别于 upsertGrant 的 GREATEST 保留语义）。 -->
+    <insert id="upsertGrantRaw">
+        <![CDATA[
+        INSERT INTO tenant_module (tenant_id, module_code, module_name, enabled, sort, expires_at)
+        VALUES (#{tenantId}, #{moduleCode}, #{moduleName}, 1, 100, #{expiresAt})
+        ON CONFLICT (tenant_id, module_code) DO UPDATE SET
+        enabled = 1,
+        module_name = EXCLUDED.module_name,
+        expires_at = EXCLUDED.expires_at
+        ]]>
+    </insert>
+
+    <!-- 一次拉取租户全部积木行（status 15 次 selectOne N+1 收敛为一次）。 -->
+    <select id="selectByTenantId" resultType="com.energy.system.entity.TenantModule">
+        <![CDATA[
+        SELECT id, tenant_id, module_code, module_name, enabled, sort, expires_at, create_time
+        FROM tenant_module WHERE tenant_id = #{tenantId}
+        ]]>
+    </select>
+
+</mapper>

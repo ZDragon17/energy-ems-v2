@@ -48,7 +48,7 @@
               <el-option
                 v-for="p in products"
                 :key="p.id"
-                :label="`${p.name}${p.model ? ' / ' + p.model : ''}`"
+                :label="`${p.manufacturer ? p.manufacturer + ' · ' : ''}${p.name}${p.model ? ' / ' + p.model : ''}`"
                 :value="p.id"
               />
             </el-select>
@@ -66,6 +66,7 @@
             <el-radio-group v-model="form.protocol">
               <el-radio value="modbus">Modbus</el-radio>
               <el-radio value="mqtt">MQTT</el-radio>
+              <el-radio value="iec104">IEC 60870-5-104</el-radio>
             </el-radio-group>
           </el-form-item>
         </el-form>
@@ -101,7 +102,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import request from '@/api/request'
-import { listProducts, listProductsByCategory, type ProductTemplate } from '@/api/product'
+import { listDeviceTypes, listProducts, listProductsByCategory, type ProductTemplate } from '@/api/product'
 import { listSites, type Site } from '@/api/site'
 import { issueDeviceKey } from '@/api/deviceAuth'
 
@@ -120,10 +121,10 @@ interface CategoryOption {
 
 /** 已知品类的展示名；其余品类用 category 原文展示 */
 const CATEGORY_META: Record<string, { label: string; desc: string }> = {
-  pcs: { label: 'PCS', desc: '储能变流器' },
-  inverter: { label: 'Inverter', desc: '光伏逆变器' },
-  meter: { label: 'Meter', desc: '电表' },
-  charger: { label: 'Charger', desc: '充电桩' }
+  pcs: { label: '储能变流器', desc: 'PCS · 储能充放电控制' },
+  inverter: { label: '光伏逆变器', desc: 'Inverter · 光伏发电接入' },
+  meter: { label: '电表', desc: 'Meter · 计量与关口表' },
+  charger: { label: '充电桩', desc: 'Charger · 直流/交流充电' }
 }
 
 // 兜底四类：产品列表拉取失败/为空时仍可走完向导
@@ -140,8 +141,8 @@ const form = reactive({
   productId: undefined as number | undefined,
   sn: '',
   name: '',
-  // 协议字典来源：后端协议注册中心当前支持的接入协议（modbus/mqtt），后续扩展需同步后端
-  protocol: 'modbus' as 'modbus' | 'mqtt'
+  // 协议字典来源：后端 ProtocolRegistry 已注册的接入协议（modbus/mqtt/iec104），新增协议需同步此处
+  protocol: 'modbus' as 'modbus' | 'mqtt' | 'iec104'
 })
 
 onMounted(async () => {
@@ -151,15 +152,25 @@ onMounted(async () => {
   } catch {
     /* 下拉空态 */
   }
-  // 品类卡由产品模板的 category 去重生成，新增品类无需改前端
+  // 品类卡优先取设备类型字典（V65 平台维护面，admin/device-types）；字典不可用时
+  // 回落「产品 category 去重」，再兜底内置四类——新增品类零前端改动
   try {
-    const all = (await listProducts()) || []
-    const cats = [...new Set(all.map((p) => p.category))].filter(Boolean)
-    if (cats.length) {
-      categoryOptions.value = cats.map((c) => ({ value: c, ...(CATEGORY_META[c] ?? { label: c, desc: '产品分类' }) }))
+    const types = await listDeviceTypes()
+    if (types.length) {
+      categoryOptions.value = types
+        .filter((t) => t.enabled === 1)
+        .map((t) => ({ value: t.code, label: t.name, desc: t.description || '产品分类' }))
     }
   } catch {
-    /* 保留兜底四类 */
+    try {
+      const all = (await listProducts()) || []
+      const cats = [...new Set(all.map((p) => p.category))].filter(Boolean)
+      if (cats.length) {
+        categoryOptions.value = cats.map((c) => ({ value: c, ...(CATEGORY_META[c] ?? { label: c, desc: '产品分类' }) }))
+      }
+    } catch {
+      /* 保留兜底四类 */
+    }
   }
 })
 
@@ -220,7 +231,7 @@ async function copyKey() {
 }
 
 function goDevices() {
-  router.push('/admin/devices')
+  router.push('/asset/devices')
 }
 </script>
 
@@ -228,7 +239,7 @@ function goDevices() {
 .wizard {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
   padding: 24px;
 }
 .step-block {

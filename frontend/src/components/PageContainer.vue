@@ -27,23 +27,26 @@ defineProps<{ title?: string; description?: string }>()
 <style scoped>
 .page-container {
   padding: var(--page-padding);
+  max-width: 1680px;
+  margin: 0 auto;
 }
 .page-head {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 .page-title {
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 650;
   color: var(--text-primary);
-  line-height: 1.4;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
 }
 .page-desc {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   font-size: 13px;
   color: var(--text-secondary);
 }

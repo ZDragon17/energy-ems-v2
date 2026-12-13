@@ -2,23 +2,29 @@ import { test, expect } from '@playwright/test'
 import { login } from './helpers'
 
 /**
- * 充电桩监控：登录后 8 个充电桩卡片渲染。
- *
- * 注：ChargerMonitor.vue 当前使用本地 mock 数据（固定 8 张卡片），
- * 路由 /evcs/chargers 需在 router/index.ts 中注册后本测试方可访问。
+ * 充电桩监控：卡片数量与内容跟随真实接口 /api/dashboard/chargers。
+ * （旧断言"固定 8 张 CD-01~CD-08 卡片"是 mock 时代遗留，数据源 DB 化后失效）
  */
 test.describe('充电桩监控', () => {
-  test('充电桩页面渲染 8 个充电桩卡片', async ({ page }) => {
+  test('充电桩卡片数量与接口返回一致且渲染状态', async ({ page }) => {
     await login(page)
 
-    await page.goto('/evcs/chargers')
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => new URL(res.url()).pathname === '/api/dashboard/chargers'
+        && res.request().method() === 'GET'),
+      page.goto('/evcs/chargers')
+    ])
 
-    // .charger-card 为充电桩卡片根节点（ChargerMonitor.vue 中 v-for 渲染 8 个）
+    // 卡片根节点（ChargerMonitor.vue 中 v-for 渲染）
     const cards = page.locator('.charger-card')
-    await expect(cards).toHaveCount(8)
 
-    // 断言每张卡片显示充电桩编号 CD-01 ~ CD-08
-    await expect(cards.first()).toContainText('CD-01')
-    await expect(cards.nth(7)).toContainText('CD-08')
+    expect(response.ok(), 'chargers 接口应 200').toBeTruthy()
+    const { data: chargers } = (await response.json()) as { data: Array<{ name: string }> }
+    expect(chargers.length, '演示库应含充电桩').toBeGreaterThan(0)
+
+    await expect(cards).toHaveCount(chargers.length)
+    // 每张卡渲染真实桩名与状态胶囊（不编造 CD-xx 编号）
+    await expect(cards.first()).toContainText(chargers[0].name)
+    await expect(cards.first().locator('.s-tag')).toBeVisible()
   })
 })

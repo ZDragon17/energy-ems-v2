@@ -63,7 +63,7 @@
       </el-table-column>
     </ProTable>
 
-    <el-dialog v-model="recalcVisible" title="重算日收益" width="420px">
+    <FormDrawer v-model="recalcVisible" title="重算日收益" :size="420" :loading="recalcing" confirm-text="确认重算" @submit="onRecalc">
       <el-alert
         type="warning"
         :closable="false"
@@ -72,7 +72,7 @@
         description="历史收益数字会变化，属金额口径操作；请确认重算依据（如修复了定价或遥测）。"
         style="margin-bottom: 12px"
       />
-      <el-form label-width="80px">
+      <el-form label-position="top">
         <el-form-item label="站点" required>
           <el-select v-model="recalcForm.siteId" placeholder="选择站点" style="width: 100%">
             <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
@@ -82,11 +82,7 @@
           <el-date-picker v-model="recalcForm.date" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="recalcVisible = false">取消</el-button>
-        <el-button type="warning" :loading="recalcing" @click="onRecalc">确认重算</el-button>
-      </template>
-    </el-dialog>
+    </FormDrawer>
   </div>
 </template>
 
@@ -131,18 +127,24 @@ async function onRecalc() {
     ElMessage.warning('请选择站点与日期')
     return
   }
-  // 两级确认：删除+重写金额数据，明确影响范围
-  await ElMessageBox.confirm(
+  // 两级确认：删除+重写金额数据，明确影响范围。
+  // 复审 R8-P2-6：取消即 reject，兜 .catch 防未处理 Promise 拒绝噪音（BillAdminTab 同款）
+  const confirmed = await ElMessageBox.confirm(
     `即将删除并重写站点 #${recalcForm.siteId} 在 ${recalcForm.date} 的全部日收益记录（套利/需量节省/充电电费/服务费/合计）。此操作不可逆，请确认重算依据（如修复定价/遥测）。`,
     '二次确认：重算日收益',
     { type: 'warning', confirmButtonText: '确认重算', cancelButtonText: '取消' }
-  )
+  ).catch(() => false)
+  if (!confirmed) return
   recalcing.value = true
   try {
     await calculateDailyRevenue({ siteId: recalcForm.siteId, date: recalcForm.date })
     ElMessage.success('重算完成')
     recalcVisible.value = false
     refresh()
+  } catch (e) {
+    // 复审 CT-02：封账月 409（收益不可重写）/超保留期 422 在全局 toast 节流窗口内
+    // 可能被吞，本地兜底显式提示
+    ElMessage.error(e instanceof Error ? e.message : '重算失败，请稍后重试')
   } finally {
     recalcing.value = false
   }

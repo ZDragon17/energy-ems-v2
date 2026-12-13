@@ -1,6 +1,9 @@
 package com.energy.iot.mqtt;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.energy.common.support.CacheGeneration;
+import com.energy.common.support.ClusterSignals;
+import org.springframework.context.event.EventListener;
 import com.energy.device.entity.DeviceInstance;
 import com.energy.device.mapper.DeviceInstanceMapper;
 import lombok.RequiredArgsConstructor;
@@ -41,15 +44,18 @@ public class DeviceProtocolCache {
 
     private final Map<String, Entry> cache = new ConcurrentHashMap<>();
 
-    /**
-     * 查设备协议（未注册/未命中返回 null，调用方走报文自述协议兜底）。
-     *
-     * @param sn 设备序列号
-     * @return 协议编码，未知为 null
-     */
-    public String protocolOf(String sn) {
-        DeviceIdentity identity = identityOf(sn);
-        return identity == null ? null : identity.protocol();
+    private final CacheGeneration generation = new CacheGeneration();
+
+    boolean hasIec104Devices() {
+        return deviceInstanceMapper.selectCount(new LambdaQueryWrapper<DeviceInstance>()
+                .apply("LOWER(protocol) = {0}", "iec104")) > 0;
+    }
+
+    @EventListener
+    public void onClusterEviction(ClusterSignals.Eviction eviction) {
+        if (eviction.cache() == ClusterSignals.Cache.DEVICE) {
+            generation.evict(() -> cache.remove(eviction.key()));
+        }
     }
 
     /**
@@ -70,18 +76,19 @@ public class DeviceProtocolCache {
             }
             cache.remove(sn, hit);
         }
+        long snapshot = generation.snapshot();
         DeviceInstance device = deviceInstanceMapper.selectOne(
                 new LambdaQueryWrapper<DeviceInstance>().eq(DeviceInstance::getSn, sn).last("LIMIT 1"));
-        if (cache.size() > MAX_ENTRIES) {
-            evictExpired(now);
-        }
-        if (device == null) {
-            // 未注册 SN 短负缓存：扫描流量按 30s/SN 的频率打库，而非逐帧
-            cache.put(sn, new Entry(null, now.plus(NEGATIVE_TTL)));
-            return null;
-        }
-        DeviceIdentity identity = new DeviceIdentity(device.getProtocol(), device.getProductId());
-        cache.put(sn, new Entry(identity, now.plus(TTL)));
+        DeviceIdentity identity = device == null ? null : new DeviceIdentity(device.getProtocol(), device.getProductId());
+        Entry fresh = new Entry(identity, now.plus(identity == null ? NEGATIVE_TTL : TTL));
+        generation.storeIfCurrent(snapshot, () -> {
+            if (cache.size() >= MAX_ENTRIES) {
+                evictExpired(now);
+            }
+            if (cache.size() < MAX_ENTRIES || cache.containsKey(sn)) {
+                cache.put(sn, fresh);
+            }
+        });
         return identity;
     }
 

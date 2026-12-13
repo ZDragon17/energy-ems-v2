@@ -2,7 +2,7 @@
  * English locale. Keys mirror zh-CN; missing keys fall back to zh-CN then the key itself.
  */
 export default {
-  'app.title': 'Commercial Energy Management System',
+  'app.title': 'YuanShu Energy Management Platform',
   'app.logout': 'Sign out',
   'app.profile': 'Profile',
 

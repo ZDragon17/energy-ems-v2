@@ -37,20 +37,24 @@
         <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip />
         <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" type="danger" :loading="binding" @click="onRemove(row)">移除</el-button>
+            <el-button size="small" link type="danger" :loading="binding" @click="onRemove(row)">移除</el-button>
           </template>
         </el-table-column>
         <template #empty>
           <el-empty :image-size="64" description="该用户暂无可见站点" />
         </template>
       </el-table>
-      <el-empty v-else description="请先选择用户" :image-size="80" />
+      <el-empty v-else :description="users.length ? '请先选择用户' : '暂无可选用户，请先在用户管理中创建'"
+        :image-size="80">
+        <el-button v-if="!users.length" type="primary" @click="$router.push(isOrg ? '/org/users' : '/admin/users')">去创建用户</el-button>
+      </el-empty>
     </div>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import request from '@/api/request'
@@ -63,6 +67,11 @@ interface UserOption {
   nickname?: string
 }
 
+// 用户-站点绑定双域复用：/org/user-sites = 租户自服务（用户下拉走 org 域，服务层按会话租户分流）；
+// /system/user-sites = 平台全视角（逃生舱路由，菜单已收敛）
+const route = useRoute()
+const isOrg = computed(() => route.path.startsWith('/org'))
+
 const users = ref<UserOption[]>([])
 const userId = ref<number>()
 const allSites = ref<Site[]>([])
@@ -73,7 +82,7 @@ const addSiteId = ref<number>()
 
 onMounted(() => {
   request
-    .get<unknown, { records?: UserOption[] }>('/system/users', { params: { pageNum: 1, pageSize: 200 } })
+    .get<unknown, { records?: UserOption[] }>((isOrg.value ? '/org' : '/system') + '/users', { params: { pageNum: 1, pageSize: 200 } })
     .then((res) => {
       users.value = res.records ?? []
     })
@@ -119,7 +128,13 @@ async function rebind(ids: number[]) {
 
 async function onAdd() {
   if (addSiteId.value == null || !userId.value) return
-  await rebind([...boundIds.value, addSiteId.value])
+  const add = addSiteId.value
+  const addName = unboundSites.value.find((s) => s.id === add)?.name ?? `站点#${add}`
+  // 全量覆盖式绑定确认：提醒本次保存将整体重绑该用户站点集合（第三轮走查 D1）
+  await ElMessageBox.confirm(
+    `将新增站点「${addName}」并重绑该用户站点集合（当前已绑定 ${boundIds.value.length} 个，保存后合计 ${boundIds.value.length + 1} 个）。继续？`,
+    '全量覆盖式绑定确认', { type: 'info', confirmButtonText: '确认绑定', cancelButtonText: '取消' })
+  await rebind([...boundIds.value, add])
   addSiteId.value = undefined
 }
 
@@ -133,7 +148,8 @@ async function onRemove(row: Site) {
 .us-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   padding: 16px;
 }
 .us-toolbar {

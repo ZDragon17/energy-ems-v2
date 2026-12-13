@@ -17,3 +17,8 @@ export function silenceRule(ruleId: number, minutes: number) {
 export function listActiveSilence() {
   return request.get<unknown, number[]>('/alert/silence/active')
 }
+
+/** 提前解除静默（管理员）：不必等 TTL 到期 */
+export function clearSilence(ruleId: number) {
+  return request.post(`/alert/silence/${ruleId}/clear`)
+}

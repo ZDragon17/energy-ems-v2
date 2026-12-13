@@ -12,62 +12,68 @@
       </header>
 
       <main class="bs-body">
-        <!-- 左列：功率曲线 + 峰平谷 -->
-        <section class="bs-col">
-          <div class="bs-card grow">
-            <h3>实时功率 <small>kW · 最近 24 小时</small></h3>
-            <div ref="powerChartRef" class="chart" />
-          </div>
-          <div class="bs-card grow">
-            <h3>峰平谷电量构成 <small>kWh</small></h3>
-            <div ref="touChartRef" class="chart" />
-          </div>
-        </section>
-
-        <!-- 中列：两个仪表 + 收益 -->
-        <section class="bs-col">
-          <div class="bs-card grow">
-            <h3>储能 SOC</h3>
-            <div ref="socChartRef" class="chart" />
-          </div>
-          <div class="bs-card grow">
-            <h3>变压器负荷</h3>
-            <div ref="loadChartRef" class="chart" />
-          </div>
-          <div class="bs-card kpi-card">
-            <h3>今日收益</h3>
-            <div class="big-num">¥ {{ todayRevenue }}</div>
+        <!-- 卡片 = 看板配置（published 布局，无配置回退内置）；内置类型与图表实例一一对应，
+             cptrend 卡为虚拟点位趋势（动态数量） -->
+        <div
+          v-for="card in cards"
+          :key="card.id"
+          class="bs-card bs-abs"
+          :class="{ 'kpi-card': card.type === 'kpi' }"
+          :style="posStyle(card)"
+        >
+          <template v-if="card.type === 'power-curve'">
+            <h3>{{ card.title }} <small>kW · 最近 24 小时</small></h3>
+            <div :ref="setChartEl('power')" class="chart" />
+          </template>
+          <template v-else-if="card.type === 'composition'">
+            <h3>{{ card.title }} <small>kWh</small></h3>
+            <div :ref="setChartEl('tou')" class="chart" />
+          </template>
+          <template v-else-if="card.type === 'soc'">
+            <h3>{{ card.title }}</h3>
+            <div :ref="setChartEl('soc')" class="chart" />
+          </template>
+          <template v-else-if="card.type === 'load'">
+            <h3>{{ card.title }}</h3>
+            <div :ref="setChartEl('load')" class="chart" />
+          </template>
+          <template v-else-if="card.type === 'kpi'">
+            <h3>{{ card.title }}</h3>
+            <div class="big-num">{{ todayRevenue === '--' ? '--' : '¥ ' + todayRevenue }}</div>
             <div class="kpi-sub">今日充电量 {{ todayChargeKwh }} kWh</div>
-          </div>
-        </section>
-
-        <!-- 右列：告警 + 排行 -->
-        <section class="bs-col">
-          <div class="bs-card grow">
-            <h3>实时告警</h3>
+          </template>
+          <template v-else-if="card.type === 'alerts'">
+            <h3>{{ card.title }}</h3>
             <ul class="alert-list">
               <li v-for="a in alerts" :key="a.id" :class="'level-' + a.level">
                 <span class="alert-time">{{ a.time }}</span>{{ a.message }}
               </li>
               <li v-if="!alerts.length" class="level-info empty-row">暂无活动告警</li>
             </ul>
-          </div>
-          <div class="bs-card grow">
-            <h3>站点收益排行 <small>近 7 天</small></h3>
-            <div ref="rankChartRef" class="chart" />
-          </div>
-        </section>
+          </template>
+          <template v-else-if="card.type === 'ranking'">
+            <h3>{{ card.title }} <small>近 7 天</small></h3>
+            <div :ref="setChartEl('rank')" class="chart" />
+          </template>
+          <template v-else-if="card.type === 'cptrend'">
+            <h3>{{ card.title }} <small>虚拟点位</small></h3>
+            <CptTrendCard :card="card" />
+          </template>
+        </div>
       </main>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { subscribeRealtime } from '@/api/realtime'
 import echarts from '@/utils/echarts'
 import type { EChartsOption } from 'echarts'
 import { getOverview, getPowerCurve, getEnergyComposition } from '@/api/revenue'
-import { getPublicWhiteLabel } from '@/api/site'
+import { getDefaultDashboard, parseLayout, type DashCard } from '@/api/dashboardConfig'
+import CptTrendCard from '@/components/CptTrendCard.vue'
 import request from '@/api/request'
 import { useAppStore } from '@/stores/app'
 import { usePolling } from '@/composables/usePageData'
@@ -81,11 +87,13 @@ const DESIGN_W = 1920
 const DESIGN_H = 1080
 
 const appStore = useAppStore()
-/** 默认标题用全局白标 systemName；公开接口拉到配置后再覆盖 */
+const router = useRouter()
+/** 标题用当前会话白标 systemName（登录后读私有白标，租户品牌；匿名仅登录页用公共白标） */
 const systemName = computed(() => appStore.systemName)
 const now = ref('')
-const todayRevenue = ref('0.00')
-const todayChargeKwh = ref('0.00')
+// 初始 '--'：接口失败/首帧未返回时显示无数据，不把「当日零收益」伪装出来（与 SOC 仪表 null→'--' 同口径）
+const todayRevenue = ref('--')
+const todayChargeKwh = ref('--')
 
 interface AlertRow {
   id: number
@@ -98,11 +106,61 @@ const alerts = ref<AlertRow[]>([])
 const totalCount = ref(0)
 const alertCount = computed(() => totalCount.value)
 
-const powerChartRef = ref<HTMLElement>()
-const socChartRef = ref<HTMLElement>()
-const loadChartRef = ref<HTMLElement>()
-const rankChartRef = ref<HTMLElement>()
-const touChartRef = ref<HTMLElement>()
+// ---- 看板卡片（published 布局驱动；无配置回退内置三列） ----
+/** 内置兜底布局：与 V31 种子一致（后端不可用/未发布时大屏不空） */
+const BUILTIN_CARDS: DashCard[] = [
+  { id: 'c1', type: 'power-curve', title: '实时功率', x: 24, y: 96, w: 600, h: 430 },
+  { id: 'c2', type: 'composition', title: '峰平谷电量构成', x: 24, y: 550, w: 600, h: 460 },
+  { id: 'c3', type: 'soc', title: '储能 SOC', x: 648, y: 96, w: 600, h: 270 },
+  { id: 'c4', type: 'load', title: '变压器负荷', x: 648, y: 390, w: 600, h: 270 },
+  { id: 'c5', type: 'kpi', title: '今日收益', x: 648, y: 684, w: 600, h: 326 },
+  { id: 'c6', type: 'alerts', title: '实时告警', x: 1272, y: 96, w: 624, h: 430 },
+  { id: 'c7', type: 'ranking', title: '站点收益排行', x: 1272, y: 550, w: 624, h: 460 }
+]
+const cards = ref<DashCard[]>(BUILTIN_CARDS)
+function posStyle(card: DashCard) {
+  return {
+    position: 'absolute' as const,
+    left: `${card.x}px`,
+    top: `${card.y}px`,
+    width: `${card.w}px`,
+    height: `${card.h}px`
+  }
+}
+
+// 函数式 ref：v-for 内按类型收集图表挂载点（同类型卡片仅一张，由后端布局校验保证）
+const chartEls: Record<string, HTMLElement | null> = {}
+function setChartEl(key: string) {
+  return (el: unknown) => {
+    chartEls[key] = (el as HTMLElement) || null
+  }
+}
+
+let chartsInited = false
+async function initCharts() {
+  const mk = (key: string, option: EChartsOption): echarts.ECharts | null => {
+    const el = chartEls[key]
+    if (!el) {
+      return null
+    }
+    const c = echarts.init(el, 'dark')
+    c.setOption(option)
+    return c
+  }
+  // 重复初始化前先释放旧实例（卡片布局变更会重建 DOM）
+  ;[powerChart, socChart, loadChart, rankChart, touChart].forEach((c) => c?.dispose())
+  powerChart = mk('power', powerOption(
+    Array.from({ length: 24 }, (_, i) => `${i}:00`), new Array(24).fill(0), new Array(24).fill(0)
+  ))
+  socChart = mk('soc', gaugeOption(null, '#4ade80'))
+  loadChart = mk('load', gaugeOption(null, '#fbbf24'))
+  rankChart = mk('rank', rankOption([], []))
+  touChart = mk('tou', touOption([]))
+  chartsInited = true
+  // 图表实例重建后立即回填最新数据（旧值随 dispose 丢失）
+  await loadData()
+  await loadAlerts()
+}
 
 let powerChart: echarts.ECharts | null = null
 let socChart: echarts.ECharts | null = null
@@ -235,7 +293,20 @@ async function loadAlerts() {
   }
 }
 
+// 复审 R5-P2g：防重入——4 接口总耗时超 5s 节流窗时不再并发第二组（setOption 乱序覆盖）
+let loadInFlight = false
+
 async function loadData() {
+  if (loadInFlight) return
+  loadInFlight = true
+  try {
+    await doLoadData()
+  } finally {
+    loadInFlight = false
+  }
+}
+
+async function doLoadData() {
   const [overview, curve, composition, ranking] = await Promise.allSettled([
     getOverview(),
     getPowerCurve(),
@@ -271,39 +342,82 @@ async function loadData() {
   await loadAlerts()
 }
 
+// Esc 退出大屏（投屏惯例：全屏页 Esc = 返回上一页）；大屏页无 header/返回按钮，
+// 键盘是唯一逃生口（R29 实测发现）
+function onEsc(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    void router.back()
+  }
+}
+
 onMounted(() => {
   tick()
   clockTimer = window.setInterval(tick, 1000)
   fitScale()
-  window.addEventListener('resize', fitScale)
+  window.addEventListener('resize', onResize)
+  window.addEventListener('keydown', onEsc)
 
-  const mk = (el: HTMLElement | undefined, option: EChartsOption): echarts.ECharts | null => {
-    if (!el) return null
-    const c = echarts.init(el, 'dark')
-    c.setOption(option)
-    return c
-  }
-  powerChart = mk(powerChartRef.value, powerOption(
-    Array.from({ length: 24 }, (_, i) => `${i}:00`), new Array(24).fill(0), new Array(24).fill(0)
-  ))
-  socChart = mk(socChartRef.value, gaugeOption(null, '#4ade80'))
-  loadChart = mk(loadChartRef.value, gaugeOption(null, '#fbbf24'))
-  rankChart = mk(rankChartRef.value, rankOption([], []))
-  touChart = mk(touChartRef.value, touOption([]))
+  // 大屏路由需登录，白标走 store：已登录读私有（会话租户品牌），竞态/空字段由 store 统一处理
+  void appStore.loadWhiteLabel()
 
-  getPublicWhiteLabel()
-    .then((w) => { appStore.systemName = w?.systemName || appStore.systemName })
-    .catch(() => { /* 用默认标题 */ })
+  // 先按兜底布局初始化，再取发布布局覆盖（配置变更重建图表）
+  void initCharts()
+  getDefaultDashboard()
+    .then((config) => {
+      const layout = parseLayout(config)
+      if (layout) {
+        cards.value = layout.cards
+      }
+    })
+    .catch(() => { /* 回退内置布局 */ })
+})
 
-  void loadData()
+// 布局变化（发布更新/配置加载完成）→ 重建图表实例并回填数据
+watch(cards, () => {
+  void nextTick(() => {
+    void initCharts()
+  })
 })
 
 // 轮询注册保持在 setup 顶层（Vue 生命周期钩子须同步注册，嵌套在 onMounted 内属脆弱写法）
 usePolling(() => void loadData(), 60_000)
 
+// 常驻大屏不刷新页面也要吃到发布更新（R95）：随数据轮询同频复核发布布局，
+// 与当前 cards 序列化一致时不动（避免每分钟无谓重建图表实例）
+async function refreshLayout() {
+  try {
+    const config = await getDefaultDashboard()
+    const layout = parseLayout(config)
+    if (layout && JSON.stringify(layout.cards) !== JSON.stringify(cards.value)) {
+      cards.value = layout.cards
+    }
+  } catch {
+    /* 布局复核失败保持现状，下一轮再试 */
+  }
+}
+usePolling(() => void refreshLayout(), 60_000)
+// SSE 实时刷新信号（遥测冲刷 ≥1s 一次）：推到即重拉，轮询保留为断线降级。
+// 复审 PF-04：tick 节流到 ≥5s——原每 tick 全量重拉 5 接口（后端合计 ~15 SQL + O(设备)
+// Redis 串行点查），7×24 投屏即每屏 5-6 req/s
+let lastTickLoad = 0
+const offRealtime = subscribeRealtime((event) => {
+  if (event !== 'telemetry.tick') return
+  const now = Date.now()
+  if (now - lastTickLoad < 5000) return
+  lastTickLoad = now
+  void loadData()
+})
+
+function onResize() {
+  fitScale()
+  ;[powerChart, socChart, loadChart, rankChart, touChart].forEach((c) => c?.resize())
+}
+
 onBeforeUnmount(() => {
+  offRealtime()
   window.clearInterval(clockTimer)
-  window.removeEventListener('resize', fitScale)
+  window.removeEventListener('resize', onResize)
+  window.removeEventListener('keydown', onEsc)
   ;[powerChart, socChart, loadChart, rankChart, touChart].forEach((c) => c?.dispose())
 })
 </script>
@@ -356,11 +470,8 @@ onBeforeUnmount(() => {
 }
 .bs-time { font-size: 16px; color: #90caf9; font-variant-numeric: tabular-nums; }
 .bs-body {
+  position: relative;
   flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 16px;
-  padding: 16px 0 0;
   min-height: 0;
 }
 .bs-col { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
@@ -374,7 +485,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
 }
-.bs-card.grow { flex: 1; }
+.bs-abs { overflow: hidden; display: flex; flex-direction: column; }
 .bs-card h3 {
   margin: 0 0 8px;
   font-size: 15px;

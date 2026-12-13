@@ -129,7 +129,20 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
         snap.setSchemeCode(scheme.getName());
         snap.setEffectiveDate(scheme.getEffectiveDate());
         snap.setSnapshotJson(serialize(scheme));
-        snapshotMapper.insert(snap);
+        try {
+            snapshotMapper.insert(snap);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 首建并发（00:30 定时 job 与手动补算不同 jobId 可同时到达）：双算 versionNo
+            // 撞 UNIQUE(site_id,version_no)——重读既有快照幂等返回，而非让整个日账单
+            // job 标 failed（无脏数据但徒增失败噪音）
+            log.info("tariff snapshot concurrent create, reusing existing: siteId={} schemeId={}",
+                    siteId, scheme.getId());
+            TariffVersionSnapshot winner = findSchemeSnapshot(siteId, scheme.getId());
+            if (winner != null) {
+                return winner;
+            }
+            throw e;
+        }
         return snap;
     }
 
@@ -171,18 +184,23 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
                     ? null : new BigDecimal(demand.path("pricePerKw").asText());
             return new TariffSnapshotView(mode, periods, steps, demandPrice);
         } catch (Exception e) {
-            throw new BusinessException("费率快照解析失败: " + e.getMessage());
+            throw new BusinessException(500, "费率快照解析失败: " + e.getMessage());
         }
     }
 
     /** 站点专属方案优先，无则回退 siteId=0 默认方案（与 TariffQueryService 同口径） */
+    /**
+     * 复审 G-3：effective_date 为 NULL 视为「长期有效」（恒生效），排序 NULLS LAST——
+     * 与 {@link com.energy.tariff.service.TariffQueryService#findEffectiveScheme} 同口径，
+     * 快照链与实时链对 NULL 生效日的取舍一致。
+     */
     private TariffScheme findEffectiveIncludingDefault(Long siteId, LocalDate onDate) {
         TariffScheme own = schemeMapper.selectList(
                         new LambdaQueryWrapper<TariffScheme>()
                                 .eq(TariffScheme::getSiteId, siteId)
-                                .le(TariffScheme::getEffectiveDate, onDate)
-                                .orderByDesc(TariffScheme::getEffectiveDate)
-                                .last("LIMIT 1"))
+                                .and(w -> w.isNull(TariffScheme::getEffectiveDate)
+                                        .or().le(TariffScheme::getEffectiveDate, onDate))
+                                .last("ORDER BY effective_date DESC NULLS LAST LIMIT 1"))
                 .stream().findFirst().orElse(null);
         if (own != null) {
             return own;
@@ -190,9 +208,9 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
         return schemeMapper.selectList(
                         new LambdaQueryWrapper<TariffScheme>()
                                 .eq(TariffScheme::getSiteId, 0L)
-                                .le(TariffScheme::getEffectiveDate, onDate)
-                                .orderByDesc(TariffScheme::getEffectiveDate)
-                                .last("LIMIT 1"))
+                                .and(w -> w.isNull(TariffScheme::getEffectiveDate)
+                                        .or().le(TariffScheme::getEffectiveDate, onDate))
+                                .last("ORDER BY effective_date DESC NULLS LAST LIMIT 1"))
                 .stream().findFirst().orElse(null);
     }
 
@@ -240,7 +258,7 @@ public class TariffSnapshotService implements TariffSnapshotProvider {
             }
             return objectMapper.writeValueAsString(root);
         } catch (Exception e) {
-            throw new BusinessException("费率快照序列化失败: " + e.getMessage());
+            throw new BusinessException(500, "费率快照序列化失败: " + e.getMessage());
         }
     }
 }

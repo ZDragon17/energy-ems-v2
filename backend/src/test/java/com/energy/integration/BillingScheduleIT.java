@@ -1,88 +1,114 @@
 package com.energy.integration;
 
 import com.energy.billing.service.BillScheduleService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * M3 补强回归：定时计费统一走 BillingJobService 幂等引擎——
- * 调度触发在 billing_job 留痕、同账期重跑复用不重复执行。
- */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "energy.simulator.enabled=false")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-class BillingScheduleIT extends AbstractIT {
+class BillingScheduleIT {
+
+    @DynamicPropertySource
+    static void configureProperties(DynamicPropertyRegistry registry) {
+        AbstractIT.configureProperties(registry);
+        // The scheduler visits all enabled sites. Keep its writes out of the shared test database.
+        String database = "billing_schedule_it";
+        new JdbcTemplate(AbstractIT.POSTGRES.getPostgresDatabase()).execute("CREATE DATABASE " + database);
+        registry.add("spring.datasource.url", () -> AbstractIT.POSTGRES.getJdbcUrl("postgres", database));
+    }
 
     @Autowired
     private BillScheduleService scheduleService;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
-    /**
-     * 日账单调度：触发即建 success 任务并生成账单；同账期再触发复用任务不重跑。
-     */
-    @Test
-    void dailyScheduleRunsThroughIdempotentEngine() {
-        Long siteId = firstEnabledSiteId();
-        LocalDate yesterday = LocalDate.now().minusDays(1);
+    private Long siteId;
+    private String sn;
 
-        scheduleService.generateDailyBills();
-
-        String status = jdbcTemplate.queryForObject(
-                "SELECT status FROM billing_job WHERE job_type='daily_bill' AND site_id=? AND period=?",
-                String.class, siteId, yesterday.toString());
-        assertEquals("success", status, "调度触发应产出 success 幂等任务");
-        Integer bills = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM bill_daily WHERE site_id=? AND bill_date=?",
-                Integer.class, siteId, yesterday);
-        assertTrue(bills != null && bills >= 1, "账单应已生成");
-
-        // 同账期重跑：引擎短路复用（不删不重建账单、不新增任务）
-        scheduleService.generateDailyBills();
-        Integer jobs = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM billing_job WHERE job_type='daily_bill' AND site_id=? AND period=?",
-                Integer.class, siteId, yesterday.toString());
-        assertEquals(1, jobs, "同账期重跑不得新增任务");
+    @BeforeEach
+    void createSiteAndMeter() {
+        assertThat(jdbcTemplate.queryForObject("SELECT current_database()", String.class))
+                .isEqualTo("billing_schedule_it");
+        sn = "IT-SCHEDULE-" + UUID.randomUUID();
+        siteId = jdbcTemplate.queryForObject(
+                "INSERT INTO site(tenant_id,name,type) VALUES (1,?,'factory') RETURNING id", Long.class, sn);
+        Long productId = jdbcTemplate.queryForObject(
+                "INSERT INTO product_template(tenant_id,name,category) VALUES (1,?,'meter') RETURNING id",
+                Long.class, sn);
+        jdbcTemplate.update("""
+                INSERT INTO device_instance(tenant_id,site_id,product_id,sn,name,protocol,status)
+                VALUES (1,?,?,?,?,'mqtt','online')
+                """, siteId, productId, sn, sn);
     }
 
-    /**
-     * 月账单调度：上月全站点汇总，任务逐站点 success。
-     *
-     * <p>月账单完整性校验（assertDailyCoverage）要求整月已过的账期逐日连续覆盖，
-     * 先为每个启用站点造上月全月日账单（仅维度列，金额走列默认 0）。</p>
-     */
+    @Test
+    void dailyScheduleGeneratesOnceThenSkipsExisting() {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        Long schemeId = jdbcTemplate.queryForObject("""
+                INSERT INTO tariff_scheme(tenant_id,site_id,name,mode,effective_date)
+                VALUES (1,?,?,'tou',?) RETURNING id
+                """, Long.class, siteId, sn, yesterday);
+        jdbcTemplate.update("""
+                INSERT INTO tariff_tou_period(scheme_id,period_type,start_time,end_time,price)
+                VALUES (?,'flat','00:00','24:00',0.50)
+                """, schemeId);
+        // One-hour samples span both day boundaries, including the preceding baseline.
+        jdbcTemplate.update("""
+                INSERT INTO device_telemetry(time,device_sn,metric,value)
+                SELECT CAST(? AS date) + h * interval '1 hour', ?, 'importKwh', 1000 + 10 * h
+                FROM generate_series(-1,24) h
+                """, yesterday, sn);
+
+        scheduleService.generateDailyBills();
+
+        assertThat(jobStatus("daily_bill", yesterday.toString())).containsExactly("success");
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT kwh FROM bill_daily WHERE site_id = ? AND bill_date = ? AND status = 'active'
+                """, BigDecimal.class, siteId, yesterday)).isEqualByComparingTo("240");
+
+        scheduleService.generateDailyBills();
+
+        assertThat(jobStatus("daily_bill", yesterday.toString())).containsExactly("success");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM bill_daily WHERE site_id = ? AND bill_date = ?", Integer.class, siteId, yesterday))
+                .isEqualTo(1);
+    }
+
     @Test
     void monthlyScheduleAggregatesLastMonth() {
-        String lastMonth = java.time.YearMonth.now().minusMonths(1).toString();
-        java.time.LocalDate start = java.time.YearMonth.parse(lastMonth).atDay(1);
-        int days = java.time.YearMonth.parse(lastMonth).lengthOfMonth();
-        java.util.List<Long> siteIds = jdbcTemplate.queryForList(
-                "SELECT id FROM site WHERE deleted=0 AND status=1", Long.class);
-        for (Long siteId : siteIds) {
-            for (int i = 0; i < days; i++) {
-                jdbcTemplate.update(
-                        "INSERT INTO bill_daily (site_id, bill_date) VALUES (?, ?) "
-                                + "ON CONFLICT (site_id, bill_date) WHERE status = 'active' DO NOTHING",
-                        siteId, start.plusDays(i));
-            }
-        }
+        YearMonth lastMonth = YearMonth.now().minusMonths(1);
+        jdbcTemplate.update("""
+                INSERT INTO bill_daily(tenant_id,site_id,bill_date,kwh,energy_fee,meter_scope)
+                SELECT 1, ?, CAST(? AS date) + day, 10, 5, json_build_array(CAST(? AS text))::text
+                FROM generate_series(0, ?) day
+                """, siteId, lastMonth.atDay(1), sn, lastMonth.lengthOfMonth() - 1);
 
         scheduleService.generateMonthlyBills();
 
-        Integer successJobs = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM billing_job WHERE job_type='monthly_bill' AND period=? AND status='success'",
-                Integer.class, lastMonth);
-        assertNotNull(successJobs);
-        assertEquals(siteIds.size(), successJobs, "每个启用站点应恰一个月账单任务");
+        assertThat(jobStatus("monthly_bill", lastMonth.toString())).containsExactly("success");
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT total_fee FROM bill_monthly WHERE site_id = ? AND bill_month = ?
+                """, BigDecimal.class, siteId, lastMonth.toString()))
+                .isEqualByComparingTo(BigDecimal.valueOf(5L * lastMonth.lengthOfMonth()));
     }
 
-    private Long firstEnabledSiteId() {
-        return jdbcTemplate.queryForObject(
-                "SELECT id FROM site WHERE deleted=0 AND status=1 ORDER BY id LIMIT 1", Long.class);
+    private List<String> jobStatus(String jobType, String period) {
+        return jdbcTemplate.queryForList("""
+                SELECT status FROM billing_job WHERE job_type = ? AND site_id = ? AND period = ?
+                """, String.class, jobType, siteId, period);
     }
 }

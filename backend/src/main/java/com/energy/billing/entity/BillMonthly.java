@@ -39,6 +39,12 @@ public class BillMonthly {
     /** 总电费 */
     private BigDecimal totalFee;
 
-    /** 状态：generated / confirmed */
+    /** 状态：generated（生成）→ confirmed（客户确认，V79）→ paid（结清，V79） */
     private String status;
+
+    /** 参与汇总的日账单计量范围。存在未记录范围的存量日单时为空。 */
+    private String meterScope;
+
+    /** 已封账时指向锁定的自然月账期。 */
+    private Long billingPeriodId;
 }

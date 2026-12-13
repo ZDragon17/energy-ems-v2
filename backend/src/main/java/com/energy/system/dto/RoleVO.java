@@ -27,6 +27,12 @@ public class RoleVO implements Serializable {
     /** 备注 */
     private String remark;
 
+    /** 所属租户ID（平台全视角区分归属；PLATFORM 全局角色显示平台） */
+    private Long tenantId;
+
+    /** 所属租户名称（平台全视角列表展示用） */
+    private String tenantName;
+
     /** 创建时间 */
     private LocalDateTime createTime;
 }

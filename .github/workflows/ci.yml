@@ -1,16 +1,66 @@
-# EMS 后端 CI：编译 + 单测 + 集成测试（Zonky embedded PG，无需 Docker）
-name: backend-ci
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# EMS 验证与镜像发布
+name: ci
+
+# 覆盖范围（复核 R05）：不加全局 paths 过滤——纯前端/mobile 的 PR 也必须触发
+# 对应检查（此前 paths: ['backend/**'] 会把整条 workflow 限死在后端变更上）
 on:
   push:
     branches: [main]
-    paths: ['backend/**', '.github/workflows/ci.yml']
-  pull_request:
-    paths: ['backend/**', '.github/workflows/ci.yml']
+  pull_request: {}
+
+permissions:
+  contents: read
 
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    # 全量回归在 runner 的回环地址使用独立的 Redis、EMQX 和 Kafka。
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      mqtt:
+        image: emqx/emqx:5.7.2
+        ports:
+          - 127.0.0.1:18887:1883
+        options: >-
+          --health-cmd "/opt/emqx/bin/emqx ctl status"
+          --health-start-period 30s
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 12
+      kafka:
+        image: apache/kafka:3.8.1
+        env:
+          KAFKA_NODE_ID: "1"
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:19292,CONTROLLER://127.0.0.1:19293
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:19292
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@127.0.0.1:19293
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+        ports:
+          - 127.0.0.1:19292:19292
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:19292 --list"
+          --health-start-period 20s
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
 
@@ -21,27 +71,93 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: 编译 + 全量测试（UT+IT，Zonky 进程内 PG）
+      - name: 编译 + 全量测试（含真实 MQTT 和 Kafka）
         working-directory: backend
-        run: mvn -B verify
+        env:
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+          # 无密码 redis：显式置空（覆盖 dev 默认占位 change-me，避免 AUTH 报错）
+          REDIS_PASSWORD: ""
+          CLOSURE_MQTT_BROKER: tcp://127.0.0.1:18887
+          HSCALE_KAFKA_BOOTSTRAP: 127.0.0.1:19292
+        run: mvn -B clean verify
 
-      - name: 上传测试报告
+      - name: 确认 broker 用例均已执行
+        working-directory: backend
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          reports = Path('target/failsafe-reports')
+          for suite in ('SimulatorCommandBrokerIT', 'KafkaBrokerFanoutIT', 'KafkaTelemetryBrokerIT'):
+              path = reports / f'TEST-com.energy.integration.{suite}.xml'
+              if not path.is_file():
+                  raise SystemExit(f'{suite}: missing integration test report')
+              counts = ElementTree.parse(path).getroot().attrib
+              if int(counts['tests']) == 0 or int(counts['skipped']) != 0:
+                  raise SystemExit(f'{suite}: expected executed tests and zero skips, got {counts}')
+              print(f'{suite}: {counts["tests"]} executed')
+          PY
+
+      - name: 汇总测试报告（UT + IT 双份，失败时输出明细）
         if: always()
-        uses: actions/upload-artifact@v4
+        working-directory: backend
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          lines = ["### Backend Test Summary", "", "| Kind | Suites | Tests | Failures | Errors | Skipped |", "|---|---:|---:|---:|---:|---:|"]
+          failed_cases = []
+          for kind, folder in (("UT (Surefire)", "target/surefire-reports"), ("IT (Failsafe)", "target/failsafe-reports")):
+              xmls = sorted(Path(folder).glob("TEST-*.xml"))
+              suites = len(xmls)
+              tests = failures = errors = skipped = 0
+              for xml_path in xmls:
+                  root = ElementTree.parse(xml_path).getroot()
+                  tests += int(root.attrib.get("tests", 0))
+                  failures += int(root.attrib.get("failures", 0))
+                  errors += int(root.attrib.get("errors", 0))
+                  skipped += int(root.attrib.get("skipped", 0))
+                  for tc in root.findall("testcase"):
+                      for tag in ("failure", "error"):
+                          node = tc.find(tag)
+                          if node is not None:
+                              failed_cases.append(
+                                  f"[{kind}] {tc.attrib.get('classname')}#{tc.attrib.get('name')} ({tag}): "
+                                  f"{(node.attrib.get('message') or (node.text or '')[:300]).strip()}"
+                              )
+              row = f"| {kind} | {suites} | {tests} | {failures} | {errors} | {skipped} |"
+              lines.append(row)
+              print(f"{kind}: suites={suites} tests={tests} failures={failures} errors={errors} skipped={skipped}")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          if failed_cases:
+              print("=== Failed / Errored Test Cases ===")
+              for item in failed_cases:
+                  print(" -", item)
+          PY
+
+      - name: 缓存已验证的后端 JAR（供同提交下游 job 加速）
+        uses: actions/cache/save@v4
         with:
-          name: surefire-reports
-          path: backend/target/surefire-reports/
-          retention-days: 7
+          path: backend/target/energy-admin.jar
+          key: ci-energy-admin-jar-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 Node 20
+      - name: 安装 Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -49,6 +165,310 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: 单元测试（vitest）
+        working-directory: frontend
+        run: npm test
+
       - name: 类型检查 + 构建
         working-directory: frontend
         run: npm run build
+
+      - name: 缓存待验证的 Web 产物（供同提交下游 job 加速）
+        uses: actions/cache/save@v4
+        with:
+          path: frontend/dist
+          key: ci-energy-web-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  browser-e2e:
+    runs-on: ubuntu-latest
+    needs: [build-test, frontend]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: energy_ems_e2e
+          POSTGRES_USER: energy
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U energy -d energy_ems_e2e"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 尝试复用同提交已验证后端 JAR（缓存加速）
+        id: jar-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: backend/target/energy-admin.jar
+          key: ci-energy-admin-jar-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-energy-admin-jar-${{ github.sha }}-
+      - name: 尝试复用同提交已验证前端 dist（缓存加速）
+        id: dist-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: frontend/dist
+          key: ci-energy-web-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-energy-web-dist-${{ github.sha }}-
+      - name: 准备后端 JAR（缺缓存时本 job 自构建）
+        run: |
+          if [[ -s backend/target/energy-admin.jar ]]; then
+            echo "复用同提交已验证后端 JAR: $(ls -lh backend/target/energy-admin.jar)"
+          else
+            echo "未命中同提交 JAR 缓存，在 browser-e2e 内自行构建后端 JAR..."
+            mvn -B -f backend/pom.xml package -DskipTests
+          fi
+          test -s backend/target/energy-admin.jar
+      - name: 安装 Web 依赖、准备前端 dist 与 Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          if [[ -s dist/index.html ]]; then
+            echo "复用同提交已构建前端 dist: $(ls -la dist)"
+          else
+            echo "未命中同提交前端 dist 缓存，在 browser-e2e 内自行构建..."
+            npm run build
+          fi
+          test -s dist/index.html
+          npx playwright install --with-deps chromium
+      - name: 运行真实后端浏览器回归
+        env:
+          SPRING_PROFILES_ACTIVE: dev
+          SERVER_ADDRESS: 127.0.0.1
+          DB_URL: jdbc:postgresql://127.0.0.1:5432/energy_ems_e2e
+          DB_USER: energy
+          DB_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          REDIS_HOST: 127.0.0.1
+          REDIS_PASSWORD: ""
+          AI_LLM_BASE_URL: ""
+          ENERGY_SIMULATOR_ENABLED: "false"
+          ENERGY_BILLING_SCHEDULE_ENABLED: "false"
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          java -jar backend/target/energy-admin.jar > backend/e2e-server.log 2>&1 &
+          backend_pid=$!
+          trap 'kill "$backend_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..90}; do
+            kill -0 "$backend_pid"
+            if curl --fail --silent --max-time 2 http://127.0.0.1:8081/actuator/health > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8081/actuator/health
+          echo ""
+          grep -E "Started EnergyEmsApplication|StartupSummary" backend/e2e-server.log || tail -n 10 backend/e2e-server.log
+
+          export E2E_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$E2E_ADMIN_PASSWORD"
+          seeded_admin=$(docker exec -i "$POSTGRES_CONTAINER" psql -XqAt -U energy -d energy_ems_e2e \
+            -v ON_ERROR_STOP=1 -v password="$E2E_ADMIN_PASSWORD" <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS pgcrypto;
+          UPDATE sys_user
+          SET password = crypt(:'password', gen_salt('bf', 10)), password_changed = true
+          WHERE username = 'admin' AND tenant_id = 1 AND deleted = 0
+          RETURNING id;
+          SQL
+          )
+          test -n "$seeded_admin"
+          npm --prefix frontend run test:e2e -- --workers=2
+      - name: 输出失败诊断日志
+        if: failure()
+        run: |
+          if [[ -f backend/e2e-server.log ]]; then
+            echo "=== backend/e2e-server.log (last 200 lines) ==="
+            tail -n 200 backend/e2e-server.log
+          fi
+
+  # 部署链静态门禁（Phase 0.6）：把走查里反复出现的配置漂移做成可证伪检查。
+  # 纯标准库 Python，无额外依赖；本地同命令可跑：python3 scripts/check-deploy-config.py
+  deploy-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 部署链配置门禁
+        run: python3 scripts/check-deploy-config.py
+
+      - name: 容量配置门禁（容量基线参数漂移拦截）
+        run: python3 scripts/check-capacity-config.py
+
+      - name: 异地副本链自检（复制→校验→篡改检出→过期清理，无需 S3）
+        run: bash deploy/replicate-backup.sh --self-test
+
+      - name: 压测探针统计逻辑自检（百分位/断言，无需后端）
+        run: python3 scripts/capacity-probe.py --self-test
+
+      - name: 企业级验收工具自检（影子对账/恢复证据）
+        run: python3 scripts/enterprise-acceptance.py self-test target/enterprise-acceptance-selftest
+
+  # 监控规则校验（R07）：promtool check rules + promtool test rules
+  # 用官方镜像跑，无需 runner 预装 promtool；规则语法与时序语义双验证
+  monitoring-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 拉取 promtool
+        run: docker pull prom/prometheus:v2.53.0
+
+      - name: promtool check rules（语法与表达式校验）
+        run: |
+          docker run --rm --entrypoint /bin/promtool -v "${PWD}/deploy/monitoring:/etc/prometheus:ro" -w /etc/prometheus prom/prometheus:v2.53.0 check rules alerts.yml
+
+      - name: promtool test rules（规则时序语义校验）
+        run: |
+          docker run --rm --entrypoint /bin/promtool -v "${PWD}/deploy/monitoring:/etc/prometheus:ro" -w /etc/prometheus prom/prometheus:v2.53.0 test rules rules-test.yml
+
+  # mobile（复核 R05：此前无 mobile job，H5/小程序构建不在门禁内）
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: 安装依赖
+        working-directory: mobile
+        run: npm ci
+
+      - name: 类型检查
+        working-directory: mobile
+        run: npm run type-check
+
+      - name: H5 构建
+        working-directory: mobile
+        run: npm run build:h5
+
+      - name: 微信小程序构建
+        working-directory: mobile
+        run: npm run build:mp-weixin
+
+  # 所有验证通过后，用已测试的 JAR 构建镜像。
+  docker-image:
+    runs-on: ubuntu-latest
+    needs: [build-test, frontend, browser-e2e, monitoring-rules, mobile, deploy-config]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 尝试复用同提交已验证后端 JAR（缓存加速）
+        id: jar-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: backend/target/energy-admin.jar
+          key: ci-energy-admin-jar-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-energy-admin-jar-${{ github.sha }}-
+
+      - name: 尝试复用同提交已验证前端 dist（缓存加速）
+        id: dist-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: frontend/dist
+          key: ci-energy-web-dist-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ci-energy-web-dist-${{ github.sha }}-
+
+      - name: 按需安装 JDK 21（缺缓存时自构建）
+        if: steps.jar-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: 准备后端 JAR（缺缓存时本 job 自构建）
+        run: |
+          if [[ -s backend/target/energy-admin.jar ]]; then
+            echo "复用同提交已验证后端 JAR: $(ls -lh backend/target/energy-admin.jar)"
+          else
+            echo "未命中同提交 JAR 缓存，在 docker-image 内自行构建后端 JAR..."
+            mvn -B -f backend/pom.xml package -DskipTests
+          fi
+          test -s backend/target/energy-admin.jar
+
+      - name: 按需安装 Node 24（缺缓存时自构建）
+        if: steps.dist-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 准备前端 dist（缺缓存时本 job 自构建）
+        run: |
+          if [[ -s frontend/dist/index.html ]]; then
+            echo "复用同提交已构建前端 dist: $(ls -la frontend/dist)"
+          else
+            echo "未命中同提交前端 dist 缓存，在 docker-image 内自行构建..."
+            npm --prefix frontend ci
+            npm --prefix frontend run build
+          fi
+          test -s frontend/dist/index.html
+
+      # 复审 W4-01：GHCR 仓库引用必须全小写（OCI 规范），github.repository 原样是
+      # ZDragon17/energy-ems——不转写 buildx 直接 invalid reference format，发布 job 永挂
+      - name: 镜像仓库引用小写化
+        run: echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送后端镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: backend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO }}/energy-admin:latest
+            ${{ env.IMAGE_REPO }}/energy-admin:${{ github.sha }}
+
+      # Phase 0.3：前端镜像化——k8s energy-web 不再用 hostPath 绑定开发机路径
+      - name: 构建并推送前端镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPO }}/energy-web:latest
+            ${{ env.IMAGE_REPO }}/energy-web:${{ github.sha }}

@@ -7,10 +7,13 @@
     :title="`${label}：${bizError}`"
   >
     <template #default>
-      <span>请先到</span>
-      <router-link v-if="isAdmin" to="/admin/sites" class="ai-alert-link">站点管理</router-link>
-      <span v-else>站点管理（需管理员）</span>
-      <span>配置收益测算台账。</span>
+      <span>可由管理员到</span>
+      <router-link v-if="isAdmin" to="/asset/devices" class="ai-alert-link">设备管理</router-link>
+      <span v-else>设备管理（需管理员）</span>
+      <span>接入对应采集设备，或到</span>
+      <router-link v-if="isAdmin" to="/asset/sites" class="ai-alert-link">站点台账</router-link>
+      <span v-else>站点台账（需管理员）</span>
+      <span>补全配置后重试。</span>
     </template>
   </el-alert>
   <el-alert v-else-if="failError" type="error" :closable="false" show-icon :title="`${label}加载失败：${failError}`">

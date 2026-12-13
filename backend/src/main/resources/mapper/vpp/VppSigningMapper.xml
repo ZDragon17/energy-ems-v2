@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.energy.vpp.mapper.VppSigningMapper">
+
+    <!-- 行锁读取签约（同一签约上的结算/补录/修订/解约串行化，防止并发漏算）。 -->
+    <select id="selectForUpdate" resultType="com.energy.vpp.entity.VppSigning">
+        <![CDATA[
+        SELECT * FROM vpp_signing WHERE id = #{id} FOR UPDATE
+        ]]>
+    </select>
+
+</mapper>

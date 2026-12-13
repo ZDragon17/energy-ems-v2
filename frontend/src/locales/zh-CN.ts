@@ -3,7 +3,7 @@
  * 首批覆盖全局框架层；页面文案按模块渐进迁移（TECH-DEBT 记录推进节奏）。
  */
 export default {
-  'app.title': '工商业能源管理系统',
+  'app.title': '源枢能源管理平台',
   'app.logout': '退出登录',
   'app.profile': '个人中心',
 

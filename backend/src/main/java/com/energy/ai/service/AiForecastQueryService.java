@@ -31,7 +31,8 @@ import java.util.Map;
  *
  * <p>口径（待业务签字确认）：</p>
  * <ul>
- *   <li>负荷/光伏历史：device_telemetry 电表/逆变器 activePower 按「日 × 小时」AVG 分桶，
+ *   <li>负荷/光伏历史：device_telemetry 按「日 × 小时」先取各设备该小时均值、再跨设备求和
+ *       （站点总负荷=各电表 activePower 之和，站点光伏=各逆变器 pvPower 之和，不做跨表平均），
  *       由 LoadForecaster/PvForecaster 做日型筛选与近期加权；负荷无数据报错而非返回 mock；</li>
  *   <li>光伏预测容量：site.pv_capacity_kw（空=站点未配置光伏容量，报错）；</li>
  *   <li>储能功率：site.storage_power_kw（空=站点未配置储能额定功率，报错）；</li>
@@ -60,64 +61,72 @@ public class AiForecastQueryService {
     public Site mustGetSite(Long siteId) {
         Site site = siteMapper.selectById(siteId);
         if (site == null) {
-            throw new BusinessException("站点不存在: " + siteId);
+            throw new BusinessException(404, "站点不存在: " + siteId);
         }
         return site;
     }
 
     /**
-     * 电表负荷逐日逐小时均值（日 → 小时 → kW），窗口 [from, toExclusive)。
+     * 电表负荷逐日逐小时站点总功率（日 → 小时 → kW），窗口 [from, toExclusive)。
+     *
+     * <p>站点总负荷 = 各电表 activePower 求和（多表计站点即站点总负荷），不是跨表平均值。</p>
      *
      * @throws BusinessException 422：站点无电表或窗口内无负荷遥测
      */
     public Map<LocalDate, Map<Integer, BigDecimal>> loadDailyHourly(Long siteId, LocalDate from, LocalDate toExclusive) {
+        // 站点存在性前置（R135 走查）：assertSiteVisible 对超管全放行，不存在的站点
+        // 会落到下方「没有接入电表设备」的误导性 422——404 才是正确语义
+        mustGetSite(siteId);
         List<String> sns = findSnsByCategory(siteId, "meter");
         if (sns.isEmpty()) {
-            throw new BusinessException(422, "站点无电表设备，无法预测负荷: siteId=" + siteId);
+            throw new BusinessException(422, "该站点还没有接入电表设备");
         }
-        Map<LocalDate, Map<Integer, BigDecimal>> daily = dailyHourlyAvg(sns, from, toExclusive,
-                "activePower", "activePower");
+        Map<LocalDate, Map<Integer, BigDecimal>> daily = dailyHourlySiteSum(sns, from, toExclusive,
+                "activePower");
         if (daily.isEmpty()) {
-            throw new BusinessException(422, "站点近期无负荷遥测数据，无法预测: siteId=" + siteId);
+            throw new BusinessException(422, "该站点近期没有负荷上报数据，暂无法预测");
         }
         return daily;
     }
 
     /**
-     * 光伏逆变器出力逐日逐小时均值；站点无逆变器或无数据返回空 Map（调用方退回理论曲线）。
+     * 光伏逆变器出力逐日逐小时站点总功率（各逆变器 pvPower 求和）；站点无逆变器或无数据返回空 Map
+     * （调用方退回理论曲线）。
      */
     public Map<LocalDate, Map<Integer, BigDecimal>> pvDailyHourly(Long siteId, LocalDate from, LocalDate toExclusive) {
         List<String> sns = findSnsByCategory(siteId, "inverter");
         return sns.isEmpty() ? Map.of()
-                : dailyHourlyAvg(sns, from, toExclusive, "pvPower", "activePower");
+                : dailyHourlySiteSum(sns, from, toExclusive, "pvPower");
     }
 
     /**
-     * 功率按 (日, 小时) 分桶求 AVG；参数序与占位符一致：IN(sns...) → time >= → time <。
-     * 逆变器物模型指标是 pvPower（其余品类 activePower），两个都取避免历史断档。
+     * 站点级功率按 (日, 小时) 分桶：子查询先按设备求该小时均值（同一设备小时内多点采样取均值），
+     * 外层再按分桶对设备求和 —— 多表计/多逆变器站点得到的是站点总量，而非"各表平均值"。
+     *
+     * <p>参数序与占位符一致：IN(sns...) → time >= → time < → metric。</p>
      */
-    private Map<LocalDate, Map<Integer, BigDecimal>> dailyHourlyAvg(List<String> sns, LocalDate from,
-                                                                    LocalDate toExclusive, String metricA,
-                                                                    String metricB) {
+    private Map<LocalDate, Map<Integer, BigDecimal>> dailyHourlySiteSum(List<String> sns, LocalDate from,
+                                                                        LocalDate toExclusive, String metric) {
         String placeholders = String.join(",", sns.stream().map(s -> "?").toList());
-        Object[] params = new Object[sns.size() + 4];
+        Object[] params = new Object[sns.size() + 3];
         System.arraycopy(sns.toArray(), 0, params, 0, sns.size());
         params[sns.size()] = from.atStartOfDay();
         params[sns.size() + 1] = toExclusive.atStartOfDay();
-        params[sns.size() + 2] = metricA;
-        params[sns.size() + 3] = metricB;
+        params[sns.size() + 2] = metric;
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT CAST(time AS DATE) AS dd, EXTRACT(HOUR FROM time) AS hh, AVG(value) AS avg_power "
+                "SELECT dd, hh, SUM(dev_avg) AS site_power FROM ("
+                        + "SELECT device_sn, CAST(time AS DATE) AS dd, EXTRACT(HOUR FROM time) AS hh, AVG(value) AS dev_avg "
                         + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
-                        + "AND time >= ? AND time < ? AND metric IN (?, ?) "
-                        + "GROUP BY CAST(time AS DATE), EXTRACT(HOUR FROM time)",
+                        + "AND time >= ? AND time < ? AND metric = ? "
+                        + "GROUP BY device_sn, CAST(time AS DATE), EXTRACT(HOUR FROM time)"
+                        + ") t GROUP BY dd, hh",
                 params);
         Map<LocalDate, Map<Integer, BigDecimal>> daily = new HashMap<>();
         for (Map<String, Object> row : rows) {
             LocalDate d = ((java.sql.Date) row.get("dd")).toLocalDate();
             int h = ((Number) row.get("hh")).intValue();
             daily.computeIfAbsent(d, k -> new HashMap<>())
-                    .put(h, BigDecimal.valueOf(((Number) row.get("avg_power")).doubleValue()));
+                    .put(h, BigDecimal.valueOf(((Number) row.get("site_power")).doubleValue()));
         }
         return daily;
     }
@@ -129,7 +138,7 @@ public class AiForecastQueryService {
      */
     public BigDecimal pvCapacityKw(Site site) {
         if (site.getPvCapacityKw() == null) {
-            throw new BusinessException(422, "站点未配置光伏容量: siteId=" + site.getId());
+            throw new BusinessException(422, "请先在站点台账中填写光伏装机容量");
         }
         return site.getPvCapacityKw();
     }
@@ -141,7 +150,7 @@ public class AiForecastQueryService {
      */
     public BigDecimal storagePowerKw(Site site) {
         if (site.getStoragePowerKw() == null) {
-            throw new BusinessException(422, "站点未配置储能额定功率: siteId=" + site.getId());
+            throw new BusinessException(422, "请先在站点台账中填写储能额定功率");
         }
         return site.getStoragePowerKw();
     }
@@ -150,14 +159,22 @@ public class AiForecastQueryService {
      * 生效方案 TOU 谷/峰窗口（谷=最低价多段、峰=最高价）；无方案/无时段报错。
      */
     public DispatchOptimizer.TouWindow touWindow(Long siteId) {
+        return DispatchOptimizer.resolveWindow(effectiveTouPeriods(siteId));
+    }
+
+    /**
+     * 生效方案的 TOU 时段原始列表（谷峰窗口与逐小时电价都由它推导，一次读取保证两者同源）。
+     *
+     * @throws BusinessException 422：站点未配置生效费率方案
+     */
+    public List<TariffTouPeriod> effectiveTouPeriods(Long siteId) {
         TariffScheme scheme = tariffQueryService.findEffectiveScheme(siteId);
         if (scheme == null) {
-            throw new BusinessException(422, "站点未配置生效费率方案，无法生成充放电计划: siteId=" + siteId);
+            throw new BusinessException(422, "请先为该站点绑定生效中的电价方案");
         }
-        List<TariffTouPeriod> periods = periodMapper.selectList(
+        return periodMapper.selectList(
                 new LambdaQueryWrapper<TariffTouPeriod>()
                         .eq(TariffTouPeriod::getSchemeId, scheme.getId()));
-        return DispatchOptimizer.resolveWindow(periods);
     }
 
     /**

@@ -35,6 +35,9 @@ public class TariffScheme {
     /** 生效日期 */
     private LocalDate effectiveDate;
 
+    /** 1=平台电价模板（site_id 为空，仅平台侧维护）；0=站点方案（客户引用/自建） */
+    private Integer isTemplate;
+
     /** 逻辑删除 */
     @TableLogic
     private Integer deleted;

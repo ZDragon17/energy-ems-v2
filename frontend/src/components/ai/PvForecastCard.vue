@@ -25,7 +25,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
+import type { ECharts } from '@/utils/echarts'
 import AiSiteSelect from './AiSiteSelect.vue'
 import AiErrorAlert from './AiErrorAlert.vue'
 import { useSiteScopedLoad } from './useSiteScopedLoad'
@@ -45,7 +46,7 @@ const basisLabel = computed(() =>
   result.value ? (BASIS_LABELS[result.value.basis] || result.value.basis) : '')
 
 const chartEl = ref<HTMLElement>()
-let chart: echarts.ECharts | null = null
+let chart: ECharts | null = null
 
 onMounted(() => {
   watch(siteId, (id) => void load.load(id))
@@ -92,7 +93,8 @@ onBeforeUnmount(() => {
 .ai-card {
   background: var(--bg-card);
   border: 1px solid var(--border-base);
-  border-radius: var(--card-radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
   padding: 16px;
 }
 .card-head {

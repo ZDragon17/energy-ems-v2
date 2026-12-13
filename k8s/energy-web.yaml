@@ -1,0 +1,65 @@
+# 前端 Nginx 静态站：Deployment + Service
+# dist 已内嵌进 CI 构建的前端镜像（ghcr.io/<repo>/energy-web）；nginx 配置仍由
+# configmap-web-nginx.yaml 挂载（upstream 指向 energy-admin Service 的 8080 端口）。
+# 回滚到本机调试形态：把 web-dist 卷改回 hostPath（见 git 历史），仅限开发机。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: energy-web
+  namespace: energy-ems
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: energy-web
+  template:
+    metadata:
+      labels:
+        app: energy-web
+    spec:
+      containers:
+        - name: energy-web
+          # CI 构建并推送；本地可替换为 :latest 自建（frontend/Dockerfile）
+          image: ghcr.io/zdragon17/energy-ems/energy-web:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+      volumes:
+        - name: nginx-conf
+          configMap:
+            name: energy-web-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: energy-web
+  namespace: energy-ems
+spec:
+  selector:
+    app: energy-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      protocol: TCP
+  type: NodePort
+  # nodePort 不指定时由 K8s 分配（30000-32767）；
+  # 生产经 Ingress 暴露，NodePort 仅供调试

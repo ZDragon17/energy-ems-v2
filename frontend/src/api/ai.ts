@@ -68,6 +68,8 @@ function aiGet<T>(url: string, siteId: number): Promise<T> {
   return request
     .get<unknown, unknown>(url, {
       params: { siteId },
+      // 422 业务错误现在带真实 HTTP 状态：放行进成功分支，交给 markBusinessError 改写后由 unwrap 抛 AiBusinessError
+      validateStatus: (status: number) => (status >= 200 && status < 300) || status === 422,
       // 保留 axios 默认的 JSON 解析，再追加业务错误改写
       transformResponse: [
         ...(axios.defaults.transformResponse as AxiosResponseTransformer[]),

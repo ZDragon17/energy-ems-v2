@@ -1,4 +1,10 @@
 {
+  "easycom": {
+    "autoscan": true,
+    "custom": {
+      "^uni-(.*)": "@dcloudio/uni-ui/lib/uni-$1/uni-$1.vue"
+    }
+  },
   "pages": [
     {
       "path": "pages/home/home",
@@ -10,25 +16,29 @@
     {
       "path": "pages/device/list",
       "style": {
+        "enablePullDownRefresh": true,
         "navigationBarTitleText": "设备"
       }
     },
     {
       "path": "pages/device/detail",
       "style": {
-        "navigationBarTitleText": "设备详情"
+        "navigationBarTitleText": "设备详情",
+        "enablePullDownRefresh": true
       }
     },
     {
       "path": "pages/revenue/report",
       "style": {
+        "enablePullDownRefresh": true,
         "navigationBarTitleText": "收益"
       }
     },
     {
       "path": "pages/alert/list",
       "style": {
-        "navigationBarTitleText": "告警"
+        "navigationBarTitleText": "告警",
+        "enablePullDownRefresh": true
       }
     },
     {
@@ -49,12 +59,12 @@
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "户用能源管理",
     "navigationBarBackgroundColor": "#FFFFFF",
-    "backgroundColor": "#F5F6F8"
+    "backgroundColor": "#F5F5F7"
   },
   "tabBar": {
-    "color": "#7A7E83",
-    "selectedColor": "#1aad19",
-    "borderStyle": "black",
+    "color": "#8e8e93",
+    "selectedColor": "#0071e3",
+    "borderStyle": "white",
     "backgroundColor": "#FFFFFF",
     "list": [
       {

@@ -42,4 +42,7 @@ public class VppSigning {
 
     /** 状态：signed / terminated */
     private String status;
+
+    /** 解约生效日：自该日 00:00 起无效（最后有效日=该日前一天）；NULL=未登记或历史终止日待核实 */
+    private LocalDate terminationEffectiveDate;
 }

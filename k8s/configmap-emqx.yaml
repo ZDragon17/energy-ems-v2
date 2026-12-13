@@ -1,0 +1,79 @@
+# EMQX 配置文件（与 docker-compose 挂载的 deploy/emqx/* 同源）。
+# 说明：EMQX 5 镜像默认 /opt/emqx/etc/emqx.conf 为空壳，直接覆盖会丢 base 配置，
+# 故 emqx.conf 保留默认 base 三行 + include 片段。
+# 注意：authn/authz 回调 URL 与 deploy/emqx/emqx-auth.hocon 同源，指向容器端口 8082——
+# K8s 中 energy-admin Service port 8080 → targetPort 8082，Service 名解析到 ClusterIP，
+# 端口需用 Service 暴露的 8080；此处与 compose 差异仅此一处（见 README「说明」）。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: emqx-config
+  namespace: energy-ems
+data:
+  emqx.conf: |
+    ## EMQX 主配置：include 认证/授权片段（deploy/emqx/emqx-auth.hocon）。
+    ## 容器镜像默认 /opt/emqx/etc/emqx.conf 为空壳，直接覆盖会丢 base 配置，
+    ## 故这里保留 EMQX 5 的默认 base 三行 + include。
+
+    node {
+      data_dir = "/opt/emqx/data"
+    }
+
+    # 显式报文上限：与后端 mqtt.max-packet-bytes（默认 64KB）对齐
+    mqtt {
+      max_packet_size = 64KB
+    }
+
+    include "/opt/emqx/etc/emqx-auth.hocon"
+  emqx-auth.hocon: |
+    # EMQX 5 设备认证/授权配置：对接 energy-admin 的 HTTP 回调（EmqxHookController）。
+    #
+    # 设备连接约定：username = 设备 SN，password = 设备 API-Key（平台「设备 → 接入密钥」签发，ak_ 前缀）。
+    #   - 设备只能发布 energy/{SN}/telemetry、订阅 energy/{SN}/command；
+    #   - 平台订阅连接使用 MQTT_USERNAME / MQTT_PASSWORD（energy-admin 的 mqtt.username/password），以超级用户放行。
+    #
+    # 启用方式（任选其一，均属部署变更，上线前须评审）：
+    #   1. 挂载为 /opt/emqx/etc/emqx.conf 的 include 片段，或把下面两段并入 emqx.conf；
+    #   2. 在 Dashboard「访问控制」中按相同参数手工创建 HTTP 认证器与 HTTP 授权源。
+    # url 中的主机名按部署调整（docker-compose 内为 energy-admin:8082；K8s Service 暴露 8080）。
+
+    authentication = [
+      {
+        mechanism = password_based
+        backend = http
+        enable = true
+        method = post
+        url = "http://energy-admin:8080/api/device-auth/emqx/authn"
+        headers { "content-type" = "application/json" }
+        body {
+          username = "${username}"
+          password = "${password}"
+          clientid = "${clientid}"
+        }
+        request_timeout = 5s
+      }
+    ]
+
+    authorization {
+      # 回调未命中时拒绝（默认 allow 会让授权形同虚设）
+      no_match = deny
+      # 越权发布/订阅直接断开连接，便于在 broker 日志中暴露伪造行为
+      deny_action = disconnect
+      cache { enable = true, max_size = 32, ttl = 1m }
+      sources = [
+        {
+          type = http
+          enable = true
+          method = post
+          url = "http://energy-admin:8080/api/device-auth/emqx/authz"
+          headers { "content-type" = "application/json" }
+          body {
+            username = "${username}"
+            clientid = "${clientid}"
+            topic = "${topic}"
+            action = "${action}"
+          }
+          request_timeout = 5s
+        }
+      ]
+    }

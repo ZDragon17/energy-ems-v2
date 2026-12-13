@@ -28,4 +28,21 @@ public interface IAuthService {
      * @return 当前用户
      */
     CurrentUserVO me();
+
+    /**
+     * 修改当前登录用户密码（个人中心；校验原密码，新密码至少 6 位）。
+     *
+     * @param oldPassword 原密码
+     * @param newPassword 新密码
+     */
+    void changePassword(String oldPassword, String newPassword);
+
+    /**
+     * 更新当前登录用户个人信息（个人中心；null 字段不更新）。
+     *
+     * @param nickname 昵称（可空）
+     * @param phone    手机号（可空）
+     * @param email    邮箱（可空）
+     */
+    void updateProfile(String nickname, String phone, String email);
 }

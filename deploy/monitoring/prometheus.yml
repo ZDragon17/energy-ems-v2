@@ -1,0 +1,31 @@
+# =============================================================
+# EMS 监控抓取配置（R07）
+#
+# 抓取面：energy-admin 的 actuator prometheus 端点（/actuator/prometheus）。
+# 生产默认仅暴露 health（application-prod.yml），启用监控需显式放开 prometheus
+# 端点——见 deploy/monitoring/README.md「生产接入」一节（管理端点不公网暴露，
+# 由 compose 内网 + 网关 ACL 约束）。
+#
+# 本地复现：docker compose --profile monitoring up -d prometheus
+# =============================================================
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: energy-ems-local
+
+rule_files:
+  # 告警规则（R07 最小告警集：遥测丢弃/Redis 写失败/水位持续升高/计费失败/策略异常）
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: energy-admin
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['energy-admin:8082']
+        labels:
+          service: energy-admin
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
