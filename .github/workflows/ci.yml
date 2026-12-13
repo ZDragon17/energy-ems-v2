@@ -102,21 +102,24 @@ jobs:
 
       - name: 上传测试报告（UT + IT 双份，复核 R05）
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
           path: |
             backend/target/surefire-reports/*.xml
             backend/target/failsafe-reports/*.xml
-          retention-days: 1
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: 保存已验证的后端产物
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: energy-admin-jar
           path: backend/target/energy-admin.jar
-          if-no-files-found: error
-          retention-days: 1
+          if-no-files-found: ignore
+          retention-days: 3
           compression-level: 9
 
   frontend:
@@ -144,12 +147,13 @@ jobs:
         run: npm run build
 
       - name: 保存待验证的 Web 产物
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: energy-web-dist
           path: frontend/dist
-          if-no-files-found: error
-          retention-days: 1
+          if-no-files-found: ignore
+          retention-days: 3
           compression-level: 9
 
   browser-e2e:
@@ -243,13 +247,15 @@ jobs:
           npm --prefix frontend run test:e2e -- --workers=2
       - name: 上传失败诊断
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: browser-e2e-diagnostics
           path: |
             backend/e2e-server.log
             frontend/test-results/
-          retention-days: 1
+          if-no-files-found: ignore
+          retention-days: 3
           compression-level: 9
 
   # 部署链静态门禁（Phase 0.6）：把走查里反复出现的配置漂移做成可证伪检查。

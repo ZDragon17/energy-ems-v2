@@ -57,7 +57,7 @@ jobs:
         with:
           name: security-scan-report
           path: ./
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: ignore
 
   # 2) 依赖许可与 SBOM（每个 job 产出一次，不重复上传大产物）
@@ -112,7 +112,8 @@ jobs:
         with:
           name: sbom
           path: sbom.json
-          retention-days: 1
+          if-no-files-found: ignore
+          retention-days: 3
 
   # 3) 依赖许可证合规（禁止未批准的高风险许可证）
   license-audit:

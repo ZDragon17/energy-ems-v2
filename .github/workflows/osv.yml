@@ -61,5 +61,5 @@ jobs:
         with:
           name: osv-report
           path: osv-summary.json
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: ignore
