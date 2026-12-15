@@ -12,7 +12,7 @@
 
     <!-- 4 个数据卡片：口径见 api/home.ts；Stale 表示非今日数据 -->
     <view v-else class="grid">
-      <view v-for="m in kpiCards" :key="m.label" class="grid-item card">
+      <view v-for="m in kpiCards" :key="m.label" class="grid-item card" @tap="goKpi(m.label)">
         <view class="kpi-top">
           <text class="grid-label">{{ m.label }}</text>
           <view class="kpi-icon" :class="m.tone">
@@ -93,6 +93,16 @@ const today = new Date().toLocaleDateString('zh-CN', {
   day: 'numeric',
   weekday: 'long'
 })
+
+/** KPI → 下一步：收益去报表，设备/SOC 去设备列表，告警去告警中心 */
+function goKpi(label: string) {
+  const url = label === '今日收益' || label === '今日充电量'
+    ? '/pages/revenue/report'
+    : label === '告警中心'
+      ? '/pages/alert/list'
+      : '/pages/device/list'
+  uni.switchTab({ url })
+}
 
 const loading = ref(false)
 const overview = ref<HomeOverview>({})

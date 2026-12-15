@@ -22,6 +22,10 @@
       </view>
       <view v-if="a.expanded" class="detail">
         <text class="detail-text">指标 {{ a.metric || '-' }} = {{ a.value ?? '-' }}</text>
+        <view class="flex-row detail-nav">
+          <text class="text-secondary">站点 {{ a.siteId ? '#' + a.siteId : '未知' }}</text>
+          <text v-if="a.deviceId" class="mark-read" @tap.stop="openDevice(a.deviceId)">查看设备 ›</text>
+        </view>
         <!-- ack/转工单后端为 SUPER_ADMIN|admin 角色门：普通用户隐藏（点了必 403） -->
         <view class="flex-row">
           <text
@@ -132,6 +136,10 @@ function statusChip(status: string): string {
 
 function toggle(a: AlertVM) {
   a.expanded = !a.expanded
+}
+
+function openDevice(id: number) {
+  uni.navigateTo({ url: `/pages/device/detail?id=${id}` })
 }
 
 async function onAck(a: AlertVM) {
