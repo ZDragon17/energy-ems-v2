@@ -351,6 +351,7 @@ public class AlertRuleService {
         r.setMessageTpl(t.getMessageTpl());
         r.setName(t.getName());
         r.setEnabled(1);
+        r.setAutoWorkOrder(false);
         r.setIsTemplate(0);
         // 模板指标暂无来源只提示不阻断（与 create/update 同口径，复审 P1-11）
         if (!metricHasSource(siteId, null, r.getMetric())) {
@@ -591,6 +592,9 @@ public class AlertRuleService {
         r.setMessageTpl(req.getMessageTpl());
         r.setName(req.getName());
         r.setEnabled(req.getEnabled() == null ? 1 : req.getEnabled());
+        if (req.getAutoWorkOrder() != null || r.getId() == null) {
+            r.setAutoWorkOrder(Boolean.TRUE.equals(req.getAutoWorkOrder()));
+        }
     }
 
     private static Long currentTenantId() {

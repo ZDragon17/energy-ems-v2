@@ -36,4 +36,6 @@ public class AlertRuleRequest {
 
     /** 是否启用 */
     private Integer enabled;
+
+    private Boolean autoWorkOrder;
 }
