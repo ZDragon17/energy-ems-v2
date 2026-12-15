@@ -7,13 +7,15 @@
       <template #search>
         <div v-if="selected.length && canOperate" class="batch-bar">
           <span class="batch-count">已选 {{ selected.length }} 条（仅活动/已确认可恢复）</span>
-          <el-button size="small" type="success" plain :loading="batchLoading" @click="onBatchRecover">
-            批量恢复
-          </el-button>
+          <el-button size="small" type="success" plain :loading="batchLoading" @click="onBatchRecover">批量恢复</el-button>
+          <el-button v-if="userStore.modules.includes('workorder')" size="small" type="warning" plain @click="onBatchTransfer">批量转工单</el-button>
         </div>
         <el-select v-if="isSuperAdmin" v-model="tenantId" placeholder="全部租户" clearable filterable
           style="width: 160px" @change="refresh">
           <el-option v-for="t in tenants" :key="t.id" :label="t.name" :value="t.id" />
+        </el-select>
+        <el-select v-model="siteFilter" filterable clearable placeholder="全部站点" style="width: 180px" @change="refresh">
+          <el-option v-for="s in sites" :key="s.id" :label="s.name" :value="s.id" />
         </el-select>
         <el-select v-model="level" placeholder="全部级别" clearable style="width: 140px" @change="refresh">
           <el-option label="紧急" value="urgent" />
@@ -32,8 +34,17 @@
       <el-table-column type="selection" width="42" :selectable="selectableRow" />
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="message" label="告警内容" min-width="260" show-overflow-tooltip />
-      <el-table-column label="设备" width="170">
-        <template #default="{ row }">{{ deviceName(row.deviceId) }}</template>
+      <el-table-column label="设备" min-width="150" show-overflow-tooltip>
+        <template #default="{ row }">
+          <el-button v-if="row.deviceId" link type="primary" @click="openDevice(row.deviceId)">{{ deviceName(row.deviceId) }}</el-button>
+          <span v-else>--</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="站点" min-width="140" show-overflow-tooltip>
+        <template #default="{ row }">
+          <el-button v-if="row.siteId" link type="primary" @click="openSite(row.siteId)">{{ siteName(row.siteId) }}</el-button>
+          <span v-else>--</span>
+        </template>
       </el-table-column>
       <el-table-column label="级别" width="90">
         <template #default="{ row }">
@@ -120,9 +131,20 @@ async function onExport() {
 }
 
 /** 超管租户下钻（后端 /api/alert/records 支持 tenantId 参数；列表默认按会话租户过滤） */
+import { useRoute } from 'vue-router'
+import { listSites, type Site } from '@/api/site'
 const isSuperAdmin = userStore.isSuperAdmin
 const tenantId = ref<number | undefined>()
 const tenants = ref<{ id: number; name: string }[]>([])
+const route = useRoute()
+const siteFilter = ref<number | undefined>(route.query.siteId ? Number(route.query.siteId) : undefined)
+const sites = ref<Site[]>([])
+listSites({ pageNum: 1, pageSize: 500 })
+  .then((res) => { sites.value = res.records ?? res.list ?? [] })
+  .catch(() => { sites.value = [] })
+function siteName(id: number) { return sites.value.find((s) => s.id === id)?.name ?? `站点 #${id}` }
+function openSite(id: number) { void router.push(`/sites/${id}`) }
+function openDevice(id: number) { void router.push(`/devices/${id}`) }
 if (isSuperAdmin) {
   // 静默拉取租户清单（失败仅无下钻能力，不影响本租户视图）
   import('@/api/tenant').then(({ getTenants }) => getTenants())
@@ -155,7 +177,8 @@ async function loadAlerts(params: { page: number; size: number }) {
     page: params.page,
     pageSize: params.size,
     level: level.value || undefined,
-    ...(status.value ? { status: status.value } : {}),
+    status: status.value || undefined,
+    siteId: siteFilter.value || undefined,
     ...(isSuperAdmin && tenantId.value ? { tenantId: tenantId.value } : {})
   })
   return res as { records?: unknown[]; list?: unknown[]; total?: number }
@@ -226,6 +249,24 @@ const offRealtime = subscribeRealtime((event) => {
   if (event === 'alert.fired') tableRef.value?.reload()
 })
 onUnmounted(() => offRealtime())
+async function onBatchTransfer() {
+  const rows = selected.value.filter((r) => r.status !== 'recovered')
+  if (!rows.length) return ElMessage.warning('请选择要转工单的告警')
+  await ElMessageBox.confirm(`确认将所选 ${rows.length} 条告警转为工单？`, '批量转工单', { type: 'warning', confirmButtonText: '转单' })
+  batchLoading.value = true
+  try {
+    let created = 0
+    for (const r of rows) {
+      try { await createFromAlert(r.id); created++ } catch { /* 单条失败跳过，不掩盖成功项 */ }
+    }
+    if (created) {
+      ElMessage.success(`已生成 ${created} 条工单`)
+      void router.push('/workorders')
+    } else ElMessage.error('转单失败，请检查告警是否重复转单')
+  } finally {
+    batchLoading.value = false
+  }
+}
 </script>
 
 <style scoped>

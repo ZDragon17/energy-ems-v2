@@ -52,6 +52,7 @@ import { useAppStore } from '@/stores/app'
 import { useTheme } from '@/composables/useTheme'
 import BrandLogo from '@/components/BrandLogo.vue'
 import { SESSION_EXPIRED_FLAG } from '@/api/request'
+import { homeRoute } from '@/router'
 
 const formRef = ref<FormInstance>()
 const form = reactive({ username: '', password: '' })
@@ -87,36 +88,29 @@ const rules: FormRules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
 }
 
-  async function onSubmit() {
-    if (!formRef.value) return
+async function onSubmit() {
+  if (!formRef.value) return
+  try {
     await formRef.value.validate()
-    loading.value = true
-    try {
-      await userStore.login(form.username, form.password)
-      // 落地页分流：redirect 优先；admin 优先落 /platform（平台视角），客户按场景分流。
-      // 超管（平台运营方）不被站点级 redirect 拽回客户视角：如此前访问 /dashboard 被守卫踢回登录，
-      // 重登后应固定落平台概览，而非回到工商储站点页；仅平台级路由（/platform /bigscreen /admin/**）才回跳。
-      const redirect = route.query.redirect as string | undefined
-      const scene = userStore.currentScene
-      // 记忆场景命中（上次进过且仍开通）：不再弹选择页，直接回到该场景
-      const sceneRemembered = !!scene && userStore.activeScene === scene.key
-      if (redirect && !userStore.isSuperAdmin) {
-        router.push(redirect)
-      } else if (userStore.isAdmin && userStore.menuPaths.includes('/platform')) {
-        router.push('/platform')
-      } else if (userStore.needsScenePicker && !sceneRemembered) {
-        // 多场景租户首次登录（或上次场景已失效）：先进场景选择页
-        router.push('/scene')
-      } else if (scene) {
-        router.push(scene.home)
-      } else {
-        const { fallbackRoute } = await import('@/router')
-        router.push(fallbackRoute(userStore) ?? '/dashboard')
-      }
-    } finally {
-      loading.value = false
-    }
+  } catch {
+    return // 校验失败由表单项就地提示，不再往下走
   }
+  loading.value = true
+  try {
+    await userStore.login(form.username, form.password)
+    // 落地页：redirect 优先（会话过期后被踢回登录的，登录后回到原页面）。
+    // 超管（平台运营方）不被站点级 redirect 拽回客户视角：重登后固定回平台概览。
+    // 其余按 homeRoute：第一个已开通的首页（首页概览 → 光储充概览 → 调度记录）。
+    const redirect = route.query.redirect as string | undefined
+    if (redirect && !userStore.isSuperAdmin) {
+      router.push(redirect)
+    } else {
+      router.push(homeRoute(userStore))
+    }
+  } finally {
+    loading.value = false
+  }
+}
 </script>
 
 <style scoped>

@@ -19,6 +19,7 @@ export interface AlertRule {
   isTemplate?: number
   /** 1=启用 0=停用（后端 Integer） */
   enabled: number
+  autoWorkOrder?: boolean
   /** 展示/评估顺序（画板拖拽排序持久化，小者在前） */
   sort?: number
   /** 指标数据源标注（列表返回，非提交字段）：null=未计算（模板行）；false=当前无遥测/物模型/寄存器来源（设备上报前不触发） */

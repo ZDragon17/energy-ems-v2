@@ -24,6 +24,18 @@ export function getDeviceState(id: number | string) {
   return request.get<unknown, Record<string, unknown>>(`/devices/${id}/state`)
 }
 
+export interface DeviceTelemetryHistory {
+  bucketSeconds: number
+  series: Array<{
+    metric: string
+    points: Array<{ time: string; avg: number; min: number; max: number; count: number }>
+  }>
+}
+
+export function getDeviceTelemetry(id: number | string, hours: number) {
+  return request.get<unknown, DeviceTelemetryHistory>(`/devices/${id}/telemetry`, { params: { hours } })
+}
+
 /**
  * 远程下发命令（管理员，后端 DeviceCommandService 落 device_command_log，
  * 返回日志 ID；设备离线时后端抛错，前端如实展示）

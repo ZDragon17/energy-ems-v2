@@ -1,10 +1,6 @@
 <template>
   <div class="tab-card">
-    <div class="tab-tip">
-      日/月账单生成走幂等计费引擎：HTTP 成功只代表任务受理，须看返回的 status（success/failed）。
-      费率变更后重算应在弹窗里递增账单版本号。
-    </div>
-    <el-row :gutter="16">
+    <el-row v-if="userStore.isAdmin" :gutter="16">
       <el-col :span="12">
         <div class="gen-card">
           <div class="gen-title">生成日账单</div>
@@ -158,17 +154,20 @@
         </el-table-column>
         <el-table-column label="操作" width="205" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'generated'" size="small" link type="primary" :loading="confirmingId === row.id" @click="onConfirm(row)">确认账单</el-button>
+            <el-button v-if="userStore.isAdmin && row.status === 'generated'" size="small" link type="primary" :loading="confirmingId === row.id" @click="onConfirm(row)">确认账单</el-button>
             <!-- 复审 CT-03：后端要求「只封已结束自然月」，前端预判禁用避免跨月首日必撞 409 -->
             <el-button
               v-if="userStore.isAdmin && !row.billingPeriodId && (row.status === 'confirmed' || row.status === 'paid')"
               size="small" link type="primary" :disabled="!monthEnded(row.billMonth)" :loading="closingId === row.id"
               :title="monthEnded(row.billMonth) ? '' : '只能封账已结束的自然月'" @click="onClose(row)"
             >封账</el-button>
-            <el-button size="small" link type="primary" @click="openPayments(row)">收款 / 查看</el-button>
+            <el-button size="small" link type="primary" @click="openPayments(row)">收款记录</el-button>
           </template>
         </el-table-column>
-        <template #empty><el-empty :image-size="60" description="该筛选条件下暂无已生成月账单" /></template>
+        <template #empty>
+          <el-button v-if="monthlyLoadFailed" link type="primary" @click="loadMonthly">月账单加载失败，重试</el-button>
+          <el-empty v-else-if="!monthlyLoading" :image-size="60" description="该站点和年份暂无月账单" />
+        </template>
       </el-table>
     </div>
 
@@ -203,7 +202,7 @@
         <el-table-column label="备注" min-width="100" show-overflow-tooltip>
           <template #default="{ row }">{{ row.note || '--' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="70" fixed="right">
+        <el-table-column v-if="userStore.isAdmin" label="操作" width="100" fixed="right">
           <template #default="{ row }">
             <el-button v-if="canDeletePayment(row)" size="small" link type="danger" :loading="deletingId === row.id"
               :disabled="deletingId !== null || payLoading || paySaving || isPendingReceipt(row)"
@@ -217,6 +216,7 @@
         </template>
       </el-table>
 
+      <template v-if="userStore.isAdmin">
       <el-divider content-position="left">登记一笔收款</el-divider>
       <el-alert v-if="pendingPayment && !paySaving" type="warning" :closable="false" show-icon
         title="上次登记结果待确认，可重试原请求。刷新或离开报表前，请先核对该笔收款。" />
@@ -250,13 +250,14 @@
       <el-button type="primary" :loading="paySaving" :disabled="!canRegisterPayment" @click="onRegisterPayment">
         {{ pendingPayment && !paySaving ? '重试登记' : '登记收款' }}
       </el-button>
+      </template>
       <span v-if="!pendingPayment" class="tz-tip">已确认且未结清的账单可登记收款。</span>
     </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ProTable from '@/components/ProTable.vue'
 import { fmtMoney, fmtNum } from '@/utils/format'
@@ -280,9 +281,10 @@ const PAY_METHOD_TEXT: Record<string, string> = Object.fromEntries(PAY_METHODS.m
 
 const { sites, siteName } = useSiteOptions()
 const userStore = useUserStore()
+const props = defineProps<{ siteId?: number }>()
 
 const dailyTableRef = ref<InstanceType<typeof ProTable>>()
-const dailyQuery = reactive<{ siteId?: number }>({})
+const dailyQuery = reactive<{ siteId?: number }>({ siteId: props.siteId })
 /** 日期区间（daterange 数组），空 = 不过滤 */
 const dateRange = ref<[string, string] | null>(null)
 
@@ -345,24 +347,35 @@ async function onGenerate(kind: 'daily' | 'monthly') {
 
 // ---- 已生成月账单（只读）：接通 listMonthlyBills 死接口，展示幂等计费引擎产物 ----
 const yearOptions = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - i)
-const monthlyQuery = reactive<{ siteId?: number; year: number }>({ year: new Date().getFullYear() })
+const monthlyQuery = reactive<{ siteId?: number; year: number }>({ siteId: props.siteId, year: new Date().getFullYear() })
 const monthlyRows = ref<BillMonthly[]>([])
 const monthlyLoading = ref(false)
+const monthlyLoadFailed = ref(false)
 let latestMonthlyLoad = 0
 
 async function loadMonthly() {
   const load = ++latestMonthlyLoad
   monthlyLoading.value = true
+  monthlyLoadFailed.value = false
   try {
     const rows = await listMonthlyBills({ siteId: monthlyQuery.siteId, year: monthlyQuery.year })
     if (load === latestMonthlyLoad) monthlyRows.value = rows ?? []
   } catch {
-    if (load === latestMonthlyLoad) monthlyRows.value = []
+    if (load === latestMonthlyLoad) {
+      monthlyRows.value = []
+      monthlyLoadFailed.value = true
+    }
   } finally {
     if (load === latestMonthlyLoad) monthlyLoading.value = false
   }
 }
 void loadMonthly()
+watch(() => props.siteId, (id) => {
+  dailyQuery.siteId = id
+  monthlyQuery.siteId = id
+  refreshDaily()
+  void loadMonthly()
+})
 
 // ---- 账单确认（generated → confirmed，CAS 幂等）----
 const confirmingId = ref<number | null>(null)

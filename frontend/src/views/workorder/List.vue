@@ -208,7 +208,7 @@ function siteName(id?: number) {
   return sites.value.find((s) => s.id === id)?.name ?? `#${id}`
 }
 
-/** 处理人昵称映射（R108）：/system/users 为 admin 角色接口，普通用户 403 静默降级 #id */
+/** 处理人昵称映射：租户管理员用 /org/users，超管用 /system/users；无权限时降级 #id */
 const userNames = ref<Record<number, string>>({})
 function assigneeLabel(row: WorkOrder) {
   if (row.assigneeId == null) return '--'
@@ -217,8 +217,9 @@ function assigneeLabel(row: WorkOrder) {
 }
 /** 初始化回填处理人映射；派单弹窗打开时重取，保证新建用户可选、时序失败可恢复 */
 function loadUsers() {
+  const endpoint = userStore.isSuperAdmin ? '/system/users' : '/org/users'
   return request
-    .get<unknown, { records?: Array<{ id: number; nickname?: string; username?: string }> }>('/system/users', {
+    .get<unknown, { records?: Array<{ id: number; nickname?: string; username?: string }> }>(endpoint, {
       params: { pageNum: 1, pageSize: 500 }
     })
     .then((res) => {
