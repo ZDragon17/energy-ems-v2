@@ -98,6 +98,8 @@ class DomainCapabilityEngineIT extends AccessITBase {
         Map<String, Object> posting = Map.of(
                 "siteId", SITE_ID, "period", "2026-11",
                 "entryDate", "2026-11-30", "sourceType", "manual", "lines", lines);
+        assertEquals(400, code(post("/api/enterprise/finance/entries", Map.of(
+                "siteId", SITE_ID, "period", "2026-11", "sourceType", "ems_monthly_bill", "lines", lines), adminToken)));
         ResponseEntity<Map> posted = post("/api/enterprise/finance/entries", posting, adminToken);
         assertEquals(0, code(posted), String.valueOf(posted.getBody()));
         @SuppressWarnings("unchecked")
@@ -137,6 +139,9 @@ class DomainCapabilityEngineIT extends AccessITBase {
         assertEquals(2, reversed.size());
         assertEquals("credit", reversed.get(0).get("direction"));
         assertNotNull(reversed.get(0).get("reversalOf"));
+        assertEquals(0, code(post("/api/enterprise/finance/entries/reversal", Map.of(
+                "siteId", SITE_ID, "period", "2026-12", "entryNo", reversed.getFirst().get("entryNo"),
+                "entryDate", "2026-12-01", "reason", "撤销人工冲销"), adminToken)));
     }
 
     @Test

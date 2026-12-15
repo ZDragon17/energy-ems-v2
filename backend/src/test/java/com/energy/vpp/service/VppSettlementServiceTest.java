@@ -52,6 +52,9 @@ class VppSettlementServiceTest {
     @Mock
     private VppSettlementMapper vppSettlementMapper;
 
+    @Mock
+    private com.energy.enterprise.service.BusinessLedgerService businessLedger;
+
     /** 快照/指纹需要真实 Jackson，不用 mock */
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();

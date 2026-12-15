@@ -72,10 +72,14 @@ class LicenseServiceTest {
     @DisplayName("篡改签名被拒")
     void tamperedSignatureRejected() {
         String code = service.generate(7L, List.of("storage"), LocalDate.now().plusYears(1));
-        // 末位改成必定不同的字符：原先固定追加 "xx"，当原码末两位恰为 "xx" 时
-        // 篡改后与原码完全相同，断言会随机失效（概率随签名字符集而定）。
+        // 末位改成「解码后必定不同」的字符：签名取 HMAC 前 16 字节 = 128 位，base64url
+        // 无填充后为 22 字符（21×6 + 2），末位只有高 2 位是有效位，低 4 位解码时被丢弃。
+        // 若只把末位换成任意不同字母，约 1/4 概率解码后仍是同一字节序列 → 验签照过、
+        // 断言随机失败。这里翻转末位的高 2 位（有效位），保证解码结果必然改变。
         char last = code.charAt(code.length() - 1);
-        String tampered = code.substring(0, code.length() - 1) + (last == 'a' ? 'b' : 'a');
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        int flipped = alphabet.indexOf(last) ^ 0b110000;
+        String tampered = code.substring(0, code.length() - 1) + alphabet.charAt(flipped);
         assertThrows(com.energy.common.exception.BusinessException.class,
                 () -> service.activate(7L, tampered));
     }

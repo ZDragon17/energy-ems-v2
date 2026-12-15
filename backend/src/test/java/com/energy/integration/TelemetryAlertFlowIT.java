@@ -1,5 +1,6 @@
 package com.energy.integration;
 
+import com.energy.common.support.ClusterSignals;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +43,10 @@ class TelemetryAlertFlowIT extends AbstractIT {
     @BeforeEach
     void setUp() {
         // 清理本测试残留（按固定 ID 删除）
+        jdbcTemplate.update("DELETE FROM work_order_event_outbox WHERE site_id = ?", TEST_SITE_ID);
+        jdbcTemplate.update("DELETE FROM work_order_event WHERE order_id IN (SELECT id FROM work_order WHERE site_id = ?)",
+                TEST_SITE_ID);
+        jdbcTemplate.update("DELETE FROM work_order WHERE site_id = ?", TEST_SITE_ID);
         jdbcTemplate.update("DELETE FROM alert_rule WHERE id >= 9000");
         jdbcTemplate.update("DELETE FROM alert_record WHERE rule_id >= 9000");
         jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", TEST_SN);
@@ -66,6 +71,7 @@ class TelemetryAlertFlowIT extends AbstractIT {
         jdbcTemplate.update(
                 "INSERT INTO alert_rule (id, tenant_id, site_id, device_id, metric, op, threshold, level, message_tpl, enabled) "
                         + "VALUES (9000, 1, NULL, NULL, 'testTemperature', 'gt', 80, 'urgent', '电芯高温告警：{metric}={value}', 1)");
+        clusterSignals.evictAfterCommit(ClusterSignals.Cache.ALERT_RULE, "*");
 
         // 登录拿 token（其余受保护接口用）；遥测上报改走设备 API-Key（P1-3 语义）
         HttpHeaders h = new HttpHeaders();
@@ -84,6 +90,9 @@ class TelemetryAlertFlowIT extends AbstractIT {
 
     @Autowired
     private com.energy.iot.auth.DeviceApiKeyService apiKeyService;
+
+    @Autowired
+    private ClusterSignals clusterSignals;
 
     /** 测试设备的明文 API-Key（设备身份，替代用户 token 上报遥测） */
     private String deviceKey;
@@ -115,6 +124,8 @@ class TelemetryAlertFlowIT extends AbstractIT {
                 "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9000 AND level = 'urgent' AND status = 'active'");
         assertNotNull(alertCount);
         assertEquals(1, alertCount, "应恰好产生一条 urgent 高温告警（同规则 active 不重复触发）");
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM work_order WHERE site_id = ?",
+                Integer.class, TEST_SITE_ID), "旧规则默认需要人工转单");
     }
 
     /**
@@ -211,15 +222,32 @@ class TelemetryAlertFlowIT extends AbstractIT {
      */
     @Test
     void ackedAlertStaysUnrecoveredAndRecoversKeepingAckTime() throws Exception {
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        h.setBearerAuth(token);
+        String rule = "{\"siteId\":9001,\"metric\":\"testTemperature\",\"op\":\"gt\",\"threshold\":80,"
+                + "\"level\":\"urgent\",\"autoWorkOrder\":true}";
+        assertEquals(0, restTemplate.exchange("/api/alert/rules/9000", HttpMethod.PUT,
+                new HttpEntity<>(rule, h), Map.class).getBody().get("code"));
+
         // 1) 高温 95 → 告警 A（active）
         postTemperature(95);
         Long alertId = pollId("SELECT id FROM alert_record WHERE rule_id = 9000 AND status IN ('active','ack')");
         assertNotNull(alertId, "高温遥测应产生告警");
+        Long autoOrderId = jdbcTemplate.queryForObject("""
+                SELECT id FROM work_order WHERE alert_record_id = ? AND site_id = ? AND tenant_id = 1
+                    AND status = 'open' AND priority = 'urgent' AND assignee_id IS NULL AND create_by IS NULL
+                """, Long.class, alertId, TEST_SITE_ID);
+        assertNotNull(autoOrderId);
+        Map<?, ?> transfer = restTemplate.exchange("/api/work-orders/from-alert/" + alertId, HttpMethod.POST,
+                new HttpEntity<>(h), Map.class).getBody();
+        assertEquals(0, transfer.get("code"));
+        assertEquals(autoOrderId.longValue(), ((Number) ((Map<?, ?>) transfer.get("data")).get("id")).longValue());
+        assertEquals(1, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM work_order_event WHERE order_id = ? AND action = 'create' AND operator_id IS NULL
+                """, Integer.class, autoOrderId));
 
         // 2) 人工确认 A → status=ack，ackTime 落库
-        HttpHeaders h = new HttpHeaders();
-        h.setContentType(MediaType.APPLICATION_JSON);
-        h.set("Authorization", "Bearer " + token);
         ResponseEntity<Map> ackResp = restTemplate.exchange(
                 "/api/alert/records/" + alertId + "/ack", HttpMethod.POST,
                 new HttpEntity<>(h), Map.class);
@@ -238,6 +266,8 @@ class TelemetryAlertFlowIT extends AbstractIT {
         assertEquals(1, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9000", Integer.class),
                 "确认后持续越限不得重复建单");
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM work_order WHERE alert_record_id = ?",
+                Integer.class, alertId));
 
         // 4) 正常值 25 回落 → A 自动恢复，写 recoverTime，保留 ackTime
         postTemperature(25);
@@ -258,6 +288,8 @@ class TelemetryAlertFlowIT extends AbstractIT {
         assertEquals(2, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM alert_record WHERE rule_id = 9000", Integer.class),
                 "恢复后再次越限应产生新记录，旧记录保持 recovered");
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM work_order WHERE site_id = ?",
+                Integer.class, TEST_SITE_ID));
     }
 
     /** 经设备 API-Key 上报一帧 testTemperature 遥测（异步冲刷落库） */
