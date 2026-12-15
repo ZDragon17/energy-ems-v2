@@ -1,0 +1,9 @@
+npm notice run energy-ems-mobile@1.0.0 build:mp-weixin
+npm notice run uni build -p mp-weixin
+Compiling...
+DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+
+More info: https://sass-lang.com/d/legacy-js-api
+
+DONE  Build complete.
+Run method: open Weixin Mini Program Devtools, import dist\build\mp-weixin run.

@@ -1,0 +1,11 @@
+登录页: /login | 工商业储能一体化能源管理平台 | empty=0 http=0 console=0
+登录落地: /dashboard | 首页概览 | empty=1 http=0 console=0
+站点管理: /asset/sites | 站点管理 | empty=0 http=0 console=0
+站点详情: /sites/200 | 宝安智造产业园储能站 | empty=0 http=0 console=0
+站点设备: /sites/200 | 宝安智造产业园储能站 | empty=0 http=0 console=0
+设备详情与遥测: /sites/200 | 宝安智造产业园储能站 | empty=0 http=0 console=0
+告警中心: /alert/center | 告警中心 | empty=0 http=0 console=0
+运维工单: /workorders | 运维工单 | empty=1 http=0 console=0
+账单与月结: /billing/monthly | 账单与月结 | empty=1 http=0 console=0
+收益报表: /revenue/report | 收益报表 | empty=0 http=0 console=0
+越权系统管理边界: /dashboard | 首页概览 | empty=1 http=0 console=0

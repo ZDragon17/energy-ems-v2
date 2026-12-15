@@ -1,0 +1,868 @@
+{
+  "label": "siteuser-final2",
+  "username": "demo_ops",
+  "login": {
+    "landedOn": "/dashboard",
+    "toast": []
+  },
+  "routes": [
+    {
+      "route": "/dashboard",
+      "name": "首页概览",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 1.1%",
+        "储能 SOC 62.6%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/platform",
+      "name": "平台概览",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 1.1%",
+        "储能 SOC 62.6%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/platform/tenants",
+      "name": "客户管理",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 1.1%",
+        "储能 SOC 62.6%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/revenue/report",
+      "name": "收益报表",
+      "networkIdle": false,
+      "landedOn": "/revenue/report",
+      "title": "收益报表",
+      "breadcrumb": "收益与账单\n/\n收益报表",
+      "menuActive": [
+        "收益报表"
+      ],
+      "emptyStates": 0,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "账单与月结",
+        "导出月账单"
+      ],
+      "tabs": [
+        "收益总览",
+        "投资回收",
+        "日收益明细"
+      ],
+      "tableHeaders": [
+        "站点",
+        "初始投资(元)",
+        "月均收益(元)",
+        "预计回收期",
+        "状态",
+        "ID",
+        "站点",
+        "日期",
+        "套利(元)",
+        "需量节省(元)",
+        "充电电费(元)",
+        "服务费(元)",
+        "合计(元)",
+        "冲正"
+      ],
+      "tableRows": 8,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/compute/points",
+      "name": "虚拟电表",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 0.8%",
+        "储能 SOC 63.0%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/alert/center",
+      "name": "告警中心",
+      "networkIdle": false,
+      "landedOn": "/alert/center",
+      "title": "告警中心",
+      "breadcrumb": "运行监控\n/\n告警中心",
+      "menuActive": [
+        "告警中心"
+      ],
+      "emptyStates": 0,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "导出",
+        "1号直流充电桩",
+        "宝安智造产业园储能站",
+        "1号储能变流器PCS",
+        "宝安智造产业园储能站",
+        "1号储能变流器PCS",
+        "宝安智造产业园储能站"
+      ],
+      "tabs": [],
+      "tableHeaders": [
+        "ID",
+        "告警内容",
+        "设备",
+        "站点",
+        "级别",
+        "状态",
+        "发生时间"
+      ],
+      "tableRows": 3,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/workorders",
+      "name": "运维工单",
+      "networkIdle": false,
+      "landedOn": "/workorders",
+      "title": "运维工单",
+      "breadcrumb": "运行监控\n/\n运维工单",
+      "menuActive": [
+        "运维工单"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏"
+      ],
+      "tabs": [],
+      "tableHeaders": [
+        "ID",
+        "标题",
+        "来源",
+        "优先级",
+        "状态",
+        "站点",
+        "处理人",
+        "创建时间"
+      ],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/asset/sites",
+      "name": "站点管理",
+      "networkIdle": false,
+      "landedOn": "/asset/sites",
+      "title": "站点管理",
+      "breadcrumb": "站点与设备\n/\n站点管理",
+      "menuActive": [
+        "站点管理"
+      ],
+      "emptyStates": 0,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "宝安智造产业园储能站",
+        "5",
+        "详情",
+        "就绪度"
+      ],
+      "tabs": [],
+      "tableHeaders": [
+        "ID",
+        "站点名称",
+        "设备",
+        "类型",
+        "状态",
+        "地址",
+        "装机容量(kW)",
+        "变压器容量(kVA)",
+        "收益测算台账",
+        "充电定价"
+      ],
+      "tableRows": 1,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/asset/devices",
+      "name": "设备管理",
+      "networkIdle": false,
+      "landedOn": "/asset/devices",
+      "title": "设备管理",
+      "breadcrumb": "站点与设备\n/\n设备管理",
+      "menuActive": [
+        "设备管理"
+      ],
+      "emptyStates": 0,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "导出台账",
+        "101号逆变器(104)",
+        "宝安智造产业园储能站",
+        "详情",
+        "1号直流充电桩",
+        "宝安智造产业园储能站",
+        "详情",
+        "1号关口电表",
+        "宝安智造产业园储能站",
+        "详情",
+        "1号光伏逆变器",
+        "宝安智造产业园储能站",
+        "详情",
+        "1号储能变流器PCS",
+        "宝安智造产业园储能站",
+        "详情"
+      ],
+      "tabs": [],
+      "tableHeaders": [
+        "ID",
+        "设备名称",
+        "类型",
+        "所属站点",
+        "状态"
+      ],
+      "tableRows": 5,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/admin/licenses",
+      "name": "模块授权",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 1.2%",
+        "储能 SOC 63.5%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/admin/users",
+      "name": "用户管理",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 0.9%",
+        "储能 SOC 63.7%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/admin/menus",
+      "name": "菜单管理",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 0.9%",
+        "储能 SOC 63.7%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/admin/alert-templates",
+      "name": "告警规则模板",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 0.9%",
+        "储能 SOC 63.7%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/admin/tariff-templates",
+      "name": "电价方案模板",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 1.2%",
+        "储能 SOC 64.0%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/admin/products",
+      "name": "产品物模型",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 1.2%",
+        "储能 SOC 64.0%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/alert/rules",
+      "name": "告警规则",
+      "networkIdle": false,
+      "landedOn": "/alert/rules",
+      "title": "告警规则",
+      "breadcrumb": "运行监控\n/\n告警规则",
+      "menuActive": [
+        "告警规则"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "重置",
+        "编辑",
+        "编辑",
+        "编辑",
+        "编辑",
+        "编辑",
+        "编辑"
+      ],
+      "tabs": [],
+      "tableHeaders": [
+        "ID",
+        "站点",
+        "设备",
+        "指标",
+        "条件",
+        "级别",
+        "告警文案模板",
+        "启用",
+        "静默"
+      ],
+      "tableRows": 6,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/org/users",
+      "name": "组织-用户管理",
+      "networkIdle": false,
+      "landedOn": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "查看站点",
+        "查看设备",
+        "处理告警",
+        "账单与月结",
+        "全部告警"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "今日收益 ¥ 729.00 数据日期 2026-12-03",
+        "变压器负荷 1.2%",
+        "储能 SOC 64.0%",
+        "今日充电量 11.16 kWh 数据日期 2026-12-03"
+      ]
+    },
+    {
+      "route": "/asset/tariff",
+      "name": "电价方案",
+      "networkIdle": false,
+      "landedOn": "/asset/tariff",
+      "title": "电价方案",
+      "breadcrumb": "收益与账单\n/\n电价方案",
+      "menuActive": [
+        "电价方案"
+      ],
+      "emptyStates": 2,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏"
+      ],
+      "tabs": [],
+      "tableHeaders": [
+        "ID",
+        "方案名称",
+        "计费模式",
+        "生效日期",
+        "当前生效"
+      ],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/oneline-view",
+      "name": "一次图运行",
+      "networkIdle": false,
+      "landedOn": "/oneline-view",
+      "title": "一次图运行",
+      "breadcrumb": "运行监控\n/\n一次图运行",
+      "menuActive": [
+        "一次图运行"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "去一次图设计器创建"
+      ],
+      "tabs": [],
+      "tableHeaders": [],
+      "tableRows": 0,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/devices/201",
+      "name": "设备详情(201)",
+      "networkIdle": false,
+      "landedOn": "/devices/201",
+      "title": "1号光伏逆变器",
+      "breadcrumb": "设备管理\n/\n设备详情",
+      "menuActive": [
+        "设备管理"
+      ],
+      "emptyStates": 2,
+      "loadingVisible": 0,
+      "alerts": [
+        "密钥落库为哈希：明文只在签发/轮换时展示一次，请当场复制保存"
+      ],
+      "buttons": [
+        "数据大屏",
+        "刷新",
+        "返回设备列表",
+        "宝安智造产业园储能站",
+        "刷新状态",
+        "刷新",
+        "刷新"
+      ],
+      "tabs": [
+        "资产档案 (0)",
+        "系统事件 (0)"
+      ],
+      "tableHeaders": [
+        "指标",
+        "值",
+        "类型",
+        "内容",
+        "经办人",
+        "时间",
+        "事件",
+        "详情",
+        "时间",
+        "ID",
+        "密钥",
+        "状态",
+        "最近使用",
+        "创建时间"
+      ],
+      "tableRows": 1,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    },
+    {
+      "route": "/sites/200",
+      "name": "站点详情(200)",
+      "networkIdle": false,
+      "landedOn": "/sites/200",
+      "title": "宝安智造产业园储能站",
+      "breadcrumb": "站点管理\n/\n站点详情",
+      "menuActive": [
+        "站点管理"
+      ],
+      "emptyStates": 0,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "返回站点列表",
+        "就绪度检查",
+        "查看台账",
+        "查看告警",
+        "看运行曲线",
+        "查设备",
+        "看账单",
+        "查看设备详情与实时状态"
+      ],
+      "tabs": [
+        "运行曲线",
+        "设备（5）",
+        "告警（0 条活动）",
+        "账单与月结"
+      ],
+      "tableHeaders": [
+        "设备名称",
+        "序列号",
+        "状态",
+        "级别",
+        "告警内容",
+        "状态",
+        "发生时间",
+        "账期",
+        "用电量（kWh）",
+        "账单金额（元）",
+        "状态"
+      ],
+      "tableRows": 5,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": [
+        "接入设备 5 台 查看台账",
+        "活动告警 0 条 查看告警",
+        "装机容量 500 kW",
+        "变压器容量 1,250 kVA"
+      ]
+    },
+    {
+      "route": "/billing/monthly",
+      "name": "账单与月结",
+      "networkIdle": false,
+      "landedOn": "/billing/monthly",
+      "title": "账单与月结",
+      "breadcrumb": "收益与账单\n/\n账单与月结",
+      "menuActive": [
+        "账单与月结"
+      ],
+      "emptyStates": 1,
+      "loadingVisible": 0,
+      "alerts": [],
+      "buttons": [
+        "数据大屏",
+        "返回收益报表",
+        "刷新"
+      ],
+      "tabs": [],
+      "tableHeaders": [
+        "ID",
+        "站点",
+        "账单日",
+        "电量(kWh)",
+        "电费(元)",
+        "需量费(元)",
+        "合计(元)",
+        "冲正",
+        "账期",
+        "站点",
+        "结算电表",
+        "电量(kWh)",
+        "电费(元)",
+        "需量费(元)",
+        "合计(元)",
+        "状态",
+        "封账"
+      ],
+      "tableRows": 7,
+      "dialogs": [],
+      "console": [],
+      "httpErrors": [],
+      "stats": []
+    }
+  ],
+  "sidebar": [
+    "首页概览",
+    "站点与设备",
+    "站点管理",
+    "设备管理",
+    "设备接入向导",
+    "运行监控",
+    "告警中心",
+    "运维工单",
+    "告警规则",
+    "一次图运行",
+    "收益与账单",
+    "收益报表",
+    "账单与月结",
+    "电价方案",
+    "分析与报表",
+    "能耗分析",
+    "需量分析",
+    "能碳报表",
+    "报表中心",
+    "策略与工具",
+    "储能策略",
+    "一次图设计器",
+    "光储充",
+    "光储充概览",
+    "充电桩监控",
+    "储能管理",
+    "光储充营收",
+    "虚拟电厂",
+    "签约管理",
+    "调度记录",
+    "收益结算"
+  ],
+  "header": [
+    "首页概览",
+    "演",
+    "演示-运营专员"
+  ]
+}

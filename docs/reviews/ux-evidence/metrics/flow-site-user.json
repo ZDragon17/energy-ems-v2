@@ -1,0 +1,136 @@
+{
+  "label": "site-user",
+  "username": "demo_ops",
+  "steps": [
+    {
+      "step": "登录页",
+      "url": "/login",
+      "title": "工商业储能一体化能源管理平台",
+      "breadcrumb": null,
+      "menuActive": [],
+      "emptyStates": 0,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "登录落地",
+      "url": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "站点管理",
+      "url": "/asset/sites",
+      "title": "站点管理",
+      "breadcrumb": "站点与设备 / 站点管理",
+      "menuActive": [
+        "站点管理"
+      ],
+      "emptyStates": 0,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "站点详情",
+      "url": "/sites/200",
+      "title": "宝安智造产业园储能站",
+      "breadcrumb": "站点管理 / 站点详情",
+      "menuActive": [
+        "站点管理"
+      ],
+      "emptyStates": 0,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "站点设备",
+      "url": "/sites/200",
+      "title": "宝安智造产业园储能站",
+      "breadcrumb": "站点管理 / 站点详情",
+      "menuActive": [
+        "站点管理"
+      ],
+      "emptyStates": 0,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "设备详情与遥测",
+      "url": "/sites/200",
+      "title": "宝安智造产业园储能站",
+      "breadcrumb": "站点管理 / 站点详情",
+      "menuActive": [
+        "站点管理"
+      ],
+      "emptyStates": 0,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "告警中心",
+      "url": "/alert/center",
+      "title": "告警中心",
+      "breadcrumb": "运行监控 / 告警中心",
+      "menuActive": [
+        "告警中心"
+      ],
+      "emptyStates": 0,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "运维工单",
+      "url": "/workorders",
+      "title": "运维工单",
+      "breadcrumb": "运行监控 / 运维工单",
+      "menuActive": [
+        "运维工单"
+      ],
+      "emptyStates": 1,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "账单与月结",
+      "url": "/billing/monthly",
+      "title": "账单与月结",
+      "breadcrumb": "收益与账单 / 账单与月结",
+      "menuActive": [
+        "账单与月结"
+      ],
+      "emptyStates": 1,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "收益报表",
+      "url": "/revenue/report",
+      "title": "收益报表",
+      "breadcrumb": "收益与账单 / 收益报表",
+      "menuActive": [
+        "收益报表"
+      ],
+      "emptyStates": 0,
+      "httpErrors": [],
+      "consoleErrors": []
+    },
+    {
+      "step": "越权系统管理边界",
+      "url": "/dashboard",
+      "title": "首页概览",
+      "breadcrumb": "首页概览",
+      "menuActive": [
+        "首页概览"
+      ],
+      "emptyStates": 1,
+      "httpErrors": [],
+      "consoleErrors": []
+    }
+  ]
+}
