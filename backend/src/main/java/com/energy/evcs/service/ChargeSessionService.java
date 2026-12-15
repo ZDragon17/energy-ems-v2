@@ -3,12 +3,14 @@ package com.energy.evcs.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.energy.common.context.TenantContext;
+import com.energy.enterprise.service.BusinessLedgerService;
 import com.energy.evcs.entity.ChargeSession;
 import com.energy.evcs.mapper.ChargeSessionMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -57,6 +59,7 @@ public class ChargeSessionService {
     private final ChargeSessionMapper sessionMapper;
     private final JdbcTemplate jdbc;
     private final org.springframework.transaction.support.TransactionTemplate tx;
+    private final BusinessLedgerService businessLedger;
 
     /**
      * 扫描一轮：驱动全部充电桩的会话状态机。由 30 秒调度调用，单桩失败不影响其余桩。
@@ -201,6 +204,7 @@ public class ChargeSessionService {
         int updated = sessionMapper.finishAtomic(c.getId(), c.getDeviceSn(), endTime, endKwh,
                 kwh.setScale(2, RoundingMode.HALF_UP), elec, svc, total, reason);
         if (updated > 0) {
+            businessLedger.finishCharge(c.getTenantId(), c.getSiteId(), c.getId(), endTime.toLocalDate(), total);
             log.info("充电会话结束: sn={} session={} kWh={} fee={}", c.getDeviceSn(), c.getId(), kwh, total);
         } else {
             log.info("charge session finish skipped (evidence changed or already finished): sn={} session={}",
@@ -289,6 +293,7 @@ public class ChargeSessionService {
      * @param ocppTransactionId 来源 ocpp_transaction 主键（V94 charge_session.ocpp_transaction_id）
      * @return 唯一 charge_session 主键
      */
+    @Transactional
     public Long settleFromOcpp(Long tenantId, Long siteId, Long deviceId, String sn,
                                LocalDateTime start, LocalDateTime end, BigDecimal startKwh,
                                BigDecimal endKwh, String stopReason, Long ocppTransactionId) {
@@ -304,7 +309,7 @@ public class ChargeSessionService {
         String safeStop = stopReason == null ? "ocpp" :
                 (stopReason.length() > 16 ? stopReason.substring(0, 16) : stopReason);
 
-        jdbc.update("""
+        int inserted = jdbc.update("""
                 INSERT INTO charge_session
                     (tenant_id, site_id, device_id, device_sn, status, start_time, end_time,
                      start_kwh, end_kwh, energy_kwh, elec_fee, service_fee, total_fee,
@@ -319,6 +324,9 @@ public class ChargeSessionService {
         Long sessionId = jdbc.queryForObject(
                 "SELECT id FROM charge_session WHERE tenant_id = ? AND ocpp_transaction_id = ?",
                 Long.class, tenantId, ocppTransactionId);
+        if (inserted == 1) {
+            businessLedger.finishCharge(tenantId, siteId, sessionId, end.toLocalDate(), total);
+        }
         log.info("OCPP 事务入账: sn={} session={} kWh={} fee={}", sn, sessionId, kwh, total);
         return sessionId;
     }

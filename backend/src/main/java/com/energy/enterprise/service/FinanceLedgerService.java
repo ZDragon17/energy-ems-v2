@@ -62,6 +62,9 @@ public class FinanceLedgerService {
         if (request == null || request.getCode() == null || request.getCode().isBlank()) {
             throw new BusinessException("科目代码不能为空");
         }
+        if (request.getCode().startsWith("EMS_AUTO_")) {
+            throw new BusinessException(400, "该科目代码前缀由业务过账保留");
+        }
         // 科目是租户级主数据：带站点时按站点所属租户归属（超管跨租户用），否则按当前租户。
         Long tenantId = request.getSiteId() == null
                 ? support.currentTenantId()
@@ -153,7 +156,14 @@ public class FinanceLedgerService {
         if (request.getPeriod() == null || request.getPeriod().isBlank()) {
             throw new BusinessException("账期不能为空");
         }
+        if (BusinessLedgerService.isAutomaticSource(request.getSourceType())) {
+            throw new BusinessException(400, "自动过账来源由业务流程保留");
+        }
         DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+        return post(st, request);
+    }
+
+    List<GlEntry> post(DomainCapabilitySupport.SiteTenant st, DomainCapabilityRequests.GlPosting request) {
         GlAccountingPeriod period = requireLockedPeriod(
                 st.tenantId(), st.siteId(), request.getPeriod(), "账期未开启: ");
         if (!"open".equals(period.getStatus())) {
@@ -220,12 +230,35 @@ public class FinanceLedgerService {
             throw new BusinessException("冲销必须指定原凭证号");
         }
         DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
-        List<GlEntry> originals = entryMapper.selectList(new LambdaQueryWrapper<GlEntry>()
+        List<GlEntry> originals = findVoucher(st, request.getEntryNo());
+        if (originals.stream().anyMatch(entry -> BusinessLedgerService.isAutomaticSource(entry.getSourceType()))
+                || reversesAutomaticVoucher(st, originals)) {
+            throw new BusinessException(409, "业务凭证须从来源单据冲正");
+        }
+        return reverse(st, request, originals);
+    }
+
+    private boolean reversesAutomaticVoucher(DomainCapabilitySupport.SiteTenant st, List<GlEntry> lines) {
+        if (lines.isEmpty() || lines.getFirst().getReversalOf() == null) {
+            return false;
+        }
+        GlEntry source = entryMapper.selectOne(new LambdaQueryWrapper<GlEntry>()
+                .eq(GlEntry::getId, lines.getFirst().getReversalOf())
+                .eq(GlEntry::getTenantId, st.tenantId())
+                .eq(GlEntry::getSiteId, st.siteId()));
+        return source != null && BusinessLedgerService.isAutomaticSource(source.getSourceType());
+    }
+
+    List<GlEntry> findVoucher(DomainCapabilitySupport.SiteTenant st, String entryNo) {
+        return entryMapper.selectList(new LambdaQueryWrapper<GlEntry>()
                 .eq(GlEntry::getTenantId, st.tenantId())
                 .eq(GlEntry::getSiteId, st.siteId())
-                .eq(GlEntry::getEntryNo, request.getEntryNo())
-                .orderByAsc(GlEntry::getLineNo)
-                .orderByAsc(GlEntry::getId));
+                .eq(GlEntry::getEntryNo, entryNo)
+                .orderByAsc(GlEntry::getLineNo));
+    }
+
+    List<GlEntry> reverse(DomainCapabilitySupport.SiteTenant st, DomainCapabilityRequests.GlReversal request,
+                          List<GlEntry> originals) {
         if (originals.isEmpty()) {
             throw new BusinessException(404, "原凭证不存在: " + request.getEntryNo());
         }
