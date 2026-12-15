@@ -1,6 +1,7 @@
 package com.energy.alert.lf;
 
 import com.energy.alert.entity.AlertRecord;
+import com.energy.alert.event.AlertPersistedEvent;
 import com.energy.alert.mapper.AlertRecordMapper;
 import com.energy.common.observability.BusinessMetrics;
 import com.energy.common.realtime.RealtimePushService;
@@ -8,9 +9,11 @@ import com.energy.common.support.ClusterSignals;
 import com.energy.alert.eventbus.AlertEventPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 
@@ -38,6 +41,8 @@ public class NotifyNode implements AlertRuleNode {
     private final ObjectProvider<AlertEventPublisher> alertEventPublisher;
     private final ThresholdNode thresholdNode;
     private final ClusterSignals clusterSignals;
+    private final TransactionTemplate transactionTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 始终执行。
@@ -68,8 +73,18 @@ public class NotifyNode implements AlertRuleNode {
         rec.setMessage(ctx.getMessage());
         rec.setStatus("active");
         rec.setOccurTime(LocalDateTime.now());
-        int inserted = alertRecordMapper.insertOnConflictSkip(rec);
-        if (inserted == 0) {
+        boolean inserted = Boolean.TRUE.equals(transactionTemplate.execute(status -> {
+            if (alertRecordMapper.insertOnConflictSkip(rec) == 0) {
+                return false;
+            }
+            if (ctx.isAutoWorkOrder() && rec.getSiteId() != null) {
+                // 事件化解耦：alert 不再编译期依赖 workorder。同步发布（非 @TransactionalEventListener）
+                // 保证订阅方在本事务内建单，与原 createForNewAlert 的 MANDATORY 语义等价。
+                eventPublisher.publishEvent(new AlertPersistedEvent(rec));
+            }
+            return true;
+        }));
+        if (!inserted) {
             // 他实例已为该 (ruleId, deviceId) 建了 active/ack 行：本实例到此为止，
             // 不清负缓存提示之外的任何副作用（不推送、不计数、不发布）。
             // F3：也清除 noActiveHint——设备现在确实有 active 告警（他实例建的），

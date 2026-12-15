@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -120,7 +121,12 @@ public class WorkOrderService {
     @Transactional
     public WorkOrder create(Long siteId, String title, String description, String priority,
                             Long assigneeId, LocalDateTime deadline) {
-        return doCreate(siteId, title, description, priority, assigneeId, deadline, null);
+        if (siteId == null) {
+            throw new BusinessException(400, "站点不能为空");
+        }
+        TenantContext.assertSiteVisible(siteId);
+        return doCreate(currentTenantId(), siteId, title, description, priority,
+                assigneeId, deadline, null, TenantContext.getUserId());
     }
 
     /** 告警一键转单：标题缺省取告警摘要，来源与摘要进留痕（单条 create 事件，复审 P2-3）。 */
@@ -132,24 +138,45 @@ public class WorkOrderService {
             throw new BusinessException(404, "告警记录不存在");
         }
         TenantContext.assertSiteVisible(alert.getSiteId());
+        if (alert.getSiteId() == null) {
+            throw new BusinessException(400, "告警未关联站点，无法转工单");
+        }
+        WorkOrder existing = orderMapper.selectOne(new LambdaQueryWrapper<WorkOrder>()
+                .eq(WorkOrder::getTenantId, alert.getTenantId())
+                .eq(WorkOrder::getSiteId, alert.getSiteId())
+                .eq(WorkOrder::getAlertRecordId, alertRecordId)
+                .isNull(WorkOrder::getCreateBy)
+                .orderByAsc(WorkOrder::getId).last("LIMIT 1"));
+        return existing != null ? existing : createForAlert(alert, title, priority, TenantContext.getUserId());
+    }
+
+    /** 仅由成功插入告警的事务调用，告警行和工单随同提交。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void createForNewAlert(AlertRecord alert) {
+        String priority = switch (alert.getLevel()) {
+            case "urgent" -> "urgent";
+            case "important" -> "high";
+            case null, default -> "normal";
+        };
+        createForAlert(alert, null, priority, null);
+    }
+
+    private WorkOrder createForAlert(AlertRecord alert, String title, String priority, Long operatorId) {
         String finalTitle = cut(title == null || title.isBlank()
                 ? "[告警] " + alert.getMessage()
                 : title, 128);
         String desc = alert.getMetric() == null ? null
                 : cut("来源告警 metric=" + alert.getMetric() + " value=" + alert.getValue(), 512);
-        return doCreate(alert.getSiteId(), finalTitle, desc, priority, null, null, alertRecordId);
+        return doCreate(alert.getTenantId(), alert.getSiteId(), finalTitle, desc, priority,
+                null, null, alert.getId(), operatorId);
     }
 
     /** 建单内核：单条 INSERT + 单条 create 留痕 + 提交后 SSE。 */
-    private WorkOrder doCreate(Long siteId, String title, String description, String priority,
-                               Long assigneeId, LocalDateTime deadline, Long alertRecordId) {
+    private WorkOrder doCreate(Long tenantId, Long siteId, String title, String description, String priority,
+                               Long assigneeId, LocalDateTime deadline, Long alertRecordId, Long operatorId) {
         validateTitle(title);
-        if (siteId == null) {
-            throw new BusinessException(400, "站点不能为空");
-        }
-        TenantContext.assertSiteVisible(siteId);
         WorkOrder order = new WorkOrder();
-        order.setTenantId(currentTenantId());
+        order.setTenantId(tenantId);
         order.setSiteId(siteId);
         order.setAlertRecordId(alertRecordId);
         order.setTitle(title);
@@ -161,10 +188,10 @@ public class WorkOrderService {
         order.setAssigneeId(assigneeId);
         order.setDeadline(deadline);
         order.setStatus(WorkOrder.OPEN);
-        order.setCreateBy(TenantContext.getUserId());
+        order.setCreateBy(operatorId);
         orderMapper.insert(order);
         recordEvent(order, "create", null, WorkOrder.OPEN,
-                alertRecordId == null ? "建单" : "转自告警#" + alertRecordId);
+                alertRecordId == null ? "建单" : "转自告警#" + alertRecordId, operatorId);
         pushAfterCommit(order, "create");
         return order;
     }
@@ -248,7 +275,7 @@ public class WorkOrderService {
         if (WorkOrder.CLOSED.equals(to)) {
             order.setFinishTime(LocalDateTime.now());
         }
-        recordEvent(order, action, from, to, cut(note, 512));
+        recordEvent(order, action, from, to, cut(note, 512), TenantContext.getUserId());
         pushAfterCommit(order, action);
         return order;
     }
@@ -326,7 +353,8 @@ public class WorkOrderService {
         }
         order.setAssigneeId(assigneeId);
         order.setUpdateTime(LocalDateTime.now());
-        recordEvent(order, "assign", order.getStatus(), order.getStatus(), "派单#" + assigneeId);
+        recordEvent(order, "assign", order.getStatus(), order.getStatus(), "派单#" + assigneeId,
+                TenantContext.getUserId());
         pushAfterCommit(order, "assign");
         return order;
     }
@@ -355,13 +383,13 @@ public class WorkOrderService {
                 order.getStatus(), action);
     }
 
-    private void recordEvent(WorkOrder order, String action, String from, String to, String note) {
+    private void recordEvent(WorkOrder order, String action, String from, String to, String note, Long operatorId) {
         WorkOrderEvent event = new WorkOrderEvent();
         event.setOrderId(order.getId());
         event.setAction(action);
         event.setFromStatus(from);
         event.setToStatus(to);
-        event.setOperatorId(TenantContext.getUserId());
+        event.setOperatorId(operatorId);
         event.setNote(cut(note, 512));
         event.setCreateTime(LocalDateTime.now());
         eventMapper.insert(event);
