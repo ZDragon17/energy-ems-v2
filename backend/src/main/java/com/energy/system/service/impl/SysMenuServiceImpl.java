@@ -345,29 +345,44 @@ public class SysMenuServiceImpl extends ServiceImpl<SysMenuMapper, SysMenu> impl
             }
         }
 
-        // 平台超管菜单面（所见即所得）：菜单树只下发平台运营菜单——
-        // 首页目录仅保留平台概览(78)，系统管理(5)及其子孙保留；
-        // 组织管理(82)为租户侧组织自助入口（/org/** 按会话租户分流），对超管无平台运营价值，不下发；
-        // 租户业务菜单（工商储2/光储充3/虚拟电厂4 及首页概览11）整组不下发。
-        // 注意：扁平 visibleMenuPaths 不做此裁剪——超管仍全量可访问
-        //（平台概览 → 租户 → 站点 下钻抽查租户业务页，与 SiteScopeSupport 配套）。
+        // 平台超管菜单面：只剔除对平台侧无意义的两个入口，其余分组全部下发——
+        // · 组织管理目录（/org-group）：租户侧组织自助入口（/org/** 按会话租户分流）；
+        // · 首页概览（/dashboard）：租户业务首页，超管落地页是平台概览。
+        // 按路径而非菜单 id 判定：分组可随菜单迁移调整（V102 任务分组），不会因 id 漂移整组丢失。
+        // 业务分组（站点与设备/运行监控/收益与账单…）保留：超管下钻租户业务时侧栏可见，
+        // 不再出现「页面能打开、侧栏无入口、面包屑断根」的死胡同（UX-OVERHAUL 问题 U1-03）。
+        // 扁平 visibleMenuPaths 同样全量，两口径一致。
         if (TenantContextHolder.isSuperAdmin()) {
-            Set<Long> keep = new HashSet<>();
-            keep.add(1L);   // 首页目录（仅保留平台概览子节点）
-            keep.add(78L);  // 平台概览
-            keep.add(5L);   // 系统管理
-            boolean changed;
-            do {
-                changed = false;
-                for (SysMenu m : menus) {
-                    Long pid = m.getParentId() == null ? 0L : m.getParentId();
-                    if (pid == 5L && keep.contains(pid) && !keep.contains(m.getId())) {
-                        keep.add(m.getId());
-                        changed = true;
-                    }
+            Map<Long, SysMenu> byId = new HashMap<>();
+            for (SysMenu m : menus) {
+                byId.put(m.getId(), m);
+            }
+            // 命中剔除路径的节点连同其整棵子树一并剔除：只摘父目录会留下「父节点被剪掉」
+            // 的孤儿，渲染时被当作根节点挂到侧栏顶层（MeMenuTreeIT 断言的正是这一点）。
+            // 路径匹配口径：/dashboard 只匹配 C 页面——V20 里「首页」目录(id=1, type=M)与
+            // 「首页概览」页(id=11, type=C)共用 path=/dashboard，若不区分类型会把目录一起摘掉，
+            // 其子节点（平台概览）随之变成孤儿根节点；/org-group 是目录本身，整组剔除。
+            Set<Long> pruned = new HashSet<>();
+            for (SysMenu m : menus) {
+                boolean orgGroup = "/org-group".equals(m.getPath());
+                boolean tenantHome = "C".equals(m.getType()) && "/dashboard".equals(m.getPath());
+                if (orgGroup || tenantHome) {
+                    pruned.add(m.getId());
                 }
-            } while (changed);
-            visibleIds.retainAll(keep);
+            }
+            if (!pruned.isEmpty()) {
+                boolean changed;
+                do {
+                    changed = false;
+                    for (SysMenu m : menus) {
+                        Long pid = m.getParentId() == null ? 0L : m.getParentId();
+                        if (pruned.contains(pid) && pruned.add(m.getId())) {
+                            changed = true;
+                        }
+                    }
+                } while (changed);
+                visibleIds.removeAll(pruned);
+            }
         }
 
         Map<Long, MenuVO> nodeMap = new HashMap<>();

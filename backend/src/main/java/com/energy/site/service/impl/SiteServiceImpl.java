@@ -107,13 +107,17 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
      * {@inheritDoc}
      */
     @Override
-    public Page<SiteVO> pageVisibleSites(Long userId, int pageNum, int pageSize, String name, String type) {
+    public Page<SiteVO> pageVisibleSites(Long userId, int pageNum, int pageSize, String name, String type,
+                                         Long tenantId) {
         LambdaQueryWrapper<Site> qw = new LambdaQueryWrapper<>();
         qw.like(StringUtils.hasText(name), Site::getName, name);
         qw.eq(StringUtils.hasText(type), Site::getType, type);
-        // 非超管按当前会话租户隔离（租户管理员豁免 user_site 绑定后仍不可跨租户）
+        // 非超管按当前会话租户隔离（租户管理员豁免 user_site 绑定后仍不可跨租户），tenantId 入参忽略
         if (!TenantContextHolder.isSuperAdmin()) {
             qw.eq(Site::getTenantId, TenantContext.getTenantId());
+        } else {
+            // 超管可按客户（租户）筛选：平台概览下钻到某客户的站点列表
+            qw.eq(tenantId != null, Site::getTenantId, tenantId);
         }
         List<Long> visible = getVisibleSiteIds(userId);
         if (visible != null) {
@@ -125,6 +129,17 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
         Page<SiteVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
         result.setRecords(page.getRecords().stream().map(this::toVO).toList());
         return result;
+    }
+
+    @Override
+    public SiteVO getVisibleSite(Long id) {
+        TenantContext.assertSiteVisible(id);
+        Site site = getById(id);
+        if (site == null || (!TenantContextHolder.isSuperAdmin()
+                && !java.util.Objects.equals(site.getTenantId(), TenantContext.getTenantId()))) {
+            throw new BusinessException(404, "站点不存在");
+        }
+        return toVO(site);
     }
 
     /**
@@ -298,6 +313,7 @@ public class SiteServiceImpl extends ServiceImpl<SiteMapper, Site> implements IS
     private SiteVO toVO(Site site) {
         SiteVO vo = new SiteVO();
         vo.setId(site.getId());
+        vo.setTenantId(site.getTenantId());
         vo.setName(site.getName());
         vo.setType(site.getType());
         vo.setAddress(site.getAddress());

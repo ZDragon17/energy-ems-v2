@@ -47,15 +47,22 @@ public class SiteController {
      * @param pageSize 每页条数
      * @param name     站点名称模糊，可空
      * @param type     站点类型精确（factory/evcs/home），可空
+     * @param tenantId 租户过滤，可空（仅平台超管生效：从平台概览按客户下钻）
      * @return 分页站点
      */
     @GetMapping
     public Result<Page<SiteVO>> page(@RequestParam(defaultValue = "1") int pageNum,
                                     @RequestParam(defaultValue = "10") int pageSize,
                                     @RequestParam(required = false) String name,
-                                    @RequestParam(required = false) String type) {
+                                    @RequestParam(required = false) String type,
+                                    @RequestParam(required = false) Long tenantId) {
         Long userId = StpUtil.getLoginIdAsLong();
-        return Result.success(siteService.pageVisibleSites(userId, pageNum, pageSize, name, type));
+        return Result.success(siteService.pageVisibleSites(userId, pageNum, pageSize, name, type, tenantId));
+    }
+
+    @GetMapping("/{id}")
+    public Result<SiteVO> detail(@PathVariable Long id) {
+        return Result.success(siteService.getVisibleSite(id));
     }
 
     /**

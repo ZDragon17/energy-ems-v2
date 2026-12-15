@@ -85,7 +85,7 @@ public final class ModuleCatalog {
                     List.of("/compute/points"), List.of(),
                     List.of("/api/computed-points/**")),
             new ModuleDef("revenue", "收益结算", Tier.PREMIUM, "储能与收益",
-                    List.of("/revenue/report"), List.of(),
+                    List.of("/revenue/report", "/billing/monthly"), List.of(),
                     List.of("/api/revenue/**", "/api/billing/**")),
             new ModuleDef("reports", "报表中心", Tier.PREMIUM, "储能与收益",
                     List.of("/reports"), List.of(),
