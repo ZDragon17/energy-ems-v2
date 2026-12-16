@@ -1,0 +1,667 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] -----------------------< com.energy:energy-ems >------------------------
+[INFO] Building energy-ems 1.0.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ energy-ems ---
+[INFO] Copying 3 resources from src\main\resources to target\classes
+[INFO] Copying 253 resources from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ energy-ems ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ energy-ems ---
+[INFO] Copying 1 resource from src\test\resources to target\test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ energy-ems ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ energy-ems ---
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ energy-ems ---
+[INFO] 
+[INFO] --- spring-boot:4.1.3:repackage (repackage) @ energy-ems ---
+[INFO] Replacing main artifact D:\orcaworkspaces\energy-ems-v2\engineering-overhaul\backend\target\energy-admin.jar with repackaged archive, adding nested dependencies in BOOT-INF/.
+[INFO] The original artifact has been renamed to D:\orcaworkspaces\energy-ems-v2\engineering-overhaul\backend\target\energy-admin.jar.original
+[INFO] 
+[INFO] --- failsafe:3.5.6:integration-test (default) @ energy-ems ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.energy.integration.BillPaymentIT
+13:45:41.399 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.energy.integration.BillPaymentIT]: BillPaymentIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:45:42.591 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.BillPaymentIT
+13:45:42.924 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.energy.integration.BillPaymentIT]: BillPaymentIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:45:42.924 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.energy.integration.AbstractIT]: AbstractIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:45:42.931 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.BillPaymentIT
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.3)
+
+13:45:45.074 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] Detected a Windows x86_64 system
+13:45:45.081 INFO  .p.e.DefaultPostgresBinaryResolver [trace=N/A run=N/A tenant=N/A user=N/A] Detected distribution: 'Unknown'
+13:45:45.088 INFO  .p.e.DefaultPostgresBinaryResolver [trace=N/A run=N/A tenant=N/A user=N/A] System specific postgres binaries found: 'postgres-windows-x86_64.txz'
+13:45:45.312 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] Postgres binaries at D:\Temp\embedded-pg\PG-d82e1c10a286067facbb1bf90aa50494
+13:45:45.890 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ���ڴ����ݿ�ϵͳ���ļ�����Ϊ�û� "27374".
+13:45:45.891 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ���û�Ҳ����Ϊ���������̵�����.
+13:45:45.899 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ���ݿ�ؽ�ʹ�ñ��ػ����� "Chinese (Simplified)_China.936"���г�ʼ��.
+13:45:45.900 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] initdb: �޷�Ϊ���ػ����Ի���"Chinese (Simplified)_China.936"�ҵ����ʵ��ı���������
+13:45:45.901 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ȱʡ���ı��������ý��ᱻ���õ�"simple"
+13:45:45.902 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 
+13:45:45.902 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ��ֹΪ����ҳ����У���.
+13:45:45.903 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 
+13:45:45.903 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] �޸��Ѵ���Ŀ¼ D:/Temp/epg13012718884632908270 ��Ȩ�� ... �ɹ�
+13:45:45.918 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ���ڴ�����Ŀ¼ ... �ɹ�
+13:45:45.920 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ѡ��̬�����ڴ�ʵ�� ......windows
+13:45:46.083 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ѡ��Ĭ����������� (max_connections) ... 100
+13:45:46.255 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ѡ��Ĭ�Ϲ���������С (shared_buffers) ... 128MB
+13:45:46.263 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ѡ��Ĭ��ʱ�� ... Asia/Shanghai
+13:45:46.288 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ���������ļ� ... �ɹ�
+13:45:47.341 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ���������Ծٽű� ...�ɹ�
+13:45:50.944 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ����ִ���Ծٺ��ʼ�� ...�ɹ�
+13:45:52.444 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] ͬ�����ݵ�����...�ɹ�
+13:45:52.446 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 
+13:45:52.446 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] �ɹ��������ڿ������������������ݿ��������
+13:45:52.447 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 
+13:45:52.447 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A]     ^"D^:^\Temp^\embedded^-pg^\PG^-d82e1c10a286067facbb1bf90aa50494^\bin^\pg^_ctl^" -D ^"D^:^\Temp^\epg13012718884632908270^" -l ��־�ļ� start
+13:45:52.447 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 
+13:45:52.462 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2df7ec64-cde4-473b-9f2c-05449009dfcc initdb completed in 00:00:07.140
+13:45:52.657 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2df7ec64-cde4-473b-9f2c-05449009dfcc postmaster started as Process[pid=19184, exitValue="not exited"] on port 63231.  Waiting up to PT10S for server startup to finish.
+13:45:53.429 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] �ȴ��������������� ....2026-12-15 13:45:53.431 CST [28632] ��־:  �������� PostgreSQL 14.10, compiled by Visual C++ build 1914, 64-bit
+13:45:53.440 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2026-12-15 13:45:53.441 CST [28632] ��־:  ���ڼ���IPv6��ַ"::1"���˿� 63231
+13:45:53.440 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2026-12-15 13:45:53.442 CST [28632] ��־:  ���ڼ���IPv4��ַ"127.0.0.1"���˿� 63231
+13:45:53.542 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2026-12-15 13:45:53.542 CST [14228] ��־:  ���ݿ��ϴιر�ʱ��Ϊ 2026-12-15 13:45:50 CST
+13:45:53.662 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2026-12-15 13:45:53.662 CST [28632] ��־:  ���ݿ�ϵͳ׼����������
+13:45:53.760 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A]  ���
+13:45:53.760 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] �����������Ѿ�����
+13:45:53.964 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2df7ec64-cde4-473b-9f2c-05449009dfcc postmaster startup finished in 00:00:01.477
+13:45:53.994 INFO  c.e.integration.BillPaymentIT      [trace=N/A run=N/A tenant=N/A user=N/A] Starting BillPaymentIT using Java 21.0.12.1 with PID 844 (started by 27374 in D:\orcaworkspaces\energy-ems-v2\engineering-overhaul\backend)
+13:45:53.994 INFO  c.e.integration.BillPaymentIT      [trace=N/A run=N/A tenant=N/A user=N/A] The following 1 profile is active: "it"
+13:46:04.826 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat initialized with port 0 (http)
+13:46:05.003 INFO  s.WebApplicationContextInitializer [trace=N/A run=N/A tenant=N/A user=N/A] Root WebApplicationContext: initialization completed in 10642 ms
+13:46:09.190 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Current version of schema "public": << Empty Schema >>
+13:46:09.240 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "1 - init schema"
+13:46:09.414 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "2 - seed data"
+13:46:09.442 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "3 - align schema"
+13:46:09.599 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "4 - demo seed"
+13:46:09.679 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "5 - timescale or partition"
+13:46:09.913 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "6 - m2 device lifecycle"
+13:46:09.985 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "7 - m3 billing engine"
+13:46:10.040 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "8 - m4 rls isolation"
+13:46:10.192 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "9 - m4 strategy service"
+13:46:10.225 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "10 - m2 thing model"
+13:46:10.272 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "11 - m3 bill item text"
+13:46:10.290 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "12 - m2 device asset"
+13:46:10.307 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "13 - billing idempotency and telemetry index"
+13:46:10.364 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "14 - chain closure config"
+13:46:10.410 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "15 - align v14 timestamp types"
+13:46:10.440 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "16 - drop dead tables"
+13:46:10.475 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "17 - remove unused rls"
+13:46:10.491 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "18 - vpp settlement price trace"
+13:46:10.508 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "19 - bill daily traceability"
+13:46:10.524 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "20 - menu seed"
+13:46:10.547 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "21 - fix identity sequences"
+13:46:10.557 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "22 - alert rule sort"
+13:46:10.575 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "23 - timescale hypertable ensure"
+13:46:10.584 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "24 - virtual points"
+13:46:10.607 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "25 - computed point ts align"
+13:46:10.630 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "26 - work orders"
+13:46:10.672 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "27 - workorder menu seed"
+13:46:10.691 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "28 - workorder ts align"
+13:46:10.712 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "29 - computed point unique partial"
+13:46:10.730 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "30 - report and dashboard"
+13:46:10.785 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "31 - report dashboard seed"
+13:46:10.807 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "32 - carbon factors"
+13:46:10.825 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "33 - one line diagram"
+13:46:10.842 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "34 - softdelete unique partial"
+13:46:10.857 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "35 - iec104 seed"
+13:46:10.864 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "36 - report template seed"
+13:46:10.873 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "37 - report template delta"
+13:46:10.873 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "38 - module tier licenses"
+13:46:10.890 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "39 - license menu seed"
+13:46:10.898 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "40 - platform menu seed"
+13:46:10.908 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "41 - asset self service"
+13:46:10.914 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "42 - tariff self service"
+13:46:10.923 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "43 - tariff template org"
+13:46:10.923 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "44 - org menu"
+13:46:10.941 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "45 - role scope"
+13:46:10.951 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "46 - compute menu seed"
+13:46:10.958 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "47 - brand rename"
+13:46:10.964 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "48 - tenant customer"
+13:46:10.975 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "49 - rename module menu"
+13:46:10.982 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "50 - menu self service"
+13:46:10.990 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "51 - platform ops menu"
+13:46:11.005 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "52 - alert rule template"
+13:46:11.014 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "53 - platform template menu"
+13:46:11.014 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "54 - user menu override"
+13:46:11.028 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "55 - user must change password"
+13:46:11.030 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "56 - recalibrate serial sequences"
+13:46:11.085 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "57 - softdelete safe unique keys"
+13:46:11.090 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "58 - seed admin module tenant1"
+13:46:11.106 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "59 - hotpath indexes"
+13:46:11.123 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "60 - device command ack"
+13:46:11.140 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "62 - vpp settlement versions"
+13:46:11.157 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "63 - align v60 v62 column types"
+13:46:11.200 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "64 - bigscreen designer tenant side"
+13:46:11.208 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "65 - device type manufacturer dict"
+13:46:11.240 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "66 - catalog dict menu"
+13:46:11.240 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "67 - user site menu binding"
+13:46:11.256 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "68 - ensure system defaults"
+13:46:11.256 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "69 - alert channel"
+13:46:11.277 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "70 - charge session"
+13:46:11.306 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "71 - telemetry lifecycle"
+13:46:11.312 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "72 - alert channel unique name"
+13:46:11.323 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "73 - prod baseline guard"
+13:46:11.332 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "74 - alert dedup unique"
+13:46:11.340 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "75 - charge session cas"
+13:46:11.356 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "77 - workorder event outbox"
+13:46:11.374 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "78 - alert channel type"
+13:46:11.384 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "79 - bill payment"
+13:46:11.408 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "80 - vpp baseline source"
+13:46:11.422 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "81 - site commissioning"
+13:46:11.437 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "82 - bill payment idempotency"
+13:46:11.443 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "83 - billing month close and meter scope"
+13:46:11.457 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "84 - site name unique"
+13:46:11.457 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "85 - alert rule dup unique"
+13:46:11.473 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "86 - telemetry ingest idempotency"
+13:46:11.529 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "87 - telemetry drop log"
+13:46:11.540 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "88 - strategy evaluation fingerprint unique"
+13:46:11.555 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "89 - sunspec point map"
+13:46:11.574 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "90 - thing model versioned points"
+13:46:11.613 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "91 - ocpp csms"
+13:46:11.652 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "92 - ocpp billing bridge"
+13:46:11.661 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "93 - ocpp menu seed"
+13:46:11.673 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "94 - ocpp review hardening"
+13:46:11.673 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "95 - shadow device mapping"
+13:46:11.707 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "96 - enterprise domain models"
+13:46:11.777 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "97 - domain capability engine"
+13:46:11.857 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "98 - domain capability corrections"
+13:46:11.869 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "99 - domain relation null safe unique"
+13:46:11.882 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "100 - enterprise concurrency hardening"
+13:46:11.900 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "101 - telemetry live device site"
+13:46:11.908 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "102 - ux menu reorg"
+13:46:11.924 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Migrating schema "public" to version "103 - business chain closure"
+13:46:11.944 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Successfully applied 101 migrations to schema "public", now at version v103 (execution time 00:01.896s)
+13:46:19.740 INFO  c.e.iot.protocol.ProtocolRegistry  [trace=N/A run=N/A tenant=N/A user=N/A] ProtocolRegistry initialized: 5 codecs [sunspec, modbus, huawei-sun2000, iec104, mqtt]
+13:46:20.140 WARN  c.b.m.c.metadata.TableInfoHelper   [trace=N/A run=N/A tenant=N/A user=N/A] Can not find table primary key in Class: "com.energy.enterprise.entity.DomainTypeCatalog".
+13:46:20.140 WARN  c.b.m.c.i.DefaultSqlInjector       [trace=N/A run=N/A tenant=N/A user=N/A] class com.energy.enterprise.entity.DomainTypeCatalog ,Not found @TableId annotation, Cannot use Mybatis-Plus 'xxById' Method.
+13:46:20.406 INFO  c.energy.ocpp.OcppSchemaValidator  [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 2.0.1 schemas loaded: 128 definitions
+13:46:20.984 WARN  c.e.system.service.LicenseService  [trace=N/A run=N/A tenant=N/A user=N/A] energy.license.secret 未配置：使用随机签名密钥，重启后未激活的激活码失效；生产请配置固定值
+13:46:21.590 INFO  MybatisPlusApplicationContextAware [trace=N/A run=N/A tenant=N/A user=N/A] Register ApplicationContext instances org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext@17e9bc9e
+13:46:22.724 INFO  o.s.b.a.e.w.EndpointLinksResolver  [trace=N/A run=N/A tenant=N/A user=N/A] Exposing 4 endpoints beneath base path '/actuator'
+13:46:23.123 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat started on port 51657 (http) with context path '/'
+13:46:23.167 INFO  c.e.integration.BillPaymentIT      [trace=N/A run=N/A tenant=N/A user=N/A] Started BillPaymentIT in 40.098 seconds (process running for 45.765)
+13:46:23.313 INFO  c.e.c.c.ModuleCoverageValidator    [trace=N/A run=N/A tenant=N/A user=N/A] ModuleCoverageValidator: 317 个 handler 映射全部已归类
+13:46:23.330 INFO  .TimescaleContinuousAggInitializer [trace=N/A run=N/A tenant=N/A user=N/A] TimescaleContinuousAgg: timescaledb 扩展未安装，连续聚合由 PG 原生物化视图兜底，跳过创建
+13:46:23.331 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /v3/api-docs endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+13:46:23.331 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /doc.html endpoint is enabled by default. To disable it in production, set the property 'springdoc.swagger-ui.enabled=false'
+13:46:23.335 ERROR .c.p.m.PropertiesMigrationListener [trace=N/A run=N/A tenant=N/A user=N/A] 
+The use of configuration keys that are no longer supported was found in the environment:
+
+Property source 'Config resource 'class path resource [application.yml]' via location 'optional:classpath:/'':
+	Key: spring.jackson2.date-format
+		Line: 29
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.default-property-inclusion
+		Line: 31
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.time-zone
+		Line: 30
+		Reason: Deprecated in favor of Jackson 3
+
+
+Please refer to the release notes or reference guide for potential alternatives.
+
+13:46:23.337 INFO  c.e.common.config.StartupSummary   [trace=N/A run=N/A tenant=N/A user=N/A] 
+======== 源枢 EMS 启动完成 (40.3s) ========
+  profile   : it
+  地址      : http://localhost:51657   文档 http://localhost:51657/doc.html   健康 http://localhost:51657/actuator/health
+  数据库    : jdbc:postgresql://localhost:63231/postgres (user=postgres)
+  Redis     : localhost:6379
+  MQTT      : false   遥测模拟器: false
+=========================================
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (D:\repository\net\bytebuddy\byte-buddy-agent\1.18.17\byte-buddy-agent-1.18.17.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+13:46:24.475 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=1 siteId=203 month=2026-11
+13:46:24.571 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.paid billId=1 siteId=203 month=2026-11 paidTotal=60.00
+13:46:24.623 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.revoked billId=1 paymentId=1
+13:46:24.726 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=2 siteId=204 month=2026-11
+13:46:24.760 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.registered billId=2 amount=30.00 paidTotal=30.00
+13:46:24.806 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.paid billId=2 siteId=204 month=2026-11 paidTotal=60.00
+13:46:24.841 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=3 siteId=205 month=2026-11
+13:46:24.882 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.paid billId=3 siteId=205 month=2026-11 paidTotal=60.00
+13:46:24.890 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.replayed billId=3 paymentId=4 requestKey=047549e0-779e-400d-97c5-a4a972c9e787
+13:46:24.923 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=4 siteId=206 month=2026-11
+13:46:24.956 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.registered billId=4 amount=50.00 paidTotal=50.00
+13:46:24.990 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.paid billId=4 siteId=206 month=2026-11 paidTotal=60.00
+13:46:25.024 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=5 siteId=207 month=2026-11
+13:46:25.075 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.registered billId=5 amount=50.00 paidTotal=50.00
+13:46:25.110 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.paid billId=5 siteId=207 month=2026-11 paidTotal=150.00
+13:46:25.140 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.revoked billId=5 paymentId=7
+13:46:25.193 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=6 siteId=208 month=2026-11
+13:46:25.230 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.paid billId=6 siteId=208 month=2026-11 paidTotal=60.00
+13:46:25.264 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.revoked billId=6 paymentId=9
+13:46:25.290 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2026-12-15 13:46:25.290 CST [26184] 错误:  重复键违反唯一约束"uq_bill_payment_request_key"
+13:46:25.290 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2026-12-15 13:46:25.290 CST [26184] 详细信息:  键值"(bill_monthly_id, request_key)=(6, 33333333-3333-3333-3333-333333333333)" 已经存在
+13:46:25.290 INFO  i.z.t.d.p.e.EmbeddedPostgres       [trace=N/A run=N/A tenant=N/A user=N/A] 2026-12-15 13:46:25.290 CST [26184] 语句:  INSERT INTO bill_payment(tenant_id, site_id, bill_monthly_id, amount, paid_at, method, request_key) VALUES ($1, $2, $3, 1, now(), 'bank', '33333333-3333-3333-3333-333333333333')
+13:46:25.346 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=7 siteId=209 month=2026-11
+13:46:25.373 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.registered billId=7 amount=10.00 paidTotal=10.00
+13:46:25.406 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.paid billId=7 siteId=209 month=2026-11 paidTotal=60.00
+13:46:25.440 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=8 siteId=210 month=2026-11
+13:46:25.475 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.registered billId=8 amount=10.00 paidTotal=10.00
+13:46:25.533 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=10 siteId=212 month=2026-11
+13:46:25.556 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.registered billId=10 amount=10.00 paidTotal=10.00
+13:46:25.622 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=12 siteId=214 month=2026-11
+13:46:25.649 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.registered billId=12 amount=10.00 paidTotal=10.00
+13:46:25.658 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.replayed billId=12 paymentId=15 requestKey=44444444-4444-4444-4444-444444444444
+13:46:25.699 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.confirmed billId=13 siteId=215 month=2026-11
+13:46:25.735 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.monthly.paid billId=13 siteId=215 month=2026-11 paidTotal=60.00
+13:46:25.740 INFO  c.e.b.service.BillPaymentService   [trace=N/A run=N/A tenant=N/A user=N/A] event=bill.payment.replayed billId=13 paymentId=16 requestKey=11111111-1111-1111-1111-111111111111
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 44.81 s -- in com.energy.integration.BillPaymentIT
+[INFO] Running com.energy.integration.ChargeSessionRaceIT
+13:46:25.757 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.ChargeSessionRaceIT]: ChargeSessionRaceIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:25.779 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.ChargeSessionRaceIT
+13:46:25.779 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.ChargeSessionRaceIT]: ChargeSessionRaceIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:25.779 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.AbstractIT]: AbstractIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:25.790 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.ChargeSessionRaceIT
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.3)
+
+13:46:25.891 INFO  c.e.i.ChargeSessionRaceIT          [trace=N/A run=N/A tenant=N/A user=N/A] Starting ChargeSessionRaceIT using Java 21.0.12.1 with PID 844 (started by 27374 in D:\orcaworkspaces\energy-ems-v2\engineering-overhaul\backend)
+13:46:25.891 INFO  c.e.i.ChargeSessionRaceIT          [trace=N/A run=N/A tenant=N/A user=N/A] The following 1 profile is active: "dev"
+13:46:26.940 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat initialized with port 0 (http)
+13:46:26.981 INFO  s.WebApplicationContextInitializer [trace=N/A run=N/A tenant=N/A user=N/A] Root WebApplicationContext: initialization completed in 1041 ms
+13:46:27.409 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Current version of schema "public": 103
+13:46:27.409 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Schema "public" is up to date. No migration necessary.
+13:46:29.626 INFO  c.e.iot.protocol.ProtocolRegistry  [trace=N/A run=N/A tenant=N/A user=N/A] ProtocolRegistry initialized: 5 codecs [sunspec, modbus, huawei-sun2000, iec104, mqtt]
+13:46:29.979 WARN  c.b.m.c.metadata.TableInfoHelper   [trace=N/A run=N/A tenant=N/A user=N/A] Can not find table primary key in Class: "com.energy.enterprise.entity.DomainTypeCatalog".
+13:46:29.979 WARN  c.b.m.c.i.DefaultSqlInjector       [trace=N/A run=N/A tenant=N/A user=N/A] class com.energy.enterprise.entity.DomainTypeCatalog ,Not found @TableId annotation, Cannot use Mybatis-Plus 'xxById' Method.
+13:46:30.198 INFO  c.energy.ocpp.OcppSchemaValidator  [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 2.0.1 schemas loaded: 128 definitions
+13:46:30.829 WARN  c.e.system.service.LicenseService  [trace=N/A run=N/A tenant=N/A user=N/A] energy.license.secret 未配置：使用随机签名密钥，重启后未激活的激活码失效；生产请配置固定值
+13:46:31.140 INFO  MybatisPlusApplicationContextAware [trace=N/A run=N/A tenant=N/A user=N/A] Register ApplicationContext instances org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext@cda6100
+13:46:31.598 INFO  o.s.b.a.e.w.EndpointLinksResolver  [trace=N/A run=N/A tenant=N/A user=N/A] Exposing 4 endpoints beneath base path '/actuator'
+13:46:31.697 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat started on port 52591 (http) with context path '/'
+13:46:31.720 INFO  c.e.i.ChargeSessionRaceIT          [trace=N/A run=N/A tenant=N/A user=N/A] Started ChargeSessionRaceIT in 5.878 seconds (process running for 54.32)
+13:46:31.724 INFO  .TimescaleContinuousAggInitializer [trace=N/A run=N/A tenant=N/A user=N/A] TimescaleContinuousAgg: timescaledb 扩展未安装，连续聚合由 PG 原生物化视图兜底，跳过创建
+13:46:31.733 INFO  c.e.c.c.ModuleCoverageValidator    [trace=N/A run=N/A tenant=N/A user=N/A] ModuleCoverageValidator: 317 个 handler 映射全部已归类
+13:46:31.733 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /v3/api-docs endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+13:46:31.733 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /doc.html endpoint is enabled by default. To disable it in production, set the property 'springdoc.swagger-ui.enabled=false'
+13:46:31.733 ERROR .c.p.m.PropertiesMigrationListener [trace=N/A run=N/A tenant=N/A user=N/A] 
+The use of configuration keys that are no longer supported was found in the environment:
+
+Property source 'Config resource 'class path resource [application.yml]' via location 'optional:classpath:/'':
+	Key: spring.jackson2.date-format
+		Line: 29
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.default-property-inclusion
+		Line: 31
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.time-zone
+		Line: 30
+		Reason: Deprecated in favor of Jackson 3
+
+
+Please refer to the release notes or reference guide for potential alternatives.
+
+13:46:31.735 INFO  c.e.common.config.StartupSummary   [trace=N/A run=N/A tenant=N/A user=N/A] 
+======== 源枢 EMS 启动完成 (5.9s) ========
+  profile   : dev
+  地址      : http://localhost:52591   文档 http://localhost:52591/doc.html   健康 http://localhost:52591/actuator/health
+  数据库    : jdbc:postgresql://localhost:63231/postgres (user=postgres)
+  Redis     : 127.0.0.1:16379
+  MQTT      : false   遥测模拟器: false
+=========================================
+13:46:31.803 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] 充电会话开始: sn=IT-RACE-43559663-578
+13:46:31.823 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] 充电会话结束: sn=IT-RACE-43559663-578 session=1 kWh=0.0000 fee=0.00
+13:46:31.841 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] 充电会话开始: sn=IT-RACE-6e553e60-5c9
+13:46:31.875 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] 充电会话开始: sn=IT-RACE-4dce953a-255
+13:46:31.906 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] 充电会话开始: sn=IT-RACE-89541107-ae7
+13:46:31.948 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] 充电会话开始: sn=IT-RACE-e5b4f7d6-0b3
+13:46:31.977 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] 充电会话结束: sn=IT-RACE-e5b4f7d6-0b3 session=5 kWh=3.0000 fee=4.50
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.241 s -- in com.energy.integration.ChargeSessionRaceIT
+[INFO] Running com.energy.integration.DomainCapabilityEngineIT
+13:46:32.000 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.DomainCapabilityEngineIT]: DomainCapabilityEngineIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:32.008 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.DomainCapabilityEngineIT
+13:46:32.008 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.DomainCapabilityEngineIT]: DomainCapabilityEngineIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:32.008 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.AccessITBase]: AccessITBase does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:32.008 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.AbstractIT]: AbstractIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:32.008 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.DomainCapabilityEngineIT
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.3)
+
+13:46:32.040 INFO  c.e.i.DomainCapabilityEngineIT     [trace=N/A run=N/A tenant=N/A user=N/A] Starting DomainCapabilityEngineIT using Java 21.0.12.1 with PID 844 (started by 27374 in D:\orcaworkspaces\energy-ems-v2\engineering-overhaul\backend)
+13:46:32.040 INFO  c.e.i.DomainCapabilityEngineIT     [trace=N/A run=N/A tenant=N/A user=N/A] The following 1 profile is active: "dev"
+13:46:32.877 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat initialized with port 0 (http)
+13:46:32.931 INFO  s.WebApplicationContextInitializer [trace=N/A run=N/A tenant=N/A user=N/A] Root WebApplicationContext: initialization completed in 875 ms
+13:46:33.391 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Current version of schema "public": 103
+13:46:33.391 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Schema "public" is up to date. No migration necessary.
+13:46:34.579 INFO  c.e.iot.protocol.ProtocolRegistry  [trace=N/A run=N/A tenant=N/A user=N/A] ProtocolRegistry initialized: 5 codecs [sunspec, modbus, huawei-sun2000, iec104, mqtt]
+13:46:34.740 WARN  c.b.m.c.metadata.TableInfoHelper   [trace=N/A run=N/A tenant=N/A user=N/A] Can not find table primary key in Class: "com.energy.enterprise.entity.DomainTypeCatalog".
+13:46:34.740 WARN  c.b.m.c.i.DefaultSqlInjector       [trace=N/A run=N/A tenant=N/A user=N/A] class com.energy.enterprise.entity.DomainTypeCatalog ,Not found @TableId annotation, Cannot use Mybatis-Plus 'xxById' Method.
+13:46:34.798 INFO  c.energy.ocpp.OcppSchemaValidator  [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 2.0.1 schemas loaded: 128 definitions
+13:46:35.040 WARN  c.e.system.service.LicenseService  [trace=N/A run=N/A tenant=N/A user=N/A] energy.license.secret 未配置：使用随机签名密钥，重启后未激活的激活码失效；生产请配置固定值
+13:46:35.206 INFO  MybatisPlusApplicationContextAware [trace=N/A run=N/A tenant=N/A user=N/A] Register ApplicationContext instances org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext@308254c3
+13:46:35.540 INFO  o.s.b.a.e.w.EndpointLinksResolver  [trace=N/A run=N/A tenant=N/A user=N/A] Exposing 4 endpoints beneath base path '/actuator'
+13:46:35.618 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat started on port 55937 (http) with context path '/'
+13:46:35.633 INFO  c.e.i.DomainCapabilityEngineIT     [trace=N/A run=N/A tenant=N/A user=N/A] Started DomainCapabilityEngineIT in 3.615 seconds (process running for 58.233)
+13:46:35.640 INFO  c.e.c.c.ModuleCoverageValidator    [trace=N/A run=N/A tenant=N/A user=N/A] ModuleCoverageValidator: 317 个 handler 映射全部已归类
+13:46:35.642 INFO  .TimescaleContinuousAggInitializer [trace=N/A run=N/A tenant=N/A user=N/A] TimescaleContinuousAgg: timescaledb 扩展未安装，连续聚合由 PG 原生物化视图兜底，跳过创建
+13:46:35.643 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /v3/api-docs endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+13:46:35.643 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /doc.html endpoint is enabled by default. To disable it in production, set the property 'springdoc.swagger-ui.enabled=false'
+13:46:35.643 ERROR .c.p.m.PropertiesMigrationListener [trace=N/A run=N/A tenant=N/A user=N/A] 
+The use of configuration keys that are no longer supported was found in the environment:
+
+Property source 'Config resource 'class path resource [application.yml]' via location 'optional:classpath:/'':
+	Key: spring.jackson2.date-format
+		Line: 29
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.default-property-inclusion
+		Line: 31
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.time-zone
+		Line: 30
+		Reason: Deprecated in favor of Jackson 3
+
+
+Please refer to the release notes or reference guide for potential alternatives.
+
+13:46:35.643 INFO  c.e.common.config.StartupSummary   [trace=N/A run=N/A tenant=N/A user=N/A] 
+======== 源枢 EMS 启动完成 (3.6s) ========
+  profile   : dev
+  地址      : http://localhost:55937   文档 http://localhost:55937/doc.html   健康 http://localhost:55937/actuator/health
+  数据库    : jdbc:postgresql://localhost:63231/postgres (user=postgres)
+  Redis     : 127.0.0.1:16379
+  MQTT      : false   遥测模拟器: false
+=========================================
+13:46:35.910 INFO  o.s.web.servlet.DispatcherServlet  [trace=N/A run=N/A tenant=N/A user=N/A] Initializing Servlet 'dispatcherServlet'
+13:46:35.910 INFO  o.s.web.servlet.DispatcherServlet  [trace=N/A run=N/A tenant=N/A user=N/A] Completed initialization in 0 ms
+13:46:37.082 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=521afdc38843bb0cfcfd7631f06aa085 run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:37.127 INFO  c.e.common.filter.TraceIdFilter    [trace=521afdc38843bb0cfcfd7631f06aa085 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=1205
+13:46:37.223 INFO  c.e.common.filter.TraceIdFilter    [trace=75a00f4a37c4c47ada1dac8a0282166f run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/accounts httpStatus=200 durationMs=64
+13:46:37.296 INFO  c.e.common.filter.TraceIdFilter    [trace=4c7f5ba793da6a221f60b5357b8cef96 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/periods httpStatus=200 durationMs=56
+13:46:37.346 INFO  c.e.common.filter.TraceIdFilter    [trace=67bd141889e913b4865fb56b765a4817 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/entries httpStatus=200 durationMs=49
+13:46:37.486 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=305972429a00331dfae20f93bcffa85b run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:37.490 INFO  c.e.common.filter.TraceIdFilter    [trace=305972429a00331dfae20f93bcffa85b run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=130
+13:46:37.534 INFO  c.e.common.filter.TraceIdFilter    [trace=54926d72b4ddad2a9f718abc1fe527d0 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/energy/balance httpStatus=200 durationMs=40
+13:46:37.656 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=4f60e647b29d89d7598244ee915532d3 run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:37.656 INFO  c.e.common.filter.TraceIdFilter    [trace=4f60e647b29d89d7598244ee915532d3 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=105
+13:46:37.704 INFO  c.e.common.filter.TraceIdFilter    [trace=c6bfa8d5cba0b2a92ca98ea3a4e0b744 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/market/clearings httpStatus=200 durationMs=37
+13:46:37.723 INFO  c.e.common.filter.TraceIdFilter    [trace=463acd338c2eb614cd59163a4dbdab6f run=N/A tenant=1 user=1] event=http.request.completed method=GET path=/api/enterprise/market/clearings httpStatus=200 durationMs=17
+13:46:37.885 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=8b8b698aab86e066b36f25b0629c192c run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:37.890 INFO  c.e.common.filter.TraceIdFilter    [trace=8b8b698aab86e066b36f25b0629c192c run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=132
+13:46:37.923 INFO  c.e.common.filter.TraceIdFilter    [trace=ff0e8c152ca626bb5f8397d7f5f9a441 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/ota/sessions httpStatus=200 durationMs=32
+13:46:37.967 INFO  c.e.common.filter.TraceIdFilter    [trace=f535dbd76592bb64d8f39f2365c35511 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/ota/sessions/1/chunks httpStatus=200 durationMs=33
+13:46:37.990 INFO  c.e.common.filter.TraceIdFilter    [trace=99248509ff728c6c10d0f71e2bad69a0 run=N/A tenant=1 user=1] event=http.request.completed method=GET path=/api/enterprise/ota/sessions/1/resume httpStatus=200 durationMs=23
+13:46:38.023 WARN  c.e.c.e.GlobalExceptionHandler     [trace=d53d930b0324da4ebe17d2682aff784a run=N/A tenant=1 user=1] event=req.business.rejected code=409 reason=下载未完成：400/1000
+13:46:38.023 WARN  c.e.common.filter.TraceIdFilter    [trace=d53d930b0324da4ebe17d2682aff784a run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/ota/sessions/1/verify httpStatus=409 durationMs=30
+13:46:38.144 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=627472c482422f04323f49f71d706697 run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:38.144 INFO  c.e.common.filter.TraceIdFilter    [trace=627472c482422f04323f49f71d706697 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=104
+13:46:38.187 INFO  c.e.common.filter.TraceIdFilter    [trace=69ed979b9e9dd3826297b976eedd7620 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/ai/training/transition httpStatus=200 durationMs=43
+13:46:38.217 WARN  c.e.c.e.GlobalExceptionHandler     [trace=7117b6c563268e903dd5be1ed780e305 run=N/A tenant=1 user=1] event=req.business.rejected code=409 reason=训练任务当前状态为 running，与请求状态 queued 不一致
+13:46:38.217 WARN  c.e.common.filter.TraceIdFilter    [trace=7117b6c563268e903dd5be1ed780e305 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/ai/training/transition httpStatus=409 durationMs=28
+13:46:38.257 INFO  c.e.common.filter.TraceIdFilter    [trace=b199d79e7a62b9cb4e5a4b94e3eb8e03 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/ai/experiments/assign httpStatus=200 durationMs=33
+13:46:38.289 INFO  c.e.common.filter.TraceIdFilter    [trace=24395518d2ca6ae04dab9dcaa59f5270 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/ai/models/drift httpStatus=200 durationMs=28
+13:46:38.412 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=b27442c9fa6d0847154862cc77b0026f run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:38.415 INFO  c.e.common.filter.TraceIdFilter    [trace=b27442c9fa6d0847154862cc77b0026f run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=109
+13:46:38.445 INFO  c.e.common.filter.TraceIdFilter    [trace=ba89b70c1b3c88acaf1440ef85a91c69 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/integration/jobs httpStatus=200 durationMs=26
+13:46:38.473 INFO  c.e.common.filter.TraceIdFilter    [trace=8f588e10024450832321c0abfe8e62d1 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/integration/jobs httpStatus=200 durationMs=28
+13:46:38.513 INFO  c.e.common.filter.TraceIdFilter    [trace=b8110882f6d83874c49b94a1a2eba82f run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/integration/jobs/1/complete httpStatus=200 durationMs=40
+13:46:38.540 INFO  c.e.common.filter.TraceIdFilter    [trace=162a341d9ef25980d693cd1f619e807d run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/integration/callbacks/verify httpStatus=200 durationMs=25
+13:46:38.642 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=487ee3c80035ee0158d10a94dfbf90ca run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:38.642 INFO  c.e.common.filter.TraceIdFilter    [trace=487ee3c80035ee0158d10a94dfbf90ca run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=89
+13:46:38.690 INFO  c.e.common.filter.TraceIdFilter    [trace=dd196ef82d3a8c4d622e3fe0df5869c9 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/data-quality/findings httpStatus=200 durationMs=34
+13:46:38.722 INFO  c.e.common.filter.TraceIdFilter    [trace=ba3227e9abeb8e56ce84c5a9330125e9 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/data-quality/findings httpStatus=200 durationMs=32
+13:46:38.823 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=4c401edc6b1303e3d6792582fe63384c run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:38.838 INFO  c.e.common.filter.TraceIdFilter    [trace=4c401edc6b1303e3d6792582fe63384c run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=102
+13:46:38.863 INFO  c.e.common.filter.TraceIdFilter    [trace=81ca24d126f4c37a056bae349767d5af run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/market/clearings httpStatus=200 durationMs=22
+13:46:38.890 INFO  c.e.common.filter.TraceIdFilter    [trace=c004dabe170ee7e8989119bb175c36d6 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/market/clearings httpStatus=200 durationMs=22
+13:46:39.006 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=32ebcb28baef647a05bc7524b3d46fa4 run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:39.006 INFO  c.e.common.filter.TraceIdFilter    [trace=32ebcb28baef647a05bc7524b3d46fa4 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=96
+13:46:39.032 INFO  c.e.common.filter.TraceIdFilter    [trace=2e01887a39a0c73ba061f31a13443ec9 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/data-quality/findings httpStatus=200 durationMs=26
+13:46:39.056 INFO  c.e.common.filter.TraceIdFilter    [trace=4feefe86fd4d09f4c1a019dc895977f6 run=N/A tenant=1 user=1] event=http.request.completed method=PUT path=/api/enterprise/data-quality/findings/2/resolve httpStatus=200 durationMs=24
+13:46:39.171 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=f608d0f1ba84ffa19e139949b6b063c5 run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:39.174 INFO  c.e.common.filter.TraceIdFilter    [trace=f608d0f1ba84ffa19e139949b6b063c5 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=101
+13:46:39.192 INFO  c.e.common.filter.TraceIdFilter    [trace=99426ff36a56603cd2a9cd30777d9c8c run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/accounts httpStatus=200 durationMs=17
+13:46:39.216 INFO  c.e.common.filter.TraceIdFilter    [trace=6f673ad09f2e6123ce6e3d3ab74199d3 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/periods httpStatus=200 durationMs=24
+13:46:39.240 WARN  c.e.c.e.GlobalExceptionHandler     [trace=134dd8d3e932a4ed4a8201d32c25d822 run=N/A tenant=1 user=1] event=req.business.rejected code=400 reason=自动过账来源由业务流程保留
+13:46:39.240 WARN  c.e.common.filter.TraceIdFilter    [trace=134dd8d3e932a4ed4a8201d32c25d822 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/entries httpStatus=400 durationMs=22
+13:46:39.261 INFO  c.e.common.filter.TraceIdFilter    [trace=5cbac5e90d7c10ca108247f8e2eb689e run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/entries httpStatus=200 durationMs=21
+13:46:39.273 WARN  c.e.c.e.GlobalExceptionHandler     [trace=78c5148d12b5f828441a8e50e7d85861 run=N/A tenant=1 user=1] event=req.business.rejected code=400 reason=借贷不平，拒绝过账：借方 100.0000 / 贷方 90.0000 / 差额 10.0000
+13:46:39.273 WARN  c.e.common.filter.TraceIdFilter    [trace=78c5148d12b5f828441a8e50e7d85861 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/entries httpStatus=400 durationMs=5
+13:46:39.306 INFO  c.e.common.filter.TraceIdFilter    [trace=65bf4b7803211b499877f484aa75395c run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/periods/close httpStatus=200 durationMs=15
+13:46:39.325 WARN  c.e.c.e.GlobalExceptionHandler     [trace=4d349509b4a289e86c19b287a9b8c837 run=N/A tenant=1 user=1] event=req.business.rejected code=409 reason=账期已封账或已过账，拒绝新增分录: 2026-11
+13:46:39.325 WARN  c.e.common.filter.TraceIdFilter    [trace=4d349509b4a289e86c19b287a9b8c837 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/entries httpStatus=409 durationMs=19
+13:46:39.358 WARN  c.e.c.e.GlobalExceptionHandler     [trace=52e40322f3fc125633d8559d23f438cc run=N/A tenant=1 user=1] event=req.business.rejected code=409 reason=目标账期已封账或已过账，红字冲销须落入已开启账期: 2026-11
+13:46:39.358 WARN  c.e.common.filter.TraceIdFilter    [trace=52e40322f3fc125633d8559d23f438cc run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/entries/reversal httpStatus=409 durationMs=33
+13:46:39.376 INFO  c.e.common.filter.TraceIdFilter    [trace=80b07bde359a587e73d3306335847bd9 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/periods httpStatus=200 durationMs=14
+13:46:39.398 INFO  c.e.common.filter.TraceIdFilter    [trace=4d7d257b04a2f250d4ea056d39549dd6 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/entries/reversal httpStatus=200 durationMs=22
+13:46:39.423 INFO  c.e.common.filter.TraceIdFilter    [trace=7b6fa90d0efbbf2ff510ffa1c9a3cedd run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/enterprise/finance/entries/reversal httpStatus=200 durationMs=17
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.434 s -- in com.energy.integration.DomainCapabilityEngineIT
+[INFO] Running com.energy.integration.TelemetryAlertFlowIT
+13:46:39.436 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.TelemetryAlertFlowIT]: TelemetryAlertFlowIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:39.440 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.TelemetryAlertFlowIT
+13:46:39.440 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.TelemetryAlertFlowIT]: TelemetryAlertFlowIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:39.443 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.AbstractIT]: AbstractIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:39.445 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.TelemetryAlertFlowIT
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.3)
+
+13:46:39.482 INFO  c.e.i.TelemetryAlertFlowIT         [trace=N/A run=N/A tenant=N/A user=N/A] Starting TelemetryAlertFlowIT using Java 21.0.12.1 with PID 844 (started by 27374 in D:\orcaworkspaces\energy-ems-v2\engineering-overhaul\backend)
+13:46:39.482 INFO  c.e.i.TelemetryAlertFlowIT         [trace=N/A run=N/A tenant=N/A user=N/A] The following 1 profile is active: "dev"
+13:46:40.257 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat initialized with port 0 (http)
+13:46:40.278 INFO  s.WebApplicationContextInitializer [trace=N/A run=N/A tenant=N/A user=N/A] Root WebApplicationContext: initialization completed in 772 ms
+13:46:40.573 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Current version of schema "public": 103
+13:46:40.573 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Schema "public" is up to date. No migration necessary.
+13:46:41.523 INFO  c.e.iot.protocol.ProtocolRegistry  [trace=N/A run=N/A tenant=N/A user=N/A] ProtocolRegistry initialized: 5 codecs [sunspec, modbus, huawei-sun2000, iec104, mqtt]
+13:46:41.658 WARN  c.b.m.c.metadata.TableInfoHelper   [trace=N/A run=N/A tenant=N/A user=N/A] Can not find table primary key in Class: "com.energy.enterprise.entity.DomainTypeCatalog".
+13:46:41.658 WARN  c.b.m.c.i.DefaultSqlInjector       [trace=N/A run=N/A tenant=N/A user=N/A] class com.energy.enterprise.entity.DomainTypeCatalog ,Not found @TableId annotation, Cannot use Mybatis-Plus 'xxById' Method.
+13:46:41.725 INFO  c.energy.ocpp.OcppSchemaValidator  [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 2.0.1 schemas loaded: 128 definitions
+13:46:41.997 WARN  c.e.system.service.LicenseService  [trace=N/A run=N/A tenant=N/A user=N/A] energy.license.secret 未配置：使用随机签名密钥，重启后未激活的激活码失效；生产请配置固定值
+13:46:42.190 INFO  MybatisPlusApplicationContextAware [trace=N/A run=N/A tenant=N/A user=N/A] Register ApplicationContext instances org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext@776535b0
+13:46:42.844 INFO  o.s.b.a.e.w.EndpointLinksResolver  [trace=N/A run=N/A tenant=N/A user=N/A] Exposing 4 endpoints beneath base path '/actuator'
+13:46:43.085 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat started on port 54637 (http) with context path '/'
+13:46:43.106 INFO  c.e.i.TelemetryAlertFlowIT         [trace=N/A run=N/A tenant=N/A user=N/A] Started TelemetryAlertFlowIT in 3.647 seconds (process running for 65.706)
+13:46:43.121 INFO  c.e.c.c.ModuleCoverageValidator    [trace=N/A run=N/A tenant=N/A user=N/A] ModuleCoverageValidator: 317 个 handler 映射全部已归类
+13:46:43.123 INFO  .TimescaleContinuousAggInitializer [trace=N/A run=N/A tenant=N/A user=N/A] TimescaleContinuousAgg: timescaledb 扩展未安装，连续聚合由 PG 原生物化视图兜底，跳过创建
+13:46:43.123 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /v3/api-docs endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+13:46:43.123 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /doc.html endpoint is enabled by default. To disable it in production, set the property 'springdoc.swagger-ui.enabled=false'
+13:46:43.123 ERROR .c.p.m.PropertiesMigrationListener [trace=N/A run=N/A tenant=N/A user=N/A] 
+The use of configuration keys that are no longer supported was found in the environment:
+
+Property source 'Config resource 'class path resource [application.yml]' via location 'optional:classpath:/'':
+	Key: spring.jackson2.date-format
+		Line: 29
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.default-property-inclusion
+		Line: 31
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.time-zone
+		Line: 30
+		Reason: Deprecated in favor of Jackson 3
+
+
+Please refer to the release notes or reference guide for potential alternatives.
+
+13:46:43.125 INFO  c.e.common.config.StartupSummary   [trace=N/A run=N/A tenant=N/A user=N/A] 
+======== 源枢 EMS 启动完成 (3.7s) ========
+  profile   : dev
+  地址      : http://localhost:54637   文档 http://localhost:54637/doc.html   健康 http://localhost:54637/actuator/health
+  数据库    : jdbc:postgresql://localhost:63231/postgres (user=postgres)
+  Redis     : 127.0.0.1:16379
+  MQTT      : false   遥测模拟器: true
+=========================================
+13:46:43.211 INFO  o.s.web.servlet.DispatcherServlet  [trace=N/A run=N/A tenant=N/A user=N/A] Initializing Servlet 'dispatcherServlet'
+13:46:43.217 INFO  o.s.web.servlet.DispatcherServlet  [trace=N/A run=N/A tenant=N/A user=N/A] Completed initialization in 6 ms
+13:46:43.407 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=66ac3a5d1bab5d541ce15be9be000b73 run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:43.419 INFO  c.e.common.filter.TraceIdFilter    [trace=66ac3a5d1bab5d541ce15be9be000b73 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=202
+13:46:43.581 WARN  com.energy.alert.lf.NotifyNode     [trace=N/A run=N/A tenant=N/A user=N/A] alert fired: ruleId=9002 level=important value=12 msg=本站 SOC 过低
+13:46:43.868 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=42564a797c9c3d63f05064622eb330da run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:43.876 INFO  c.e.common.filter.TraceIdFilter    [trace=42564a797c9c3d63f05064622eb330da run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=160
+13:46:43.925 WARN  c.e.a.service.AlertRuleService     [trace=82a979ce8ccd42cfcd92f946f7403104 run=N/A tenant=1 user=1] 告警规则 metric 在目标范围内暂无数据来源（近30天遥测/物模型/寄存器映射），设备上报该指标前不会触发: 规则 9000 siteId=9001 deviceId=null metric=testTemperature
+13:46:43.959 INFO  c.e.common.filter.TraceIdFilter    [trace=82a979ce8ccd42cfcd92f946f7403104 run=N/A tenant=1 user=1] event=http.request.completed method=PUT path=/api/alert/rules/9000 httpStatus=200 durationMs=72
+13:46:44.111 ERROR com.energy.alert.lf.NotifyNode     [trace=N/A run=N/A tenant=N/A user=N/A] alert fired: ruleId=9000 level=urgent value=95 msg=告警：testTemperature=95 gt 80.0000
+13:46:44.244 INFO  c.e.common.filter.TraceIdFilter    [trace=361cbd7035dcb34a62621961d396cfd0 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/work-orders/from-alert/209 httpStatus=200 durationMs=44
+13:46:44.273 INFO  c.e.common.filter.TraceIdFilter    [trace=e5cc6d63de45b758943b49dde39e3b12 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/alert/records/209/ack httpStatus=200 durationMs=21
+13:46:45.144 INFO  c.e.a.service.AlertDedupService    [trace=N/A run=N/A tenant=N/A user=N/A] alert recovered: id=209 recoverTime=2026-12-15T13:46:45.142231800
+13:46:45.144 INFO  c.energy.alert.lf.ThresholdNode    [trace=N/A run=N/A tenant=N/A user=N/A] alert auto-recovered on normal value: metric=testTemperature deviceId=9001 count=1
+13:46:45.656 ERROR com.energy.alert.lf.NotifyNode     [trace=N/A run=N/A tenant=N/A user=N/A] alert fired: ruleId=9000 level=urgent value=95 msg=告警：testTemperature=95 gt 80.0000
+13:46:45.891 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=5a695027299642883517e9a5a8cab0ba run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:45.891 INFO  c.e.common.filter.TraceIdFilter    [trace=5a695027299642883517e9a5a8cab0ba run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=100
+13:46:46.176 ERROR com.energy.alert.lf.NotifyNode     [trace=N/A run=N/A tenant=N/A user=N/A] alert fired: ruleId=9000 level=urgent value=95 msg=电芯高温告警：testTemperature=95
+13:46:46.440 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=d6c11109976a0ed7b15a7f7b620d3dab run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:46.440 INFO  c.e.common.filter.TraceIdFilter    [trace=d6c11109976a0ed7b15a7f7b620d3dab run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=100
+13:46:46.456 WARN  c.e.a.service.AlertRuleService     [trace=62d05fe03ead9710a01e94e6c62ca32e run=N/A tenant=1 user=1] 告警规则 metric 在目标范围内暂无数据来源（近30天遥测/物模型/寄存器映射），设备上报该指标前不会触发: 规则 9003 siteId=null deviceId=null metric=testClear
+13:46:46.474 INFO  c.e.common.filter.TraceIdFilter    [trace=62d05fe03ead9710a01e94e6c62ca32e run=N/A tenant=1 user=1] event=http.request.completed method=PUT path=/api/alert/rules/9003 httpStatus=200 durationMs=23
+13:46:46.574 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=ad2115b986a72d630db1153e3f6b5bc3 run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:46.574 INFO  c.e.common.filter.TraceIdFilter    [trace=ad2115b986a72d630db1153e3f6b5bc3 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=90
+13:46:46.597 WARN  c.e.a.service.AlertRuleService     [trace=608c5dc05adddc5620fcb80d84816758 run=N/A tenant=1 user=1] 告警规则 metric 在目标范围内暂无数据来源（近30天遥测/物模型/寄存器映射），设备上报该指标前不会触发: siteId=null deviceId=null metric=testCreateSort
+13:46:46.606 INFO  c.e.common.filter.TraceIdFilter    [trace=608c5dc05adddc5620fcb80d84816758 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/alert/rules httpStatus=200 durationMs=16
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.170 s -- in com.energy.integration.TelemetryAlertFlowIT
+[INFO] Running com.energy.integration.VppSettlementVersionApiIT
+13:46:46.606 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.VppSettlementVersionApiIT]: VppSettlementVersionApiIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:46.623 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.VppSettlementVersionApiIT
+13:46:46.623 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.VppSettlementVersionApiIT]: VppSettlementVersionApiIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:46.623 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.AbstractIT]: AbstractIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:46.623 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.integration.VppSettlementVersionApiIT
+13:46:46.639 INFO  c.e.v.s.VppSettlementService       [trace=N/A run=N/A tenant=N/A user=N/A] VPP 结算: signingId=9915 period=2026-08 capacityPrice=15.0000 energyPrice=0.5000 source=signing adjustableKw=500.00 energyKwh=0 capacityComp=7500.00 energyComp=0.00 total=7500.00
+13:46:46.741 INFO  c.e.s.s.impl.AuthServiceImpl       [trace=a3d4f275acb6ab80d4b85dd8eaa0d6d5 run=N/A tenant=1 user=1] event=auth.login.succeeded tenantId=1 userId=1
+13:46:46.751 INFO  c.e.common.filter.TraceIdFilter    [trace=a3d4f275acb6ab80d4b85dd8eaa0d6d5 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/auth/login httpStatus=200 durationMs=95
+13:46:46.775 WARN  h.v.i.m.a.CascadingMetaDataBuilder [trace=fb4857edb0370289981adb8cb9d21be3 run=N/A tenant=1 user=1] HV000271: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: additions
+13:46:46.826 INFO  c.e.common.filter.TraceIdFilter    [trace=fb4857edb0370289981adb8cb9d21be3 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/vpp/settlements/4/corrections/preview httpStatus=200 durationMs=71
+13:46:46.849 WARN  h.v.i.m.a.CascadingMetaDataBuilder [trace=699c8c8b5aac84745ae992adc8287e5b run=N/A tenant=1 user=1] HV000271: Using `@Valid` on a container (java.util.List) is deprecated. You should apply the annotation on the type argument(s). Affected element: additions
+13:46:46.889 INFO  c.e.v.s.VppSettlementService       [trace=699c8c8b5aac84745ae992adc8287e5b run=N/A tenant=1 user=1] VPP 结算更正: signingId=9915 period=2026-08 originalId=4 originalVersion=1 newId=5 newVersion=2 delta=50.00 reason=补录凭据
+13:46:46.896 INFO  c.e.common.filter.TraceIdFilter    [trace=699c8c8b5aac84745ae992adc8287e5b run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/vpp/settlements/4/corrections httpStatus=200 durationMs=63
+13:46:46.914 INFO  c.e.common.filter.TraceIdFilter    [trace=19b1c946a790eb3c0efabdc7bd0c00f8 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/vpp/settlements/4/corrections httpStatus=200 durationMs=14
+13:46:46.930 INFO  c.e.common.filter.TraceIdFilter    [trace=db7c969196d55ce913651e23811b5495 run=N/A tenant=1 user=1] event=http.request.completed method=GET path=/api/vpp/settlements/4/versions httpStatus=200 durationMs=8
+13:46:46.939 INFO  c.e.common.filter.TraceIdFilter    [trace=9d99e26eb28a81b1d5ff38339eac8dad run=N/A tenant=1 user=1] event=http.request.completed method=GET path=/api/vpp/settlements httpStatus=200 durationMs=1
+13:46:46.980 INFO  c.e.common.filter.TraceIdFilter    [trace=ce61da8e04e27011d32fee53ba518c90 run=N/A tenant=1 user=1] event=http.request.completed method=POST path=/api/vpp/signings/9915/terminate httpStatus=200 durationMs=29
+13:46:46.997 WARN  c.e.c.e.GlobalExceptionHandler     [trace=e9d2889766540d23942c84330ac9bec6 run=N/A tenant=1 user=1] event=req.business.rejected code=409 reason=解约需通过 POST /api/vpp/signings/9915/terminate 提供生效日期与原因
+13:46:47.005 WARN  c.e.common.filter.TraceIdFilter    [trace=e9d2889766540d23942c84330ac9bec6 run=N/A tenant=1 user=1] event=http.request.completed method=PUT path=/api/vpp/signings/9915 httpStatus=409 durationMs=25
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.402 s -- in com.energy.integration.VppSettlementVersionApiIT
+[INFO] Running com.energy.ocpp.OcppBillingBridgeIT
+13:46:47.008 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.ocpp.OcppBillingBridgeIT]: OcppBillingBridgeIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:47.040 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.ocpp.OcppBillingBridgeIT
+13:46:47.040 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.ocpp.OcppBillingBridgeIT]: OcppBillingBridgeIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:47.040 INFO  AnnotationConfigContextLoaderUtils [trace=N/A run=N/A tenant=N/A user=N/A] Could not detect default configuration classes for test class [com.energy.integration.AbstractIT]: AbstractIT does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+13:46:47.040 INFO  .SpringBootTestContextBootstrapper [trace=N/A run=N/A tenant=N/A user=N/A] Found @SpringBootConfiguration com.energy.EmsApplication for test class com.energy.ocpp.OcppBillingBridgeIT
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.3)
+
+13:46:47.073 INFO  c.energy.ocpp.OcppBillingBridgeIT  [trace=N/A run=N/A tenant=N/A user=N/A] Starting OcppBillingBridgeIT using Java 21.0.12.1 with PID 844 (started by 27374 in D:\orcaworkspaces\energy-ems-v2\engineering-overhaul\backend)
+13:46:47.073 INFO  c.energy.ocpp.OcppBillingBridgeIT  [trace=N/A run=N/A tenant=N/A user=N/A] The following 1 profile is active: "dev"
+13:46:47.740 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat initialized with port 0 (http)
+13:46:47.758 INFO  s.WebApplicationContextInitializer [trace=N/A run=N/A tenant=N/A user=N/A] Root WebApplicationContext: initialization completed in 658 ms
+13:46:48.171 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Current version of schema "public": 103
+13:46:48.171 INFO  o.f.c.internal.command.DbMigrate   [trace=N/A run=N/A tenant=N/A user=N/A] Schema "public" is up to date. No migration necessary.
+13:46:49.323 INFO  c.e.iot.protocol.ProtocolRegistry  [trace=N/A run=N/A tenant=N/A user=N/A] ProtocolRegistry initialized: 5 codecs [sunspec, modbus, huawei-sun2000, iec104, mqtt]
+13:46:49.458 WARN  c.b.m.c.metadata.TableInfoHelper   [trace=N/A run=N/A tenant=N/A user=N/A] Can not find table primary key in Class: "com.energy.enterprise.entity.DomainTypeCatalog".
+13:46:49.458 WARN  c.b.m.c.i.DefaultSqlInjector       [trace=N/A run=N/A tenant=N/A user=N/A] class com.energy.enterprise.entity.DomainTypeCatalog ,Not found @TableId annotation, Cannot use Mybatis-Plus 'xxById' Method.
+13:46:49.506 INFO  c.energy.ocpp.OcppSchemaValidator  [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 2.0.1 schemas loaded: 128 definitions
+13:46:49.723 WARN  c.e.system.service.LicenseService  [trace=N/A run=N/A tenant=N/A user=N/A] energy.license.secret 未配置：使用随机签名密钥，重启后未激活的激活码失效；生产请配置固定值
+13:46:49.904 INFO  MybatisPlusApplicationContextAware [trace=N/A run=N/A tenant=N/A user=N/A] Register ApplicationContext instances org.springframework.boot.web.server.servlet.context.AnnotationConfigServletWebServerApplicationContext@55bbe3d2
+13:46:50.357 INFO  o.s.b.a.e.w.EndpointLinksResolver  [trace=N/A run=N/A tenant=N/A user=N/A] Exposing 4 endpoints beneath base path '/actuator'
+13:46:50.452 INFO  o.s.boot.tomcat.TomcatWebServer    [trace=N/A run=N/A tenant=N/A user=N/A] Tomcat started on port 62895 (http) with context path '/'
+13:46:50.466 INFO  c.energy.ocpp.OcppBillingBridgeIT  [trace=N/A run=N/A tenant=N/A user=N/A] Started OcppBillingBridgeIT in 3.415 seconds (process running for 73.065)
+13:46:50.467 INFO  .TimescaleContinuousAggInitializer [trace=N/A run=N/A tenant=N/A user=N/A] TimescaleContinuousAgg: timescaledb 扩展未安装，连续聚合由 PG 原生物化视图兜底，跳过创建
+13:46:50.475 INFO  c.e.c.c.ModuleCoverageValidator    [trace=N/A run=N/A tenant=N/A user=N/A] ModuleCoverageValidator: 317 个 handler 映射全部已归类
+13:46:50.475 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /v3/api-docs endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+13:46:50.475 WARN  o.s.c.e.SpringDocAppInitializer    [trace=N/A run=N/A tenant=N/A user=N/A] SpringDoc /doc.html endpoint is enabled by default. To disable it in production, set the property 'springdoc.swagger-ui.enabled=false'
+13:46:50.475 ERROR .c.p.m.PropertiesMigrationListener [trace=N/A run=N/A tenant=N/A user=N/A] 
+The use of configuration keys that are no longer supported was found in the environment:
+
+Property source 'Config resource 'class path resource [application.yml]' via location 'optional:classpath:/'':
+	Key: spring.jackson2.date-format
+		Line: 29
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.default-property-inclusion
+		Line: 31
+		Reason: Deprecated in favor of Jackson 3
+	Key: spring.jackson2.time-zone
+		Line: 30
+		Reason: Deprecated in favor of Jackson 3
+
+
+Please refer to the release notes or reference guide for potential alternatives.
+
+13:46:50.475 INFO  c.e.common.config.StartupSummary   [trace=N/A run=N/A tenant=N/A user=N/A] 
+======== 源枢 EMS 启动完成 (3.4s) ========
+  profile   : dev
+  地址      : http://localhost:62895   文档 http://localhost:62895/doc.html   健康 http://localhost:62895/actuator/health
+  数据库    : jdbc:postgresql://localhost:63231/postgres (user=postgres)
+  Redis     : 127.0.0.1:16379
+  MQTT      : false   遥测模拟器: false
+=========================================
+13:46:50.596 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 事务入账: sn=IT-OCPP-4050ab79-7 session=6 kWh=5.0000 fee=7.50
+13:46:50.602 INFO  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.bridged cp=CP-4050ab79-7 tx=tx-4050ab79-7 session=6
+13:46:53.017 WARN  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.locked cp=CP-b556c5ce-d tx=tx-b556c5ce-d site=222 date=2026-12-15
+13:46:53.062 WARN  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.skip cp=CP-82fae7ef-a tx=tx-82fae7ef-a reason=incomplete-meter-readings
+13:46:53.073 WARN  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.skip cp=CP-82fae7ef-a tx=tx-82fae7ef-a reason=incomplete-meter-readings
+13:46:53.144 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 事务入账: sn=IT-OCPP-17bfb18c-2 session=7 kWh=5.0000 fee=7.50
+13:46:53.151 INFO  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.bridged cp=CP-17bfb18c-2 tx=tx-17bfb18c-2 session=7
+13:46:53.245 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] 充电会话开始: sn=IT-MQTT-cbaaaa63-b
+13:46:53.303 WARN  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.locked cp=CP-ee60f9d4-e tx=tx-ee60f9d4-e site=226 date=2026-12-15
+13:46:53.345 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 事务入账: sn=IT-OCPP-468aa5cc-4 session=9 kWh=5.0000 fee=7.50
+13:46:53.345 INFO  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.bridged cp=CP-468aa5cc-4 tx=tx-468aa5cc-4 session=9
+13:46:53.357 INFO  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.idempotent cp=CP-468aa5cc-4 tx=tx-468aa5cc-4 session=9
+13:46:53.394 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 事务入账: sn=IT-OCPP-fc8806ba-c session=10 kWh=5.0000 fee=7.50
+13:46:53.394 INFO  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.bridged cp=CP-fc8806ba-c tx=tx-fc8806ba-c session=10
+13:46:53.398 INFO  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.idempotent cp=CP-fc8806ba-c tx=tx-fc8806ba-c session=10
+13:46:53.427 INFO  c.e.e.s.ChargeSessionService       [trace=N/A run=N/A tenant=N/A user=N/A] OCPP 事务入账: sn=IT-OCPP-f59fdcc6-a session=11 kWh=5.0000 fee=7.50
+13:46:53.427 INFO  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.bridged cp=CP-f59fdcc6-a tx=tx-f59fdcc6-a session=11
+13:46:53.442 INFO  c.energy.ocpp.OcppBillingBridge    [trace=N/A run=N/A tenant=N/A user=N/A] event=ocpp.billing.idempotent cp=CP-f59fdcc6-a tx=tx-f59fdcc6-a session=11
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.434 s -- in com.energy.ocpp.OcppBillingBridgeIT
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 43, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- failsafe:3.5.6:verify (default) @ energy-ems ---
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:35 min
+[INFO] Finished at: 2026-12-15T13:46:54+08:00
+[INFO] ------------------------------------------------------------------------

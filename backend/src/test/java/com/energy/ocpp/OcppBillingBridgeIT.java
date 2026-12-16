@@ -131,6 +131,8 @@ class OcppBillingBridgeIT extends AbstractIT {
     void clean() {
         try {
             jdbcTemplate.update("DELETE FROM billing_period WHERE site_id = ?", siteId);
+            jdbcTemplate.update("DELETE FROM gl_entry WHERE site_id = ?", siteId);
+            jdbcTemplate.update("DELETE FROM gl_accounting_period WHERE site_id = ?", siteId);
             jdbcTemplate.update("DELETE FROM charge_session WHERE device_id = ?", deviceId);
             if (mqttDeviceId != null) {
                 jdbcTemplate.update("DELETE FROM charge_session WHERE device_id = ?", mqttDeviceId);
@@ -203,6 +205,11 @@ class OcppBillingBridgeIT extends AbstractIT {
                 "SELECT id FROM charge_session WHERE device_id = ?", Long.class, deviceId);
         assertNotNull(sessionId);
         assertEquals(sessionId, bridgedSessionId(), "ocpp_transaction.charge_session_id 必须指向该会话");
+        bridge.settle(ctx, txId, BigDecimal.valueOf(15), "EVSEThatStopped", endedAt);
+        assertEquals(2, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM gl_entry WHERE site_id = ? AND source_type = 'ems_charge_session'
+                  AND source_id = ? AND amount = 7.50
+                """, Integer.class, siteId, sessionId.toString()));
         // 复审 M-02：charge_session.ocpp_transaction_id 必须回填 ocpp_transaction.id（数字主键），
         // 供 V94 唯一部分索引做防双计费 DB 兜底；撤销该回填（或错填协议层字符串 id）即断言失败。
         Long txPk = jdbcTemplate.queryForObject(

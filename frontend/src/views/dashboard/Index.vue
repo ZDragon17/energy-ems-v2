@@ -2,13 +2,24 @@
   <PageContainer>
     <template #title>{{ tenantName ? `${tenantName} · 站点总览` : '首页概览' }}</template>
     <template #description>
-      <span>
-        {{ tenantName ? '平台抽查 · 查看该租户站点运行情况' : '站点运行总览 · 数据每 60 秒自动刷新' }}
-        <el-button v-if="tenantName" text type="primary" size="small" style="margin-left: 8px" @click="$router.push('/platform')">返回平台概览</el-button>
-      </span>
+      {{ tenantName ? '平台抽查 · 查看该租户站点运行情况' : '站点运行总览 · 数据每 60 秒自动刷新' }}
+      <el-button v-if="tenantName" text type="primary" size="small" style="margin-left: 8px" @click="$router.push('/platform')">返回平台概览</el-button>
     </template>
 
     <!-- KPI 行 -->
+    <el-row :gutter="16" style="margin-bottom: 16px">
+      <el-col :span="24">
+        <el-card shadow="never" class="next-card">
+          <div class="next-row">
+            <span class="next-label">下一步</span>
+            <el-button link type="primary" @click="$router.push('/asset/sites')">查看站点</el-button>
+            <el-button link type="primary" @click="$router.push('/asset/devices')">查看设备</el-button>
+            <el-button link type="primary" @click="$router.push('/alert/center')">处理告警</el-button>
+            <el-button link type="primary" @click="$router.push('/billing/monthly')">账单与月结</el-button>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
     <el-row :gutter="16">
       <el-col v-for="m in metricCards" :key="m.label" :span="6">
         <!-- 今日收益/充电量按最新数据日统计，后端返回 dataDate 时副标注展示 -->
@@ -241,4 +252,7 @@ const pieOption = computed(() => {
 :deep(.alert-row-important) {
   --el-table-tr-bg-color: var(--el-color-warning-light-9);
 }
+.next-card { padding: 12px 16px; }
+.next-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.next-label { font-size: 12px; color: var(--text-muted); }
 </style>

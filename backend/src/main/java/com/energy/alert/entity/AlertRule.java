@@ -68,6 +68,9 @@ public class AlertRule {
     /** 是否启用：1 启用 / 0 停用 */
     private Integer enabled;
 
+    /** 新告警落库时自动建立待派单工单。 */
+    private Boolean autoWorkOrder;
+
     /**
      * 指标数据源标注（非持久化列，list 时按租户指标空间计算，复审 P1-11）：
      * true=近 30 天遥测/物模型属性/寄存器映射至少一处可供给；

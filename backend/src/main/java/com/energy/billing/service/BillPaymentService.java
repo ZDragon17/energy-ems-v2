@@ -7,14 +7,18 @@ import com.energy.billing.mapper.BillMonthlyMapper;
 import com.energy.billing.mapper.BillPaymentMapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
+import com.energy.enterprise.service.BusinessLedgerService;
+import com.energy.enterprise.service.DomainCapabilitySupport.SiteTenant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -47,11 +51,12 @@ public class BillPaymentService {
 
     private final BillMonthlyMapper billMonthlyMapper;
     private final BillPaymentMapper paymentMapper;
+    private final BusinessLedgerService businessLedger;
 
     /** 确认月账单（generated → confirmed，CAS） */
     @Transactional
     public BillMonthly confirm(Long billId) {
-        BillMonthly bill = ownedBill(billId);
+        BillMonthly bill = lockOwnedBill(billId);
         TenantContext.assertSiteVisible(bill.getSiteId());
         if (!"generated".equals(bill.getStatus())) {
             throw new BusinessException(409, "仅 generated 状态可确认，当前: " + bill.getStatus());
@@ -60,6 +65,7 @@ public class BillPaymentService {
         if (updated != 1) {
             throw new BusinessException(409, "账单状态已变化，请刷新后重试");
         }
+        businessLedger.confirmBill(siteOf(bill), bill.getId(), bill.getBillMonth(), bill.getTotalFee());
         log.info("event=bill.monthly.confirmed billId={} siteId={} month={}",
                 billId, bill.getSiteId(), bill.getBillMonth());
         return ownedBill(billId);
@@ -101,6 +107,8 @@ public class BillPaymentService {
         p.setRequestKey(trimKey(req.getRequestKey()));
         paymentMapper.insert(p);
         BigDecimal total = paymentMapper.sumPaid(billId);
+        businessLedger.receiveBillPayment(siteOf(bill), bill.getId(), p.getId(),
+                p.getPaidAt().atZoneSameInstant(ZoneId.systemDefault()).toLocalDate(), p.getAmount());
         if (total.compareTo(bill.getTotalFee()) >= 0) {
             int updated = billMonthlyMapper.casStatus(billId, "confirmed", "paid");
             if (updated != 1) {
@@ -161,6 +169,7 @@ public class BillPaymentService {
         revoke.setRevokedAt(OffsetDateTime.now());
         revoke.setUpdateTime(LocalDateTime.now());
         paymentMapper.updateById(revoke);
+        businessLedger.voidBillPayment(siteOf(bill), p.getId(), LocalDate.now());
         // paid 时撤销后须重新核对余额（门④R3 major）：无条件回退会在超额登记场景下
         // 留下「已收款 ≥ totalFee 却处于 confirmed」的矛盾态（如先 50 后 100 再删 50）。
         // 正确口径：撤后合计仍 ≥ totalFee → 保持 paid；否则回退 confirmed 重新封账。
@@ -174,6 +183,11 @@ public class BillPaymentService {
     }
 
     // ==================== 内部 ====================
+
+    /** 账单所属站点与租户（账务模块只收纯值，不收账单实体）。 */
+    private static SiteTenant siteOf(BillMonthly bill) {
+        return new SiteTenant(bill.getSiteId(), bill.getTenantId());
+    }
 
     /**
      * 幂等重放检查（行锁内，先于状态门）。无 key 返回 null；命中返回既有行：

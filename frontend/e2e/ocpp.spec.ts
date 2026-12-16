@@ -12,11 +12,12 @@ test.describe('OCPP 管理页菜单可达', () => {
     const systemGroup = page.getByRole('menuitem', { name: '系统管理' })
     await expect(systemGroup).toBeVisible()
     await systemGroup.click()
-    const menu = page.getByText(/充电桩\(OCPP\)|充电桩（OCPP/, { exact: false }).first()
+    // V102 菜单重组将 sys_menu 中该节点改名为「充电桩管理」（与路由 meta.title 一致），仍挂在系统管理组下。
+    const menu = page.getByRole('menuitem', { name: '充电桩管理', exact: true })
     await expect(menu).toBeVisible()
     await menu.click()
     await page.waitForURL('**/admin/ocpp', { timeout: 10_000 })
-    // 路由 meta.title 用半角 (OCPP)，页眉用全角（OCPP 2.0.1），正则兼容。
+    // 页眉用全角（OCPP 2.0.1）。
     await expect(page.getByText(/充电桩（OCPP 2\.0\.1）/)).toBeVisible()
   })
 })

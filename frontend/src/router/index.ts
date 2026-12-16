@@ -4,6 +4,13 @@ import { useUserStore } from '@/stores/user'
 import { useAppStore } from '@/stores/app'
 import type { MenuNode } from '@/api/role'
 
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** 详情页所属的列表页：侧栏高亮 + 面包屑上级（可点返回） */
+    parent?: { title: string; path: string }
+  }
+}
+
 const routes: RouteRecordRaw[] = [
   {
     path: '/login',
@@ -21,18 +28,10 @@ const routes: RouteRecordRaw[] = [
     meta: { module: 'bigscreen', title: '数据大屏' }
   },
   {
-    // 登录后场景选择（工商储 / 光储充 / 虚拟电厂）：独立全屏页，不套布局框架，
-    // 让「进哪个场景」成为登录后的第一个明确动作；单场景租户不经过此页
-    path: '/scene',
-    name: 'ScenePicker',
-    component: () => import('@/views/scene/ScenePicker.vue'),
-    meta: { title: '选择场景' }
-  },
-  {
     path: '/',
     name: 'Layout',
     component: () => import('@/layouts/BasicLayout.vue'),
-    redirect: '/dashboard',
+    redirect: () => homeRoute(useUserStore()),
     children: [
       {
         path: 'dashboard',
@@ -165,7 +164,7 @@ const routes: RouteRecordRaw[] = [
         path: 'admin/ocpp',
         name: 'AdminOcppChargers',
         component: () => import('@/views/admin/OcppChargers.vue'),
-        meta: { module: 'admin', title: '充电桩(OCPP)', icon: 'ChargingStation', roles: ['admin'], superOnly: true, keepAlive: true }
+        meta: { module: 'admin', title: '充电桩管理', icon: 'ChargingStation', roles: ['admin'], superOnly: true, keepAlive: true }
       },
       {
         path: 'admin/enterprise-models',
@@ -275,7 +274,21 @@ const routes: RouteRecordRaw[] = [
         path: 'devices/:id',
         name: 'DeviceDetail',
         component: () => import('@/views/device/DeviceDetail.vue'),
-        meta: { title: '设备详情' }
+        meta: { title: '设备详情', parent: { title: '设备管理', path: '/asset/devices' } }
+      },
+      {
+        // 站点详情：站点是「租户 → 站点 → 设备 → 数据」层级的枢纽页（设备/告警/收益在此汇合）
+        path: 'sites/:id',
+        name: 'SiteDetail',
+        component: () => import('@/views/site/Detail.vue'),
+        meta: { title: '站点详情', parent: { title: '站点管理', path: '/asset/sites' } }
+      },
+      {
+        // 账单与月结（原「收益报表」第 4 个页签）：月结是要按期完成的任务，提升为独立页面
+        path: 'billing/monthly',
+        name: 'BillingMonthly',
+        component: () => import('@/views/billing/Monthly.vue'),
+        meta: { module: 'revenue', title: '账单与月结', icon: 'Tickets', keepAlive: true }
       },
       {
         path: 'evcs/dashboard',
@@ -455,6 +468,22 @@ export function fallbackRoute(userStore: UserStore) {
   return first?.name ? { name: first.name } : null
 }
 
+/**
+ * 首页落点：平台超管回平台概览；租户用户按 首页概览 → 光储充概览 → 调度记录 取第一个已开通的页面。
+ * 登录、Logo、已登录访问 /login 都走这里，不再固定 /dashboard 或 /platform。
+ */
+export function homeRoute(userStore: UserStore): string {
+  const candidates = userStore.isSuperAdmin
+    ? ['/platform', '/dashboard']
+    : ['/dashboard', '/evcs/dashboard', '/vpp/dispatch']
+  for (const path of candidates) {
+    const resolved = router.resolve(path)
+    if (resolved.name !== 'NotFound' && canAccess(resolved.meta, userStore, path)) return path
+  }
+  const fallback = fallbackRoute(userStore)
+  return fallback ? router.resolve(fallback).path : '/login'
+}
+
 /** 菜单树里授权已过期（locked）的 C 节点路径集 */
 function collectLockedPaths(tree: MenuNode[]): string[] {
   const locked: string[] = []
@@ -472,7 +501,7 @@ router.beforeEach(async (to) => {
   const userStore = useUserStore()
   if (to.meta.public) {
     // 复审 F-13：已登录访问 /login 回首页（避免用另一账号静默覆盖当前会话）
-    if (to.path === '/login' && localStorage.getItem('ems_token')) return '/platform'
+    if (to.path === '/login' && localStorage.getItem('ems_token')) return homeRoute(userStore)
     return true
   }
   if (!userStore.token) {
@@ -499,8 +528,6 @@ router.beforeEach(async (to) => {
   }
   // 菜单隐藏 ≠ 无权访问：直接敲 URL 也必须按模块/角色拦截
   if (canAccess(meta, userStore, to.path)) {
-    // 当前页面决定当前场景：从收藏/历史记录直接进别的场景页时，侧栏随之切换
-    userStore.syncSceneFromPath(to.path)
     return true
   }
   // 无权访问：按原因给出提示，避免静默跳首页让用户困惑

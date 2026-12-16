@@ -1,0 +1,15 @@
+# LicenseServiceTest 独立复核（本轮，2026-12-15，HEAD 00de29f）
+# 命令：mvn -B -o test -Dtest=LicenseServiceTest -Dsurefire.failIfNoSpecifiedTests=false -DargLine=-Xmx192m
+# 判定：每次以 退出码=0 且汇总行 Tests run: 6, Failures: 0, Errors: 0 且 BUILD SUCCESS 三者同时成立为通过
+run 1 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 2 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 3 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 4 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 5 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 6 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 7 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 8 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 9 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 10 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 11 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS
+run 12 rc=0 | [INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0 | [INFO] BUILD SUCCESS

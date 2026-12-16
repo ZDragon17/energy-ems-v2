@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
+import java.time.YearMonth;
 import java.time.OffsetDateTime;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -45,6 +46,9 @@ class BillPaymentIT extends AbstractIT {
 
     private Long billId;
 
+    /** 封账账期：固定取当前年月的前一个月，保证任何月份运行都满足「封账账期 < 当前账期」。 */
+    private static final YearMonth CLOSED_MONTH = YearMonth.now().minusMonths(1);
+
     @BeforeEach
     void seed() {
         TenantContext.setTenantId(TENANT);
@@ -54,14 +58,16 @@ class BillPaymentIT extends AbstractIT {
                 Long.class, TENANT);
         billId = jdbc.queryForObject(
                 "INSERT INTO bill_monthly(tenant_id, site_id, bill_month, kwh, energy_fee, demand_fee, total_fee, status) "
-                        + "VALUES (?, ?, '2026-10', 100, 60, 0, 60, 'generated') RETURNING id",
-                Long.class, TENANT, siteId);
+                        + "VALUES (?, ?, ?, 100, 60, 0, 60, 'generated') RETURNING id",
+                Long.class, TENANT, siteId, CLOSED_MONTH.toString());
     }
 
     @AfterEach
     void cleanup() {
         if (billId != null) {
             Long siteId = jdbc.queryForObject("SELECT site_id FROM bill_monthly WHERE id = " + billId, Long.class);
+            jdbc.update("DELETE FROM gl_entry WHERE site_id = ?", siteId);
+            jdbc.update("DELETE FROM gl_accounting_period WHERE site_id = ?", siteId);
             jdbc.update("DELETE FROM bill_payment WHERE bill_monthly_id = ?", billId);
             jdbc.update("DELETE FROM bill_monthly WHERE id = ?", billId);
             jdbc.update("DELETE FROM site WHERE id = ?", siteId);
@@ -81,6 +87,10 @@ class BillPaymentIT extends AbstractIT {
     void fullPaymentMarksBillPaid() {
         BillMonthly confirmed = paymentService.confirm(billId);
         assertEquals("confirmed", confirmed.getStatus());
+        assertEquals(2, jdbc.queryForObject("""
+                SELECT count(*) FROM gl_entry WHERE source_type = 'ems_monthly_bill' AND source_id = ?
+                  AND site_id = ? AND tenant_id = ? AND amount = 60
+                """, Integer.class, billId.toString(), confirmed.getSiteId(), TENANT));
 
         BillPayment p = payment(billId, "50.00", "bank", "REF-A");
         BillPayment saved = paymentService.register(billId, p);
@@ -96,6 +106,23 @@ class BillPaymentIT extends AbstractIT {
         assertEquals("paid", jdbc.queryForObject(
                 "SELECT status FROM bill_monthly WHERE id = " + billId, String.class),
                 "合计 ≥ totalFee 应自动置 paid");
+    }
+
+    @Test
+    void closedAccountingPeriodRollsBackBillConfirmation() {
+        Long siteId = jdbc.queryForObject("SELECT site_id FROM bill_monthly WHERE id = ?", Long.class, billId);
+        // 账期回退口径（BusinessLedgerService.postingDate）：业务账期封账后可回退到当前账期，
+        // 只有业务账期与当前账期同时封账才拒绝过账。故两期都置 closed。
+        String currentMonth = YearMonth.now().toString();
+        jdbc.update("""
+                INSERT INTO gl_accounting_period(tenant_id, site_id, period, status)
+                VALUES (?, ?, ?, 'closed'), (?, ?, ?, 'closed')
+                ON CONFLICT (tenant_id, site_id, period) DO NOTHING
+                """, TENANT, siteId, CLOSED_MONTH.toString(), TENANT, siteId, currentMonth);
+        assertEquals(409, assertThrows(BusinessException.class, () -> paymentService.confirm(billId)).getCode());
+        assertEquals("generated", jdbc.queryForObject("SELECT status FROM bill_monthly WHERE id = ?",
+                String.class, billId));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM gl_entry WHERE site_id = ?", Integer.class, siteId));
     }
 
     @Test
@@ -148,6 +175,11 @@ class BillPaymentIT extends AbstractIT {
                 "SELECT COUNT(*) FROM bill_payment WHERE bill_monthly_id = " + billId + " AND revoked_at IS NULL", Integer.class));
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM bill_payment WHERE bill_monthly_id = " + billId + " AND revoked_at IS NOT NULL", Integer.class));
+        assertEquals(2, jdbc.queryForObject("""
+                SELECT count(*) FROM gl_entry r JOIN gl_entry p ON r.reversal_of = p.id
+                WHERE p.source_type = 'ems_bill_receipt' AND p.source_id = ? AND p.status = 'reversed'
+                  AND r.amount = 60 AND r.status = 'posted'
+                """, Integer.class, p.getId().toString()));
     }
 
     @Test
@@ -189,6 +221,10 @@ class BillPaymentIT extends AbstractIT {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM bill_payment WHERE bill_monthly_id = " + billId, Integer.class),
                 "重放不得再插一行");
+        assertEquals(2, jdbc.queryForObject("""
+                SELECT count(*) FROM gl_entry WHERE source_type = 'ems_bill_receipt' AND source_id = ?
+                  AND site_id = ? AND amount = 60
+                """, Integer.class, first.getId().toString(), first.getSiteId()));
     }
 
     @Test

@@ -139,16 +139,23 @@ class ClientMenuScopeIT extends AbstractIT {
     }
 
     @Test
-    @DisplayName("超管菜单树只含平台运营菜单（首页[平台概览]/系统管理），租户业务菜单与组织管理整组不下发")
-    void superAdminMenuTreePlatformOnly() {
+    @DisplayName("超管菜单树保留业务任务分组（下钻租户业务时侧栏有入口），仅剔除组织管理与首页概览")
+    void superAdminMenuTreeKeepsBusinessGroupsPrunesOrg() {
         List<Map> tree = menuTree(login("admin", "admin123"));
         List<String> rootNames = tree.stream().map(n -> String.valueOf(n.get("name"))).toList();
         assertTrue(rootNames.contains("首页"), "平台概览所在首页目录保留: " + rootNames);
         assertTrue(rootNames.contains("系统管理"), "平台配置面保留: " + rootNames);
+        assertTrue(rootNames.contains("站点与设备"), "业务任务分组保留（V102 重构，超管下钻可达）: " + rootNames);
+        assertTrue(rootNames.contains("运行监控"), "业务任务分组保留（V102 重构，超管下钻可达）: " + rootNames);
+        assertTrue(rootNames.contains("收益与账单"), "业务任务分组保留（V102 重构，超管下钻可达）: " + rootNames);
+        // 仅剔除对平台侧无意义的两个入口，且必须连子树一并剔除（不留孤儿根节点）
         assertFalse(rootNames.contains("组织管理"), "组织管理为租户侧组织自助入口，超管菜单不下发: " + rootNames);
-        assertFalse(rootNames.contains("工商储"), "租户业务菜单整组不下发: " + rootNames);
-        assertFalse(rootNames.contains("光储充"), "租户业务菜单整组不下发: " + rootNames);
-        assertFalse(rootNames.contains("虚拟电厂"), "租户业务菜单整组不下发: " + rootNames);
+        assertFalse(rootNames.contains("首页概览"), "首页概览（租户业务首页）不下发，走平台概览下钻: " + rootNames);
+        for (Map<String, Object> root : tree) {
+            assertTrue(((List<?>) root.get("children")).stream()
+                            .noneMatch(n -> "/org-group".equals(((Map<?, ?>) n).get("path"))),
+                    "被剔除目录不得留下孤儿节点: " + root.get("name"));
+        }
         Map home = tree.stream().filter(n -> "首页".equals(n.get("name"))).findFirst().orElseThrow();
         List<Map> homeChildren = (List<Map>) home.get("children");
         List<String> childNames = homeChildren.stream().map(n -> String.valueOf(n.get("name"))).toList();

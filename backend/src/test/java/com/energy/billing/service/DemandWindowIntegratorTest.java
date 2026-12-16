@@ -53,6 +53,15 @@ class DemandWindowIntegratorTest {
     }
 
     @Test
+    void integratesSubsecondSamplesAtTheEndOfLeapFebruary() {
+        LocalDateTime end = LocalDateTime.of(2024, 3, 1, 0, 0);
+        List<PowerSample> samples = List.of(p(end.minusSeconds(1), "0"),
+                p(end.minusNanos(500_000_000), "100"), p(end.plusNanos(500_000_000), "100"));
+        BigDecimal avg = DemandWindowIntegrator.windowAverageKw(samples, end.minusSeconds(1), end, MAX_GAP);
+        assertEquals(0, new BigDecimal("75").compareTo(avg));
+    }
+
+    @Test
     @DisplayName("30 秒瞬时尖峰 200kW：只抬高所在 15 分钟窗口平均到 150，不按瞬时值结算")
     void should_diluteSpikeIntoWindowAverage() {
         List<PowerSample> samples = List.of(

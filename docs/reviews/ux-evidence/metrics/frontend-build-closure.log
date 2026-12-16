@@ -1,0 +1,161 @@
+npm notice run energy-ems-frontend@0.1.0 build
+npm notice run vue-tsc --noEmit && vite build
+vite v5.4.21 building for production...
+transforming...
+✓ 2633 modules transformed.
+rendering chunks...
+[plugin:vite:reporter] [plugin vite:reporter] 
+(!) D:/orcaworkspaces/energy-ems-v2/engineering-overhaul/frontend/src/router/index.ts is dynamically imported by D:/orcaworkspaces/energy-ems-v2/engineering-overhaul/frontend/src/stores/user.ts but also statically imported by D:/orcaworkspaces/energy-ems-v2/engineering-overhaul/frontend/src/layouts/BasicLayout.vue?vue&type=script&setup=true&lang.ts, D:/orcaworkspaces/energy-ems-v2/engineering-overhaul/frontend/src/main.ts, D:/orcaworkspaces/energy-ems-v2/engineering-overhaul/frontend/src/views/login/Login.vue?vue&type=script&setup=true&lang.ts, dynamic import will not move module into another chunk.
+
+computing gzip size...
+dist/index.html                                      0.71 kB │ gzip:   0.41 kB
+dist/assets/EvcsRevenue-B-UtKmvH.css                 0.05 kB │ gzip:   0.07 kB
+dist/assets/EnterpriseModels-BhctX6b5.css            0.07 kB │ gzip:   0.09 kB
+dist/assets/FormDrawer-XJ88wBQB.css                  0.07 kB │ gzip:   0.09 kB
+dist/assets/StorageMgmt-B8KQELDU.css                 0.07 kB │ gzip:   0.09 kB
+dist/assets/useSiteScopedLoad-D9YE4wTB.css           0.08 kB │ gzip:   0.09 kB
+dist/assets/AlertRuleTemplates-QzHFFb0x.css          0.08 kB │ gzip:   0.10 kB
+dist/assets/SiteReadinessDrawer-DEZWjj1i.css         0.09 kB │ gzip:   0.10 kB
+dist/assets/Dispatch-DMeYMSb3.css                    0.10 kB │ gzip:   0.12 kB
+dist/assets/Licenses-K6iFhbOZ.css                    0.11 kB │ gzip:   0.11 kB
+dist/assets/Signing-D3jB5viT.css                     0.12 kB │ gzip:   0.13 kB
+dist/assets/Custom-DqgSty77.css                      0.15 kB │ gzip:   0.13 kB
+dist/assets/DeviceTypes-DtXIF_LN.css                 0.15 kB │ gzip:   0.11 kB
+dist/assets/Manufacturers-wGn2FbWG.css               0.15 kB │ gzip:   0.11 kB
+dist/assets/TariffTemplates-47QQI7oF.css             0.17 kB │ gzip:   0.15 kB
+dist/assets/Sites-BoAL8hHb.css                       0.20 kB │ gzip:   0.15 kB
+dist/assets/usePreferredSite-D3mUEROA.css            0.21 kB │ gzip:   0.15 kB
+dist/assets/UserSites-BjOtieWm.css                   0.21 kB │ gzip:   0.16 kB
+dist/assets/Overview-Dmjf5KgM.css                    0.27 kB │ gzip:   0.20 kB
+dist/assets/Points-CFNodYgF.css                      0.28 kB │ gzip:   0.19 kB
+dist/assets/NotFound-BzksLGWu.css                    0.31 kB │ gzip:   0.22 kB
+dist/assets/Center-B0lowrvk.css                      0.32 kB │ gzip:   0.21 kB
+dist/assets/Roles-BKbIwzS6.css                       0.37 kB │ gzip:   0.19 kB
+dist/assets/DomainCapabilities-BwWBZ0mV.css          0.37 kB │ gzip:   0.25 kB
+dist/assets/Index-BErUG70V.css                       0.38 kB │ gzip:   0.22 kB
+dist/assets/RuntimeView-qVSC2ziz.css                 0.43 kB │ gzip:   0.28 kB
+dist/assets/Analysis-D5g7wq0y.css                    0.44 kB │ gzip:   0.26 kB
+dist/assets/Detail-CnBK81nO.css                      0.46 kB │ gzip:   0.25 kB
+dist/assets/PageContainer-BLJAkj5F.css               0.52 kB │ gzip:   0.29 kB
+dist/assets/Tenants-BQpnIsZy.css                     0.53 kB │ gzip:   0.25 kB
+dist/assets/ProTable-BtkIZkas.css                    0.53 kB │ gzip:   0.27 kB
+dist/assets/Report-Co4t68ZZ.css                      0.53 kB │ gzip:   0.27 kB
+dist/assets/Users-CqNTLIVD.css                       0.63 kB │ gzip:   0.30 kB
+dist/assets/ChartCard-DAJKBLI-.css                   0.74 kB │ gzip:   0.36 kB
+dist/assets/TariffSchemes-CdGJOueh.css               0.74 kB │ gzip:   0.37 kB
+dist/assets/Report-BaPZ3eK4.css                      0.76 kB │ gzip:   0.31 kB
+dist/assets/BrandLogo-CzN19Dl1.css                   0.79 kB │ gzip:   0.39 kB
+dist/assets/MenuManage-BqElMxYd.css                  0.81 kB │ gzip:   0.35 kB
+dist/assets/ModuleDrawer-DNqaBE05.css                0.83 kB │ gzip:   0.34 kB
+dist/assets/OcppChargers-Ct_Agae4.css                0.88 kB │ gzip:   0.38 kB
+dist/assets/Monthly-BjbmE1jP.css                     0.94 kB │ gzip:   0.35 kB
+dist/assets/Designer-CrjqYfLU.css                    1.06 kB │ gzip:   0.47 kB
+dist/assets/StatusTag-DCQhbu3Q.css                   1.18 kB │ gzip:   0.37 kB
+dist/assets/DeviceWizard-CaXrVSvM.css                1.28 kB │ gzip:   0.51 kB
+dist/assets/DeviceDetail-BVKvREHB.css                1.47 kB │ gzip:   0.41 kB
+dist/assets/StatCard-BzWQUkGZ.css                    1.48 kB │ gzip:   0.52 kB
+dist/assets/Products-DV8BCqV2.css                    1.57 kB │ gzip:   0.56 kB
+dist/assets/Designer-24ynHsJ0.css                    1.76 kB │ gzip:   0.68 kB
+dist/assets/EnergyStorageStrategy-D6r3V8hl.css       1.83 kB │ gzip:   0.50 kB
+dist/assets/Login-cTpaFzDj.css                       2.02 kB │ gzip:   0.77 kB
+dist/assets/BigScreen-CMl-iZ1j.css                   2.36 kB │ gzip:   0.83 kB
+dist/assets/Analysis-BgDClD--.css                    2.55 kB │ gzip:   0.57 kB
+dist/assets/BasicLayout-BmSzd_fL.css                 2.73 kB │ gzip:   0.86 kB
+dist/assets/ChargerMonitor-BnBJu2e4.css              3.05 kB │ gzip:   0.90 kB
+dist/assets/StrategyPanel-BN-wZlfL.css               4.36 kB │ gzip:   1.12 kB
+dist/assets/AlertRules-B-1YY1NM.css                  5.72 kB │ gzip:   1.52 kB
+dist/assets/index-DuX_am8B.css                      10.40 kB │ gzip:   2.73 kB
+dist/assets/element-plus-CCRmskGG.css              366.95 kB │ gzip:  49.60 kB
+dist/assets/_plugin-vue_export-helper-DlAUqK2U.js    0.09 kB │ gzip:   0.10 kB
+dist/assets/evcs-bDx6QeUQ.js                         0.24 kB │ gzip:   0.16 kB
+dist/assets/revenue-Bpd8zfmh.js                      0.26 kB │ gzip:   0.17 kB
+dist/assets/deviceAuth-IEh0iPDe.js                   0.32 kB │ gzip:   0.17 kB
+dist/assets/deviceDetail-CL5LKkhD.js                 0.37 kB │ gzip:   0.20 kB
+dist/assets/computedPoint-DQq-Bskq.js                0.41 kB │ gzip:   0.22 kB
+dist/assets/device-SqnlWdaM.js                       0.43 kB │ gzip:   0.24 kB
+dist/assets/workorder-BYQWrlhH.js                    0.46 kB │ gzip:   0.23 kB
+dist/assets/alert-Dl5eKb1q.js                        0.50 kB │ gzip:   0.27 kB
+dist/assets/useSiteOptions-CU7D5vTs.js               0.54 kB │ gzip:   0.42 kB
+dist/assets/tenant-BAn7UR9l.js                       0.57 kB │ gzip:   0.29 kB
+dist/assets/NotFound-B8DnFZea.js                     0.58 kB │ gzip:   0.47 kB
+dist/assets/dashboardConfig-DwpAfnqy.js              0.68 kB │ gzip:   0.35 kB
+dist/assets/license-D1TvAJgB.js                      0.69 kB │ gzip:   0.45 kB
+dist/assets/alertRule-CBz9QzVe.js                    0.71 kB │ gzip:   0.27 kB
+dist/assets/vpp-H2c3Jt5k.js                          0.73 kB │ gzip:   0.29 kB
+dist/assets/billingAdmin-CbwSID_5.js                 0.75 kB │ gzip:   0.28 kB
+dist/assets/usePageData-DLp-YjsB.js                  0.78 kB │ gzip:   0.51 kB
+dist/assets/PageContainer-ovKGgsDS.js                0.88 kB │ gzip:   0.45 kB
+dist/assets/format-D8AxRxGI.js                       1.06 kB │ gzip:   0.53 kB
+dist/assets/StatCard-DjRe9EbY.js                     1.29 kB │ gzip:   0.72 kB
+dist/assets/FormDrawer-BydMEK4Q.js                   1.41 kB │ gzip:   0.75 kB
+dist/assets/tariffScheme-DGPi0R3k.js                 1.45 kB │ gzip:   0.39 kB
+dist/assets/BrandLogo-WXAFuIJj.js                    1.50 kB │ gzip:   0.69 kB
+dist/assets/chartTheme-C5groOBe.js                   1.55 kB │ gzip:   0.65 kB
+dist/assets/realtime-DqjvZZkr.js                     1.70 kB │ gzip:   1.02 kB
+dist/assets/StatusTag-r4DSo1_F.js                    1.78 kB │ gzip:   0.89 kB
+dist/assets/product-pJjeGtrU.js                      1.85 kB │ gzip:   0.48 kB
+dist/assets/OperationLogs-DJqMJhwI.js                1.97 kB │ gzip:   1.08 kB
+dist/assets/ProTable-DhAqQpCR.js                     2.34 kB │ gzip:   1.41 kB
+dist/assets/ChartCard-CayDAkY9.js                    2.36 kB │ gzip:   1.21 kB
+dist/assets/enterprise-D6bBnJ6U.js                   2.64 kB │ gzip:   0.81 kB
+dist/assets/StorageMgmt-DAOJSJSx.js                  2.73 kB │ gzip:   1.59 kB
+dist/assets/EvcsDashboard-Cb0bGUHx.js                3.04 kB │ gzip:   1.60 kB
+dist/assets/Login-DL97Z5mL.js                        3.17 kB │ gzip:   1.85 kB
+dist/assets/EvcsRevenue-C_16syf-.js                  3.23 kB │ gzip:   1.64 kB
+dist/assets/useSiteScopedLoad-CN4rkcOr.js            3.41 kB │ gzip:   1.84 kB
+dist/assets/RuntimeView-FhwLYcjH.js                  3.77 kB │ gzip:   2.09 kB
+dist/assets/Manufacturers-CZXd-PZN.js                3.91 kB │ gzip:   2.02 kB
+dist/assets/UserSites-DHV0YmRq.js                    3.93 kB │ gzip:   2.06 kB
+dist/assets/DeviceTypes-yNRR7dRk.js                  4.19 kB │ gzip:   2.27 kB
+dist/assets/AlertRuleTemplates-DMHiB8gD.js           4.92 kB │ gzip:   2.39 kB
+dist/assets/Analysis-CbliOHeV.js                     4.95 kB │ gzip:   2.44 kB
+dist/assets/Overview-CJm82pCW.js                     4.99 kB │ gzip:   2.24 kB
+dist/assets/Dispatch-C6VasZgX.js                     5.02 kB │ gzip:   2.27 kB
+dist/assets/EnergyStorageStrategy-CvJ7Fv3o.js        5.21 kB │ gzip:   2.75 kB
+dist/assets/ModuleDrawer-Dk1MtNEr.js                 5.29 kB │ gzip:   2.52 kB
+dist/assets/usePreferredSite-BsWq1wfu.js             5.71 kB │ gzip:   2.55 kB
+dist/assets/MenuManage-DQzbvJNy.js                   5.92 kB │ gzip:   2.65 kB
+dist/assets/EnterpriseModels-CMwkvKMU.js             6.07 kB │ gzip:   2.41 kB
+dist/assets/DeviceWizard-CwaC2ApT.js                 6.15 kB │ gzip:   2.93 kB
+dist/assets/ChargerMonitor-BwI65HTP.js               6.21 kB │ gzip:   2.91 kB
+dist/assets/Devices-DQvkYP-V.js                      6.26 kB │ gzip:   2.68 kB
+dist/assets/Roles-rm-LLKUz.js                        6.30 kB │ gzip:   3.20 kB
+dist/assets/Signing-Cal5i6pS.js                      6.40 kB │ gzip:   2.85 kB
+dist/assets/StrategyPanel-Cvugggbb.js                6.42 kB │ gzip:   3.24 kB
+dist/assets/Index-QHWG2vBQ.js                        6.46 kB │ gzip:   2.97 kB
+dist/assets/Designer-MpfHXGng.js                     6.83 kB │ gzip:   3.20 kB
+dist/assets/Settlement-C0Xawuzg.js                   6.94 kB │ gzip:   2.89 kB
+dist/assets/SiteReadinessDrawer-Ao46mgDi.js          7.28 kB │ gzip:   3.21 kB
+dist/assets/Designer-fvKtTIZq.js                     7.34 kB │ gzip:   3.28 kB
+dist/assets/Licenses-DEN78nSh.js                     7.35 kB │ gzip:   3.00 kB
+dist/assets/Center-DhBXy2Il.js                       7.43 kB │ gzip:   3.15 kB
+dist/assets/Points-M_A6a_8i.js                       7.64 kB │ gzip:   3.57 kB
+dist/assets/Report-B6QfKFMZ.js                       7.98 kB │ gzip:   3.56 kB
+dist/assets/Custom-Cm6z3Gv4.js                       8.26 kB │ gzip:   3.49 kB
+dist/assets/Users-DD_23Mi5.js                        8.91 kB │ gzip:   4.04 kB
+dist/assets/Detail-CLfc4iP2.js                       9.49 kB │ gzip:   3.92 kB
+dist/assets/BigScreen-SsgiEa-A.js                    9.51 kB │ gzip:   4.06 kB
+dist/assets/List-BFRfcZOj.js                        11.00 kB │ gzip:   4.01 kB
+dist/assets/Sites-C7EFgtuS.js                       11.09 kB │ gzip:   4.65 kB
+dist/assets/Report-DbxmlB7E.js                      11.34 kB │ gzip:   5.06 kB
+dist/assets/Tenants-sF8asvad.js                     11.51 kB │ gzip:   4.45 kB
+dist/assets/TariffTemplates-DuF5XfPv.js             12.69 kB │ gzip:   4.34 kB
+dist/assets/BasicLayout-qabqfqVw.js                 14.50 kB │ gzip:   5.77 kB
+dist/assets/Analysis-CnwZdbko.js                    15.32 kB │ gzip:   5.68 kB
+dist/assets/OcppChargers-DOkdCqZr.js                16.82 kB │ gzip:   6.03 kB
+dist/assets/DeviceDetail-B4dff0YS.js                18.16 kB │ gzip:   6.95 kB
+dist/assets/TariffSchemes-8xjojLUS.js               18.30 kB │ gzip:   6.07 kB
+dist/assets/DomainCapabilities-DN7z4hQ4.js          19.45 kB │ gzip:   5.31 kB
+dist/assets/Monthly-r-r0FLKw.js                     20.65 kB │ gzip:   7.56 kB
+dist/assets/AlertRules-CUhaasZm.js                  30.03 kB │ gzip:  12.26 kB
+dist/assets/Products-BJ91M3DC.js                    35.99 kB │ gzip:  11.19 kB
+dist/assets/index-Bu3ctqmO.js                       38.09 kB │ gzip:  11.73 kB
+dist/assets/vendor-DJyIEcig.js                     308.27 kB │ gzip: 114.81 kB
+dist/assets/echarts-Ba57BVMF.js                    543.37 kB │ gzip: 183.49 kB
+dist/assets/element-plus-DpReee6H.js               963.47 kB │ gzip: 295.39 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 11.53s

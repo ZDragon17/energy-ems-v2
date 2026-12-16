@@ -1,5 +1,7 @@
 package com.energy.integration;
 
+import com.energy.common.context.TenantContext;
+import com.energy.common.exception.BusinessException;
 import com.energy.iot.auth.DeviceApiKey;
 import com.energy.iot.auth.DeviceApiKeyService;
 import org.junit.jupiter.api.Test;
@@ -7,7 +9,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,5 +65,43 @@ class DeviceLifecycleIT extends AbstractIT {
         // 吊销
         apiKeyService.revoke(newHit.getId());
         assertNull(apiKeyService.verify(rotated), "吊销后不可再验证");
+    }
+
+    @Test
+    void concurrentRotationCreatesExactlyOneReplacement() throws Exception {
+        long deviceId = 203L;
+        String original = apiKeyService.issue(deviceId, 1L);
+        DeviceApiKey key = apiKeyService.verify(original);
+        String sn = jdbcTemplate.queryForObject("SELECT sn FROM device_instance WHERE id = ?", String.class, deviceId);
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<String> rotate = () -> {
+            start.await();
+            TenantContext.setTenantId(1L);
+            try {
+                return apiKeyService.rotate(key.getId());
+            } catch (BusinessException e) {
+                assertEquals(404, e.getCode());
+                return null;
+            } finally {
+                TenantContext.clear();
+            }
+        };
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var left = workers.submit(rotate);
+            var right = workers.submit(rotate);
+            start.countDown();
+            String first = left.get(10, TimeUnit.SECONDS);
+            String second = right.get(10, TimeUnit.SECONDS);
+            assertTrue((first == null) ^ (second == null));
+            String replacement = first == null ? second : first;
+            assertTrue(apiKeyService.verifyForSn(replacement, sn));
+            assertFalse(apiKeyService.verifyForSn(original, sn));
+            TenantContext.setTenantId(1L);
+            try {
+                apiKeyService.revoke(apiKeyService.verify(replacement).getId());
+            } finally {
+                TenantContext.clear();
+            }
+        }
     }
 }

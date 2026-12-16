@@ -1,7 +1,7 @@
 <template>
   <PageContainer>
-    <template #title>设备列表</template>
-    <template #description>全部接入设备的运行状态总览</template>
+    <template #title>设备管理</template>
+    <template #description>按站点查看设备台账与运行状态</template>
     <template #actions>
       <!-- 写操作按后端 @SaCheckRole(admin) 对齐：普通用户隐藏写按钮 -->
       <el-button :loading="exporting" @click="onExport">导出台账</el-button>
@@ -23,12 +23,19 @@
       </template>
 
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="设备名称" min-width="160" show-overflow-tooltip />
+      <el-table-column label="设备名称" min-width="160" show-overflow-tooltip>
+        <template #default="{ row }">
+          <el-button link type="primary" @click="goDetail(row)">{{ row.name }}</el-button>
+        </template>
+      </el-table-column>
       <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ typeOf(row) }}</template>
       </el-table-column>
       <el-table-column label="所属站点" min-width="150" show-overflow-tooltip>
-        <template #default="{ row }">{{ siteName(row.siteId) }}</template>
+        <template #default="{ row }">
+          <el-button v-if="row.siteId" link type="primary" @click="openSite(row.siteId)">{{ siteName(row.siteId) }}</el-button>
+          <span v-else>--</span>
+        </template>
       </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
@@ -82,6 +89,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
@@ -124,13 +132,15 @@ function categoryLabel(category?: string): string {
 
 const tableRef = ref<InstanceType<typeof ProTable>>()
 const router = useRouter()
+const route = useRoute()
 const keyword = ref('')
-const siteId = ref<number | undefined>()
+const siteId = ref<number | undefined>(route.query.siteId ? Number(route.query.siteId) : undefined)
 const sites = ref<Site[]>([])
 const products = ref<ProductTemplate[]>([])
 const productCategory = ref<Record<number, string>>({})
 const dialogVisible = ref(false)
 const form = reactive<Partial<Device>>({ name: '', productId: undefined, sn: '', siteId: undefined })
+/** 站点与设备字典：站点列表失败时筛选下拉降级为空，不阻塞主表 */
 
 onMounted(() => {
   // 站点数可能超 100；后端 pageVisibleSites 对 pageSize 无服务端上限，
@@ -185,7 +195,11 @@ function refresh() {
 
 /** 详情页承载生命周期/密钥等只读+管理面板，列表页只做 CRUD */
 function goDetail(row: Device) {
-  router.push(`/devices/${row.id}`)
+  void router.push({ path: `/devices/${row.id}`, query: siteId.value ? { siteId: String(siteId.value) } : undefined })
+}
+
+function openSite(id: number) {
+  void router.push(`/sites/${id}`)
 }
 
 function openDialog(row?: Device) {

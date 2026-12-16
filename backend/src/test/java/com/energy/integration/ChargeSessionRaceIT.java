@@ -64,6 +64,8 @@ class ChargeSessionRaceIT extends AbstractIT {
 
     @AfterEach
     void clean() {
+        jdbcTemplate.update("DELETE FROM gl_entry WHERE site_id = ?", siteId);
+        jdbcTemplate.update("DELETE FROM gl_accounting_period WHERE site_id = ?", siteId);
         jdbcTemplate.update("DELETE FROM charge_session WHERE device_id = ?", deviceId);
         jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn = ?", sn);
         jdbcTemplate.update("DELETE FROM device_instance WHERE id = ?", deviceId);
@@ -188,7 +190,7 @@ class ChargeSessionRaceIT extends AbstractIT {
         sessions.scan();
         assertEquals(0, chargingCount());
         Map<String, Object> row = jdbcTemplate.queryForMap(
-                "SELECT start_kwh, end_kwh, energy_kwh, elec_fee, service_fee, total_fee, stop_reason "
+                "SELECT id, start_kwh, end_kwh, energy_kwh, elec_fee, service_fee, total_fee, stop_reason "
                         + "FROM charge_session WHERE device_id = ? AND status = 'finished'", deviceId);
         assertDecimal("20", row.get("start_kwh"));
         assertDecimal("3", row.get("end_kwh"));
@@ -197,6 +199,11 @@ class ChargeSessionRaceIT extends AbstractIT {
         assertDecimal("1.5", row.get("service_fee"));
         assertDecimal("4.5", row.get("total_fee"));
         assertEquals("normal", row.get("stop_reason"));
+        sessions.scan();
+        assertEquals(2, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM gl_entry WHERE tenant_id = ? AND site_id = ?
+                    AND source_type = 'ems_charge_session' AND source_id = ? AND amount = 4.50
+                """, Integer.class, TENANT, siteId, row.get("id").toString()));
     }
 
     private static void assertDecimal(String expected, Object value) {

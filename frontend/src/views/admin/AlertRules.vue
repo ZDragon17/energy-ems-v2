@@ -178,6 +178,10 @@
         <el-form-item label="启用">
           <el-switch v-model="form.enabled" :active-value="1" :inactive-value="0" />
         </el-form-item>
+        <el-form-item label="自动建工单">
+          <el-switch v-model="form.autoWorkOrder" />
+          <div class="form-hint">新告警产生时创建一张待派单工单。</div>
+        </el-form-item>
       </el-form>
     </FormDrawer>
 
@@ -392,7 +396,8 @@ const EMPTY_FORM: Partial<AlertRule> = {
   threshold: undefined,
   level: 'important',
   messageTpl: '',
-  enabled: 1
+  enabled: 1,
+  autoWorkOrder: false
 }
 
 function openDialog(row?: AlertRule) {

@@ -80,7 +80,7 @@
 
 ### 2.3 迁移与数据健康
 
-- Flyway V1 → V94，每个迁移带影响范围与回滚语句（V93 补 `/admin/ocpp` 菜单；V94 收敛模块目录、防双计费唯一索引、计费补偿与回执清理）
+- Flyway V1 → V103，每个迁移带影响范围与回滚语句（V93 补 `/admin/ocpp` 菜单；V94 收敛模块目录、防双计费唯一索引、计费补偿与回执清理；V95 影子设备映射；V96–V100 企业领域模型、能力引擎与并发加固；V101 遥测落库按在用设备回填站点；V102 菜单按任务重组（纯数据迁移）；V103 告警规则自动建单开关与业务凭证来源幂等索引）
 - V45 顺带修复存量隐患：**种子迁移手工指定 id 未推进 BIGSERIAL 序列**（新库首次自动 insert 即撞主键 500），setval 校准 sys_role / sys_user / sys_menu 三表
 - **V86/V87 计量摄入完整性（Phase 1）**：`uk_telemetry_frame(device_sn, metric, time, value)` 唯一索引保证重发帧幂等（同刻同指标不同读数是合法语义，故键含 value；507 重试不双倍计费）；`telemetry_drop_log(site_id, drop_date, dropped)` 按站点计日持久化丢弃帧，封账时 `BillingPeriodService.lockMonth` 查该表，当月有丢弃即拒绝封账。遥测入口 `offerWithStatus()` 三态返回，队列满时拒绝新帧：HTTP 回 507 且记录拒收。MQTT 直连保留当前帧重试，QoS 1 报文处理完才确认。Kafka 重试时不提交当前记录的位移。模拟器保持按采样轮次继续产生数据，已入队的帧保留。
 - **V88 策略指纹唯一性 + 5 处双实例竞态收口（企业级加固批次）**：V88 `uk_strategy_eval_fingerprint(strategy_id, input_fingerprint)` 部分唯一索引 + `insertIdempotent(ON CONFLICT DO NOTHING)` 防双实例重复评估。`ChargeSettlementSnapshotIT` 实证 READ COMMITTED 的 EPQ 不重查 NOT EXISTS 子查询——等锁期间提交的新帧会让旧实现误结算（updated=1，有资损方向）；结算/告警恢复改为拿行锁后用独立连接新快照复查最近帧，看到新帧即跳过。outbox 发送前 `assertLeaseValid` 复验租约；模拟器帧带 `_src=sim` 避免 MQTT 回环自让位。收口机制由部署门禁第 9 节始终校验，防代码回退。
@@ -98,9 +98,12 @@ common（汇点模块）
  ├─ TenantModuleInterceptor（模块门）+ ModuleCoverageValidator（未登记端点启动 fail-fast）
  └─ TenantContextHolder（tenantId / 可见站点 / 超管判定，每请求恢复）
 
-业务模块：system · site · device · alert · billing · tariff · ai · carbon · evcs · vpp · dashboard · iot · platform
+业务模块（22 个顶层包）：system · site · device · iot · tariff · billing · revenue · alert · workorder · evcs · ocpp · vpp · enterprise · ai · carbon · dashboard · oneline · report · compute · demand · platform · common
 
-守护：ArchUnit 模块间无环冻结
+守护：ArchUnit 模块间严格无环（`ModuleDependencyArchTest`：`slices().matching("com.energy.(*)..").should().beFreeOfCycles()`；冻结账本与 FreezingArchRule 已撤除，任何新增跨模块循环在单测阶段直接阻断）
+- 模块间只允许单向依赖：`workorder → alert`（告警转单读 `alert_record`）；`alert` 经包内 `AlertPersistedEvent`（告警落库后、同事务内同步发布）通知 `workorder.AlertAutoWorkOrderListener` 建单，不再反向依赖。
+- `enterprise` 是下层账务模块：`billing → enterprise`、`vpp → enterprise` 单向。`BusinessLedgerService` 只收纯值（站点/租户、来源类型与单号、业务日期、金额），不引用 bill/vpp 实体。
+- 解环不使用 `@Lazy` / `ObjectProvider`。
 （教训：site↔system 环曾被增量编译的陈旧 class 掩盖成假绿——架构敏感改动后跑 clean verify）
 ```
 
@@ -140,9 +143,9 @@ common（汇点模块）
 
 | 类别 | 规模 / 说明 |
 |---|---|
-| 单元测试 | 568 用例 / 92 套件（verify 实跑；历史聚合口径 620/101 含 9 个 IT 套件重复计入；含 LicenseService 签发激活闭环 / 租户绑定 / 弱密钥拒收 / 反向防漂移） |
-| 集成测试 | 363 用例 / 88 套件（历史门禁基线；Zonky 进程内真 PG + 本机 Redis；OrgAccessIT 越权防线、LicenseUpsertIT upsert 语义、ClientMenuScopeIT 双角色菜单、OutboxRelayIT） |
-| 架构测试 | ArchUnit 模块无环冻结 |
+| 单元测试 | 666 用例（合并验证 `mvn -B clean verify` 实跑；含 LicenseService 签发激活闭环 / 租户绑定 / 弱密钥拒收 / 反向防漂移） |
+| 集成测试 | 418 用例，3 例跳过（KafkaTelemetryBrokerIT 2 例 + SimulatorCommandBrokerIT 1 例；Zonky 进程内真 PG + 本机 Redis；OrgAccessIT 越权防线、LicenseUpsertIT upsert 语义、ClientMenuScopeIT 双角色菜单、OutboxRelayIT） |
+| 架构测试 | ArchUnit 模块间严格无环（`ModuleDependencyArchTest`，冻结账本已撤除） |
 | 防漂移 | 菜单种子 ↔ 注册表 ↔ 规则表 三方双测 |
 | E2E | 实跑 48 场景 / 7 spec 文件（页面健康巡检 + 登录/平台/告警/充电回归 + 新增 `/admin/ocpp` 菜单可达；spec 文件数≠场景数） |
 

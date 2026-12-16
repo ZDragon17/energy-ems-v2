@@ -19,10 +19,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.Date;
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -109,12 +112,10 @@ public class TelemetryBuffer {
     /** 丢弃计数（观测用；多入站线程并发，volatile++ 非原子会低估并漏发抽样日志） */
     private final java.util.concurrent.atomic.AtomicLong droppedCount = new java.util.concurrent.atomic.AtomicLong(0);
 
-    /**
-     * 丢弃帧按 SN 聚合（Phase 1.3）：flush 时解析 SN→siteId 批量 UPSERT 到 telemetry_drop_log。
-     * 用 ConcurrentHashMap.merge 保证并发累加；flush 时原子交换取走，避免重复落库。
-     */
-    private final ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong> pendingDrops =
-            new ConcurrentHashMap<>();
+    private record DropKey(Long siteId, LocalDate date) {
+    }
+
+    private final ConcurrentHashMap<DropKey, Long> pendingDrops = new ConcurrentHashMap<>();
 
     /** 遥测冲刷专用调度器（单线程，与 spring.task.scheduling 共享池隔离） */
     private ScheduledExecutorService flushScheduler;
@@ -195,11 +196,27 @@ public class TelemetryBuffer {
         // 队列满：拒绝本帧并如实上报（507）。不淘汰队首——队首帧对应的响应已经确认成功，
         // 上游不会重发，淘汰即静默丢帧。
         metrics.telemetryDropped();
-        recordDrop(req.getSn());
+        recordDrop(req);
         if (droppedCount.incrementAndGet() % 100 == 1) {
             log.warn("telemetry buffer full, rejected frames total={}", droppedCount.get());
         }
         return OfferResult.DROPPED_QUEUE_FULL;
+    }
+
+    /**
+     * 登记一帧丢弃：按「站点 + 帧自身所属日期」聚合，flush 时批量落 telemetry_drop_log。
+     *
+     * <p>按帧时间而非冲刷当日入账：队列满与重试耗尽可能发生在帧所属小时的下一日，
+     * 记到冲刷当日会让封账守卫对「丢帧发生的账期日」漏判。帧时间无法解析或设备未归属站点时
+     * 退回冲刷当日 / 放弃归属，计数仍由 {@link #droppedCount} 如实累加。</p>
+     */
+    private void recordDrop(TelemetryReportRequest req) {
+        CachedDevice device = resolveDevice(req.getSn());
+        if (device.siteId() == null) {
+            return;
+        }
+        LocalDate frameDate = parseFrameTime(req.getTs(), LocalDateTime.now()).toLocalDate();
+        pendingDrops.merge(new DropKey(device.siteId(), frameDate), 1L, Long::sum);
     }
 
     /** 累计丢弃帧数（供封账完整性与运行诊断读取；计数为只增）。 */
@@ -207,57 +224,29 @@ public class TelemetryBuffer {
         return droppedCount.get();
     }
 
-    /** 登记一帧丢弃（按 SN 聚合，flush 时落 telemetry_drop_log）。 */
-    private void recordDrop(String sn) {
-        if (sn == null) {
-            return;
-        }
-        pendingDrops.computeIfAbsent(sn, k -> new java.util.concurrent.atomic.AtomicLong(0))
-                .incrementAndGet();
-    }
-
-    /**
-     * 把聚合的丢弃帧按站点+当日 UPSERT 到 telemetry_drop_log（Phase 1.3）。
-     * 在 flush 末尾调用；单次失败只记日志、不清空待写项（下轮重试），
-     * 但为避免无界增长，成功写出的 SN 从 map 移除。
-     */
-    private void persistDrops(LocalDateTime now) {
+    /** 批量记录拒收帧的账期日，写入成功后只扣除本轮快照。 */
+    private void persistDrops() {
         if (pendingDrops.isEmpty()) {
             return;
         }
-        java.util.List<java.util.Map.Entry<String, Long>> snapshot = new ArrayList<>();
-        for (java.util.Map.Entry<String, java.util.concurrent.atomic.AtomicLong> e : pendingDrops.entrySet()) {
-            snapshot.add(java.util.Map.entry(e.getKey(), e.getValue().get()));
-        }
-        java.time.LocalDate dropDate = now.toLocalDate();
-        int written = 0;
-        for (var entry : snapshot) {
-            CachedDevice dev = resolveDevice(entry.getKey());
-            if (dev.siteId() == null) {
-                // 未知设备的丢弃无法归属站点；清除该键防止伪造 SN 撑爆 map
-                pendingDrops.remove(entry.getKey());
-                continue;
-            }
-            try {
-                jdbcTemplate.update(
-                        "INSERT INTO telemetry_drop_log(site_id, drop_date, dropped, updated_at) "
-                                + "VALUES (?, ?, ?, now()) "
-                                + "ON CONFLICT (site_id, drop_date) DO UPDATE "
-                                + "SET dropped = telemetry_drop_log.dropped + EXCLUDED.dropped, "
-                                + "updated_at = now()",
-                        dev.siteId(), java.sql.Date.valueOf(dropDate), entry.getValue());
-                // 只扣减本次已写入的快照值，保留写入期间并发累加的新丢弃（不能直接 remove）。
-                pendingDrops.computeIfPresent(entry.getKey(), (k, counter) -> {
-                    long left = counter.get() - entry.getValue();
-                    return left <= 0 ? null : new java.util.concurrent.atomic.AtomicLong(left);
-                });
-                written++;
-            } catch (Exception e) {
-                log.warn("telemetry drop log persist failed, sn={} will retry: {}", entry.getKey(), e.toString());
-            }
-        }
-        if (written > 0) {
-            log.warn("event=telemetry.drop.persisted site-drops written={} sn-keys={}", written, snapshot.size());
+        List<Map.Entry<DropKey, Long>> snapshot = new ArrayList<>(pendingDrops.size());
+        pendingDrops.forEach((key, count) -> snapshot.add(Map.entry(key, count)));
+        snapshot.sort(Map.Entry.comparingByKey(Comparator.comparing(DropKey::siteId).thenComparing(DropKey::date)));
+        try {
+            transactionTemplate.executeWithoutResult(tx -> jdbcTemplate.batchUpdate("""
+                    INSERT INTO telemetry_drop_log(site_id, drop_date, dropped, updated_at) VALUES (?, ?, ?, now())
+                    ON CONFLICT (site_id, drop_date) DO UPDATE
+                    SET dropped = telemetry_drop_log.dropped + EXCLUDED.dropped, updated_at = now()
+                    """, snapshot, flushBatch, (ps, entry) -> {
+                ps.setLong(1, entry.getKey().siteId());
+                ps.setDate(2, Date.valueOf(entry.getKey().date()));
+                ps.setLong(3, entry.getValue());
+            }));
+            snapshot.forEach(entry -> pendingDrops.computeIfPresent(entry.getKey(), (key, count) ->
+                    count.equals(entry.getValue()) ? null : count - entry.getValue()));
+            log.warn("event=telemetry.drop.persisted site-days={}", snapshot.size());
+        } catch (Exception e) {
+            log.warn("telemetry drop log persist failed, will retry", e);
         }
     }
 
@@ -299,7 +288,7 @@ public class TelemetryBuffer {
                     for (TelemetryReportRequest req : batch) {
                         if (!queue.offer(req)) {
                             metrics.telemetryDropped();
-                            recordDrop(req.getSn());
+                            recordDrop(req);
                             droppedCount.incrementAndGet();
                         }
                     }
@@ -314,11 +303,11 @@ public class TelemetryBuffer {
                 }
                 return;
             }
+            retryBatch = null;
             metrics.telemetryFlushed(batch.size(), System.nanoTime() - started);
             notifyRealtimeTick(batch.size());
         }
-        // 每轮冲刷都尝试把聚合的丢弃事件落库（Phase 1.3，持久化供封账守卫读取）
-        persistDrops(LocalDateTime.now());
+        persistDrops();
     }
 
     private void dropRetryBatch(List<TelemetryReportRequest> batch) {
@@ -327,7 +316,7 @@ public class TelemetryBuffer {
         }
         for (TelemetryReportRequest req : batch) {
             metrics.telemetryDropped();
-            recordDrop(req.getSn());
+            recordDrop(req);
             droppedCount.incrementAndGet();
         }
         log.error("telemetry retry batch exhausted after {} attempts, dropped {} frames and recorded drop log",
@@ -518,14 +507,14 @@ public class TelemetryBuffer {
                 flushScheduler.shutdownNow();
             }
         }
-        // 调度器已停，停机窗口内继续冲刷队列和待重试批次。
+        // 调度器已停，停机窗口内继续冲刷队列、待重试批次和尚未落库的丢弃日志。
         long deadline = System.currentTimeMillis() + 2000L;
-        while (hasPendingFrames() && System.currentTimeMillis() < deadline) {
+        while (hasPendingWrites() && System.currentTimeMillis() < deadline) {
             flushQuietly();
         }
     }
 
-    private synchronized boolean hasPendingFrames() {
-        return retryBatch != null || !queue.isEmpty();
+    private synchronized boolean hasPendingWrites() {
+        return retryBatch != null || !queue.isEmpty() || !pendingDrops.isEmpty();
     }
 }

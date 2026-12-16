@@ -1,0 +1,12 @@
+登录页: /login | 工商业储能一体化能源管理平台 | empty=0 http=0 console=0
+登录落地: /platform | 平台运营概览 | empty=0 http=0 console=0
+平台概览: /platform | 平台运营概览 | empty=0 http=0 console=0
+客户管理: /platform/tenants | 客户管理 | empty=0 http=0 console=0
+站点管理: /asset/sites | 站点管理 | empty=0 http=0 console=0
+站点详情: /sites/202 | 龙岗光储充一体化示范站 | empty=0 http=0 console=0
+站点设备: /sites/202 | 龙岗光储充一体化示范站 | empty=0 http=0 console=0
+设备详情与遥测: /sites/202 | 龙岗光储充一体化示范站 | empty=0 http=0 console=0
+告警中心: /alert/center | 告警中心 | empty=0 http=0 console=0
+运维工单: /workorders | 运维工单 | empty=1 http=0 console=0
+账单与月结: /billing/monthly | 账单与月结 | empty=1 http=0 console=0
+收益报表: /revenue/report | 收益报表 | empty=0 http=0 console=0

@@ -34,6 +34,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class DeviceInstanceController {
 
+    private final com.energy.device.service.DeviceTelemetryQueryService deviceTelemetryQueryService;
     private final DeviceInstanceService deviceInstanceService;
     private final TelemetryService telemetryService;
     private final DeviceCommandService deviceCommandService;
@@ -113,6 +114,19 @@ public class DeviceInstanceController {
     @GetMapping("/{id}/state")
     public Result<Map<Object, Object>> state(@PathVariable Long id) {
         return Result.success(deviceInstanceService.readRealtimeState(id));
+    }
+
+    /**
+     * 遥测历史（设备详情曲线）：按指标分组的分桶序列。
+     * hours 默认 24（1~72）；bucketSeconds 空=按窗口自适应（短窗口 5 分钟 / 24 小时 1 小时 / 更长 3 小时）。
+     * 可见性随 {@code deviceInstanceService.getById}（越权 403/404）。
+     */
+    @GetMapping("/{id}/telemetry")
+    public Result<com.energy.device.dto.DeviceTelemetryHistory> telemetry(
+            @PathVariable Long id,
+            @RequestParam(required = false) Integer hours,
+            @RequestParam(required = false) Integer bucketSeconds) {
+        return Result.success(deviceTelemetryQueryService.query(id, hours, bucketSeconds));
     }
 
     /** 远程下发命令（管理员：物理控制面，任意用户可触发即实体设备风险） */

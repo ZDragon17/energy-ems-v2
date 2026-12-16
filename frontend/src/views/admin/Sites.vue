@@ -1,7 +1,7 @@
 <template>
   <PageContainer>
     <template #title>站点管理</template>
-    <template #description>储能站点档案与容量配置</template>
+    <template #description>租户 → 站点 → 设备的入口：点击站点名查看运行、告警与账单</template>
     <template #actions>
       <!-- 写操作按后端 @SaCheckRole(admin) 对齐：普通用户隐藏写按钮（所见即所得，免提交才 403） -->
       <el-button v-if="isAdmin" type="primary" @click="openDialog()">新建站点</el-button>
@@ -19,7 +19,19 @@
       </template>
 
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="站点名称" min-width="170" show-overflow-tooltip />
+      <el-table-column v-if="isSuperAdmin" label="所属客户" width="140">
+        <template #default="{ row }">{{ tenantName(row.tenantId) }}</template>
+      </el-table-column>
+      <el-table-column label="站点名称" min-width="190" show-overflow-tooltip>
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openSite(row.id)">{{ row.name }}</el-button>
+        </template>
+      </el-table-column>
+      <el-table-column label="设备" width="90">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openDevices(row.id)">{{ deviceCount(row.id) }}</el-button>
+        </template>
+      </el-table-column>
       <el-table-column label="类型" width="110">
         <template #default="{ row }">{{ TYPE_LABELS[row.type] ?? row.type ?? '--' }}</template>
       </el-table-column>
@@ -58,9 +70,9 @@
           <el-tag v-else type="warning" size="small">未配置(按 0 计)</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="260" fixed="right">
+      <el-table-column label="操作" width="250" fixed="right">
         <template #default="{ row }">
-          <el-button size="small" link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button size="small" link type="primary" @click="openSite(row.id)">详情</el-button>
           <el-button size="small" link type="primary" @click="openReadiness(row)">就绪度</el-button>
           <el-button v-if="isAdmin" size="small" link type="primary" @click="openPricing(row)">充电定价</el-button>
           <el-button v-if="isAdmin" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
@@ -143,6 +155,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import ProTable from '@/components/ProTable.vue'
@@ -151,10 +164,25 @@ import SiteReadinessDrawer from '@/components/site/SiteReadinessDrawer.vue'
 import { useUserStore } from '@/stores/user'
 import { fmtNum } from '@/utils/format'
 import { listSites, createSite, updateSite, deleteSite, type Site } from '@/api/site'
+import { getTenants, type TenantVO } from '@/api/tenant'
 import { getEvcsPricing, setEvcsPricing, type EvcsPricing } from '@/api/evcs'
 
+import { listDevices, type Device } from '@/api/device'
+
+const keyword = ref('')
 const userStore = useUserStore()
+const isSuperAdmin = computed(() => userStore.isSuperAdmin)
 const isAdmin = computed(() => userStore.isAdmin)
+const router = useRouter()
+const tenants = ref<TenantVO[]>([])
+const tenantNames = new Map<number, string>()
+function tenantName(id?: number) {
+  return id == null ? '--' : tenantNames.get(id) ?? `#${id}`
+}
+const devicesBySite = ref<Record<number, number>>({})
+function deviceCount(id: number) { return devicesBySite.value[id] ?? 0 }
+function openSite(id: number) { void router.push(`/sites/${id}`) }
+function openDevices(id: number) { void router.push({ path: '/asset/devices', query: { siteId: String(id) } }) }
 
 /** Site 已含 capacityKw/台账字段，别名保持原引用名不动 */
 type SiteWithCapacity = Site
@@ -174,7 +202,6 @@ function openReadiness(row: Site) {
   readinessDrawer.value?.open(row)
   readinessVisible.value = true
 }
-const keyword = ref('')
 const dialogVisible = ref(false)
 const siteFormRef = ref()
 const formRules = {
@@ -227,6 +254,23 @@ const pricingStatus = ref<Record<number, 'unconfigured' | 'loaded' | 'load_faile
 onMounted(() => {
   /* ProTable 首屏自行触发 loadSites；此处无需额外动作 */
 })
+async function loadAux() {
+  if (isSuperAdmin.value) {
+    try {
+      tenants.value = await getTenants()
+      for (const t of tenants.value) tenantNames.set(t.id, t.name)
+    } catch { tenants.value = [] }
+  }
+  try {
+    const rows = await listDevices()
+    const counts: Record<number, number> = {}
+    for (const d of (Array.isArray(rows) ? rows : rows.records ?? []) as Device[]) {
+      if (d.siteId != null) counts[d.siteId] = (counts[d.siteId] ?? 0) + 1
+    }
+    devicesBySite.value = counts
+  } catch { devicesBySite.value = {} }
+}
+void loadAux()
 
 function refresh() {
   tableRef.value?.refresh()

@@ -11,6 +11,33 @@ export interface DeviceItem {
   status: string // online / offline
   lastHeartbeat?: string
 }
+/** 遥测历史分桶点：后端 BigDecimal 序列化为数字，前端统一转 number */
+export interface TelemetryPoint {
+  time: string
+  avg: number | string
+  min: number | string
+  max: number | string
+  count: number
+}
+
+export interface TelemetrySeries {
+  metric: string
+  points: TelemetryPoint[]
+}
+
+export interface DeviceTelemetryHistory {
+  deviceId: number
+  sn: string
+  from: string
+  to: string
+  bucketSeconds: number
+  series: TelemetrySeries[]
+}
+
+/** GET /api/devices/{id}/telemetry 单设备遥测曲线（新增只读接口，不改变既有契约） */
+export function getDeviceTelemetry(id: number | string, hours = 6) {
+  return request<DeviceTelemetryHistory>({ url: `/devices/${id}/telemetry?hours=${hours}` })
+}
 
 /** 后端产品模板，category 区分 pcs / inverter / meter / charger */
 export interface ProductItem {

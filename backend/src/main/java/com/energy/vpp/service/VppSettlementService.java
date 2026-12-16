@@ -3,6 +3,8 @@ package com.energy.vpp.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.energy.common.context.TenantContext;
 import com.energy.common.exception.BusinessException;
+import com.energy.enterprise.service.BusinessLedgerService;
+import com.energy.enterprise.service.DomainCapabilitySupport.SiteTenant;
 import com.energy.vpp.dto.CorrectionDispatchInput;
 import com.energy.vpp.dto.CorrectionPreviewRequest;
 import com.energy.vpp.dto.CorrectionPreviewResult;
@@ -83,6 +85,7 @@ public class VppSettlementService {
     private final VppDispatchMapper vppDispatchMapper;
     private final VppSettlementMapper vppSettlementMapper;
     private final ObjectMapper objectMapper;
+    private final BusinessLedgerService businessLedger;
 
     /**
      * 对某签约在指定月份做首结。
@@ -202,6 +205,7 @@ public class VppSettlementService {
             // 预检与插入之间被并发结算：唯一索引兜底，输家给业务语义而非裸 500
             throw new BusinessException(409, "该签约 " + period + " 已被并发结算, 请刷新后查看");
         }
+        businessLedger.settleVpp(siteOf(signing), s.getId(), s.getPeriod(), s.getTotal());
         return s;
     }
 
@@ -387,11 +391,18 @@ public class VppSettlementService {
             // 父签约行锁已串行同签约写入；唯一索引兜底跨请求/跨签约的异常竞争
             throw new BusinessException(409, "并发修订冲突或 requestId 重复, 请刷新后重试");
         }
+        businessLedger.correctVpp(siteOf(signing), current.getId(), next.getId(),
+                next.getPeriod(), next.getCreatedAt().toLocalDate(), next.getTotal());
         log.info("VPP 结算更正: signingId={} period={} originalId={} originalVersion={} newId={} "
                         + "newVersion={} delta={} reason={}",
                 current.getSigningId(), current.getPeriod(), current.getId(), current.getBillVersion(),
                 next.getId(), next.getBillVersion(), plan.delta, req.getReason());
         return next;
+    }
+
+    /** 签约所属站点与租户（账务模块只收纯值，不收 VPP 实体）。 */
+    private static SiteTenant siteOf(VppSigning signing) {
+        return new SiteTenant(signing.getSiteId(), signing.getTenantId());
     }
 
     // ---------------------------------------------------------------------

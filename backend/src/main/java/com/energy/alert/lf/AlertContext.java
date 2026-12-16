@@ -37,4 +37,6 @@ public class AlertContext {
 
     /** 告警消息（ThresholdNode 回填） */
     private String message;
+
+    private boolean autoWorkOrder;
 }

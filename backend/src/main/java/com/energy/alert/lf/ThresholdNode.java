@@ -96,6 +96,7 @@ public class ThresholdNode implements AlertRuleNode {
                 ctx.setRuleId(rule.getId());
                 ctx.setLevel(rule.getLevel());
                 ctx.setMessage(render(rule, ctx));
+                ctx.setAutoWorkOrder(Boolean.TRUE.equals(rule.getAutoWorkOrder()));
                 hitRuleId = rule.getId();
                 break;
             }

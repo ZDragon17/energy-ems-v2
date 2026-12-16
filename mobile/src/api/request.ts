@@ -53,17 +53,17 @@ export function setToken(token: string) {
 export function clearToken() {
   uni.removeStorageSync(TOKEN_KEY)
 }
+let redirecting = false
 
 /** 登录态失效：清本地态并回登录页（后端 Sa-Token 失效时返回 HTTP 401 + 信封 code 401） */
-let redirecting = false
-function handleUnauthorized(reject: (e: Error) => void) {
+function handleUnauthorized(reject: (e: Error) => void, silent = false) {
   clearToken()
   uni.removeStorageSync(ROLES_KEY)
   reject(new Error('登录已过期，请重新登录'))
   // 复审 M2-01：并发请求（首页 5 路同发）过期时各自 toast+reLaunch 会风暴，单飞守卫
   if (redirecting) return
   redirecting = true
-  uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
+  if (!silent) uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
   uni.reLaunch({
     url: '/pages/login/login',
     complete: () => {
@@ -71,6 +71,12 @@ function handleUnauthorized(reject: (e: Error) => void) {
     }
   })
 }
+
+/** 无令牌时本地短路：冷启动先渲染首页的几路请求不再打后端 401 噪音 */
+function noSession(reject: (e: Error) => void) {
+  handleUnauthorized(reject, true)
+}
+
 
 export function request<T = unknown>(options: RequestOptions): Promise<T> {
   const { url, method = 'GET', data = {}, header = {}, auth = true } = options
@@ -86,6 +92,10 @@ export function request<T = unknown>(options: RequestOptions): Promise<T> {
       finalHeader['Idempotency-Key'] = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`
     }
 
+    if (auth && !getToken()) {
+      noSession(reject)
+      return
+    }
     if (auth) {
       const token = getToken()
       if (token) {

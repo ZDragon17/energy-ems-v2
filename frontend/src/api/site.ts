@@ -11,6 +11,7 @@ export interface WhiteLabel {
 
 export interface Site {
   id: number
+  tenantId?: number
   name: string
   /** 站点类型：factory / evcs / home */
   type?: string
@@ -39,8 +40,12 @@ export function getPublicWhiteLabel() {
   return request.get<unknown, WhiteLabel>('/white-label/public')
 }
 
-export function listSites(params: { pageNum: number; pageSize: number; name?: string }) {
+export function listSites(params: { pageNum: number; pageSize: number; name?: string; tenantId?: number }) {
   return request.get<unknown, PageResult<Site>>('/sites', { params })
+}
+
+export function getSite(id: number | string) {
+  return request.get<unknown, Site>(`/sites/${id}`)
 }
 
 export function createSite(data: Partial<Site>) {

@@ -25,6 +25,8 @@ class ModulePathRegistryTest {
             "/strategy/energy-storage", "/energy/analysis", "/revenue/report", "/alert/center",
             "/evcs/dashboard", "/evcs/chargers", "/evcs/storage", "/evcs/revenue",
             "/vpp/signing", "/vpp/dispatch", "/vpp/settlement",
+            // V102（UX 重构：月结/回款流程从收益报表页签拆为独立页面）
+            "/billing/monthly",
             "/admin/products", "/asset/sites", "/asset/devices", "/asset/wizard",
             // V39
             "/admin/licenses", "/alert/rules", "/asset/tariff", "/org/users", "/org/roles",

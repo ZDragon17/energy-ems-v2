@@ -19,6 +19,9 @@ public class SiteVO implements Serializable {
     /** 站点ID */
     private Long id;
 
+    /** 所属租户ID（平台超管按客户筛选/展示用） */
+    private Long tenantId;
+
     /** 站点名称 */
     private String name;
 

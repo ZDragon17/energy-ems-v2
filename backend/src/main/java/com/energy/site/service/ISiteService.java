@@ -21,9 +21,13 @@ public interface ISiteService extends IService<Site> {
      * @param pageSize 每页条数
      * @param name     站点名称模糊匹配，可空
      * @param type     站点类型精确匹配，可空
+     * @param tenantId 租户精确过滤，可空；非超管忽略（恒为会话租户）
      * @return 分页结果
      */
-    Page<SiteVO> pageVisibleSites(Long userId, int pageNum, int pageSize, String name, String type);
+    Page<SiteVO> pageVisibleSites(Long userId, int pageNum, int pageSize, String name, String type, Long tenantId);
+
+    /** 查询当前会话可见的单个站点。 */
+    SiteVO getVisibleSite(Long id);
 
     /**
      * 查询用户可见的站点ID集合。

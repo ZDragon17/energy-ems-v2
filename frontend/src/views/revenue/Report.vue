@@ -1,8 +1,9 @@
 <template>
   <PageContainer>
     <template #title>收益报表</template>
-    <template #description>月度收益走势、投资回收测算、账单与日收益明细 · 数据口径与账单一致</template>
+    <template #description>查看月度收益、日收益明细和投资回收测算。</template>
     <template #actions>
+      <el-button v-if="showBilling" @click="router.push('/billing/monthly')">账单与月结</el-button>
     <el-button type="primary" :icon="Download" :loading="exporting" @click="onExport">导出月账单</el-button>
     </template>
 
@@ -49,23 +50,18 @@
       <el-tab-pane label="日收益明细" name="daily">
         <DailyRevenueTab />
       </el-tab-pane>
-
-      <!-- 生成账单是管理员动作（后端 @SaCheckRole），非管理员不渲染入口 -->
-      <el-tab-pane v-if="isAdmin" label="账单管理" name="bills">
-        <BillAdminTab />
-      </el-tab-pane>
     </el-tabs>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Download } from '@element-plus/icons-vue'
 import PageContainer from '@/components/PageContainer.vue'
 import ChartCard from '@/components/ChartCard.vue'
 import InvestmentPayback from '@/components/report/InvestmentPayback.vue'
-import BillAdminTab from '@/components/report/BillAdminTab.vue'
 import DailyRevenueTab from '@/components/report/DailyRevenueTab.vue'
 import { usePageData } from '@/composables/usePageData'
 import { barChartBase, pieChartBase } from '@/utils/chartTheme'
@@ -76,7 +72,8 @@ import type { RevenueCompositionItem } from '@/api/billing'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
-const isAdmin = computed(() => userStore.isAdmin)
+const router = useRouter()
+const showBilling = computed(() => userStore.menuPaths.includes('/billing/monthly'))
 
 const tab = ref('overview')
 const MONTHS = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']

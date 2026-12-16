@@ -43,6 +43,8 @@ class VppSettlementVersionApiIT extends AbstractIT {
     @BeforeEach
     @AfterEach
     void clean() {
+        jdbcTemplate.update("DELETE FROM gl_entry WHERE site_id = ? AND (source_type = 'ems_vpp_settlement' OR reversal_of IN"
+                + " (SELECT id FROM gl_entry WHERE site_id = ? AND source_type = 'ems_vpp_settlement'))", SITE_A, SITE_A);
         jdbcTemplate.update("DELETE FROM vpp_settlement WHERE signing_id BETWEEN ? AND ?", ID_MIN, ID_MAX);
         jdbcTemplate.update("DELETE FROM vpp_dispatch WHERE signing_id BETWEEN ? AND ?", ID_MIN, ID_MAX);
         jdbcTemplate.update("DELETE FROM vpp_signing WHERE id BETWEEN ? AND ?", ID_MIN, ID_MAX);
@@ -89,6 +91,16 @@ class VppSettlementVersionApiIT extends AbstractIT {
         Map<String, Object> submitData = data(submitResp);
         assertEquals(2, ((Number) submitData.get("billVersion")).intValue());
         assertEquals(v1.getId(), ((Number) submitData.get("reversedOf")).longValue());
+        assertEquals(0, code(post("/api/vpp/settlements/" + v1.getId() + "/corrections", submitBody, token)));
+        assertEquals(2, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM gl_entry r JOIN gl_entry p ON r.reversal_of = p.id
+                WHERE p.site_id = ? AND p.source_type = 'ems_vpp_settlement' AND p.source_id = ?
+                  AND p.status = 'reversed' AND r.amount = 7500
+                """, Integer.class, SITE_A, v1.getId().toString()));
+        assertEquals(2, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM gl_entry WHERE site_id = ? AND source_type = 'ems_vpp_settlement'
+                  AND source_id = ? AND amount = 7550
+                """, Integer.class, SITE_A, submitData.get("id").toString()));
 
         // 版本列表（全部历史）与默认列表（仅 current）
         Map<String, Object> versionsResp = get(

@@ -1,7 +1,7 @@
 <template>
   <PageContainer>
-    <template #title>设备详情</template>
-    <template #description>设备台账与实时状态</template>
+    <template #title>{{ device?.name || '设备详情' }}</template>
+    <template #description>实时状态、24 小时遥测与设备台账</template>
     <template #actions>
       <el-button @click="reload">刷新</el-button>
       <el-button v-if="device?.sn" @click="goDevices">返回设备列表</el-button>
@@ -28,7 +28,10 @@
               <StatusTag v-if="device" :value="device.status" />
               <span v-else>--</span>
             </el-descriptions-item>
-            <el-descriptions-item label="所属站点">{{ siteLabel }}</el-descriptions-item>
+            <el-descriptions-item label="所属站点">
+              <el-button v-if="device?.siteId" link type="primary" @click="openSite(device.siteId)">{{ siteLabel }}</el-button>
+              <span v-else>{{ siteLabel }}</span>
+            </el-descriptions-item>
             <el-descriptions-item label="产品">
               {{ productLabel || (device?.productId != null ? '#' + device.productId : '--') }}
             </el-descriptions-item>
@@ -56,6 +59,9 @@
       </el-col>
     </el-row>
 
+    <ChartCard v-if="device" class="dd-chart" title="24 小时遥测曲线" subtitle="按指标展示小时均值"
+      :loading="telemetryLoading" :error="telemetryError" :empty="telemetrySeries.length === 0"
+      :option="telemetryOption" height="280px" @retry="loadTelemetry" />
     <!-- 设备加载成功才挂工作台卡片：404 深链不产生子卡片 API 噪音（R98） -->
     <el-row v-if="device" :gutter="16" style="margin-top: 16px">
       <el-col :span="14">
@@ -107,7 +113,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import PageContainer from '@/components/PageContainer.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import DeviceLifecycleCard from '@/components/device/DeviceLifecycleCard.vue'
-import DeviceKeysCard from '@/components/device/DeviceKeysCard.vue'
+import { lineChartBase } from '@/utils/chartTheme'
+import { getDeviceTelemetry, type DeviceTelemetryHistory } from '@/api/deviceDetail'
+import ChartCard from '@/components/ChartCard.vue'
 import { fmtTime } from '@/utils/format'
 import { getDevice, getDeviceState, sendDeviceCommand, getCommandResult, type DeviceInstance } from '@/api/deviceDetail'
 import { listProducts, type ProductTemplate } from '@/api/product'
@@ -198,6 +206,7 @@ async function reload() {
     loading.value = false
   }
   void loadState()
+  void loadTelemetry()
 }
 
 async function loadState() {
@@ -211,7 +220,7 @@ async function loadState() {
   try {
     // 后端返回 Redis 键值 Map：统一转字符串展示
     const raw = (await getDeviceState(deviceId.value)) || {}
-    stateRows.value = Object.entries(raw).map(([key, value]) => ({ key, value: String(value) }))
+    stateRows.value = Object.entries(raw).map(([key, value]) => ({ key: METRIC_LABELS[key] ?? key, value: String(value) }))
   } finally {
     stateLoading.value = false
   }
@@ -279,7 +288,45 @@ async function refreshCommandResult() {
 }
 
 function goDevices() {
-  router.push('/asset/devices')
+  const siteId = route.query.siteId
+  router.push({ path: '/asset/devices', query: typeof siteId === 'string' ? { siteId } : undefined })
+}
+
+function openSite(id: number) {
+  void router.push(`/sites/${id}`)
+}
+
+const METRIC_LABELS: Record<string, string> = {
+  activePower: '有功功率 (kW)', reactivePower: '无功功率 (kvar)', soc: '电池 SOC (%)',
+  temperature: '温度 (°C)', voltage: '电压 (V)', current: '电流 (A)',
+  pvPower: '光伏功率 (kW)', loadPower: '负荷功率 (kW)'
+}
+const telemetry = ref<DeviceTelemetryHistory | null>(null)
+const telemetryLoading = ref(false)
+const telemetryError = ref('')
+const telemetrySeries = computed(() => telemetry.value?.series.filter((s) => s.points.length > 0) ?? [])
+const telemetryOption = computed(() => {
+  const times = telemetrySeries.value[0]?.points.map((p) => p.time) ?? []
+  return lineChartBase(times, telemetrySeries.value.map((s) => ({
+    name: METRIC_LABELS[s.metric] ?? s.metric,
+    type: 'line' as const,
+    showSymbol: false,
+    data: s.points.map((p) => p.avg)
+  })))
+})
+
+async function loadTelemetry() {
+  if (loadError.value || !device.value) return
+  telemetryLoading.value = true
+  telemetryError.value = ''
+  try {
+    telemetry.value = await getDeviceTelemetry(deviceId.value, 24)
+  } catch (e) {
+    telemetry.value = null
+    telemetryError.value = e instanceof Error ? e.message : '遥测加载失败'
+  } finally {
+    telemetryLoading.value = false
+  }
 }
 </script>
 
@@ -303,4 +350,5 @@ function goDevices() {
 .cmd-form {
   margin-bottom: 12px;
 }
+.dd-chart { margin-top: 16px; }
 </style>

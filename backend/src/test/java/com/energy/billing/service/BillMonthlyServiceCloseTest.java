@@ -19,7 +19,7 @@ class BillMonthlyServiceCloseTest {
     void rejectsInvisibleBillBeforeRequestingSiteLock() {
         BillMonthlyMapper bills = mock(BillMonthlyMapper.class);
         BillingPeriodService periods = mock(BillingPeriodService.class);
-        BillMonthlyService service = new BillMonthlyService(null, bills, null, periods, null, null, null);
+        BillMonthlyService service = new BillMonthlyService(bills, null, periods, null, null, null);
         BillMonthly bill = new BillMonthly();
         bill.setTenantId(1L);
         bill.setSiteId(20L);

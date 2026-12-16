@@ -42,6 +42,9 @@ public class FinanceLedgerService {
     private final GlEntryMapper entryMapper;
     private final DomainCapabilitySupport support;
 
+    /** 业务过账自动建科的保留前缀：手工建科不得占用，避免与自动科目撞名或被冒用。 */
+    private static final String AUTOMATIC_ACCOUNT_PREFIX = "EMS_AUTO_";
+
     /** 过账前校验科目在目标租户下存在且启用（防孤儿分录及超管跨租户多行异常）。 */
     private void requireAccounts(Long tenantId, List<GeneralLedgerEngine.EntryLine> lines) {
         Set<String> codes = new HashSet<>();
@@ -62,6 +65,9 @@ public class FinanceLedgerService {
     public GlAccount createAccount(DomainCapabilityRequests.GlAccountRequest request) {
         if (request == null || request.getCode() == null || request.getCode().isBlank()) {
             throw new BusinessException("科目代码不能为空");
+        }
+        if (request.getCode().startsWith(AUTOMATIC_ACCOUNT_PREFIX)) {
+            throw new BusinessException(400, "该科目代码前缀由业务过账保留");
         }
         // 科目是租户级主数据：带站点时按站点所属租户归属（超管跨租户用），否则按当前租户。
         Long tenantId = request.getSiteId() == null
@@ -161,7 +167,18 @@ public class FinanceLedgerService {
         if (request.getPeriod() == null || request.getPeriod().isBlank()) {
             throw new BusinessException("账期不能为空");
         }
+        if (BusinessLedgerService.isAutomaticSource(request.getSourceType())) {
+            throw new BusinessException(400, "自动过账来源由业务流程保留");
+        }
         DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
+        return post(st, request);
+    }
+
+    /**
+     * 业务过账入口（包内）：来源已由 {@link BusinessLedgerService} 校验并置于调用方事务内，
+     * 站点/租户由业务侧以纯值给出，不再重复解析。
+     */
+    List<GlEntry> post(DomainCapabilitySupport.SiteTenant st, DomainCapabilityRequests.GlPosting request) {
         GlAccountingPeriod period = requireLockedPeriod(
                 st.tenantId(), st.siteId(), request.getPeriod(), "账期未开启: ");
         if (!"open".equals(period.getStatus())) {
@@ -228,12 +245,40 @@ public class FinanceLedgerService {
             throw new BusinessException("冲销必须指定原凭证号");
         }
         DomainCapabilitySupport.SiteTenant st = support.requireSiteAndTenant(request.getSiteId());
-        List<GlEntry> originals = entryMapper.selectList(new LambdaQueryWrapper<GlEntry>()
+        List<GlEntry> originals = findVoucher(st, request.getEntryNo());
+        // 业务凭证只能经来源单据冲正：手工冲销会绕开业务侧的应收/收入勾稽。
+        if (originals.stream().anyMatch(entry -> BusinessLedgerService.isAutomaticSource(entry.getSourceType()))
+                || reversesAutomaticVoucher(st, originals)) {
+            throw new BusinessException(409, "业务凭证须从来源单据冲正");
+        }
+        return reverse(st, request, originals);
+    }
+
+    /** 该凭证若是某张业务凭证的冲销分录，则同样按业务凭证对待。 */
+    private boolean reversesAutomaticVoucher(DomainCapabilitySupport.SiteTenant st, List<GlEntry> lines) {
+        if (lines.isEmpty() || lines.getFirst().getReversalOf() == null) {
+            return false;
+        }
+        GlEntry source = entryMapper.selectOne(new LambdaQueryWrapper<GlEntry>()
+                .eq(GlEntry::getId, lines.getFirst().getReversalOf())
+                .eq(GlEntry::getTenantId, st.tenantId())
+                .eq(GlEntry::getSiteId, st.siteId()));
+        return source != null && BusinessLedgerService.isAutomaticSource(source.getSourceType());
+    }
+
+    /** 按（租户、站点、凭证号）取整张凭证，行序稳定。包内：供业务冲正直接复用已取到的行。 */
+    List<GlEntry> findVoucher(DomainCapabilitySupport.SiteTenant st, String entryNo) {
+        return entryMapper.selectList(new LambdaQueryWrapper<GlEntry>()
                 .eq(GlEntry::getTenantId, st.tenantId())
                 .eq(GlEntry::getSiteId, st.siteId())
-                .eq(GlEntry::getEntryNo, request.getEntryNo())
+                .eq(GlEntry::getEntryNo, entryNo)
                 .orderByAsc(GlEntry::getLineNo)
                 .orderByAsc(GlEntry::getId));
+    }
+
+    /** 冲销核心（包内）：来源校验已由入口或 {@link BusinessLedgerService} 完成。 */
+    List<GlEntry> reverse(DomainCapabilitySupport.SiteTenant st, DomainCapabilityRequests.GlReversal request,
+                          List<GlEntry> originals) {
         if (originals.isEmpty()) {
             throw new BusinessException(404, "原凭证不存在: " + request.getEntryNo());
         }

@@ -3,7 +3,6 @@ package com.energy.billing.service;
 import com.energy.billing.engine.BillingPeriodService;
 import com.energy.billing.entity.BillDaily;
 import com.energy.billing.entity.BillMonthly;
-import com.energy.billing.mapper.BillDailyMapper;
 import com.energy.billing.mapper.BillMonthlyMapper;
 import com.energy.common.exception.BusinessException;
 import com.energy.tariff.engine.DemandCalculator;
@@ -13,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -40,9 +40,6 @@ class BillMonthlyServiceTest {
     private static final LocalDate LOCKED_DAY = LocalDate.of(2026, 10, 15);
 
     @Mock
-    private BillDailyMapper billDailyMapper;
-
-    @Mock
     private BillMonthlyMapper billMonthlyMapper;
 
     @Mock
@@ -54,8 +51,8 @@ class BillMonthlyServiceTest {
     @Mock
     private MonthlyDemandService monthlyDemandService;
 
-    @Mock
-    private DemandCalculator demandCalculator;
+    @Spy
+    private DemandCalculator demandCalculator = new DemandCalculator();
 
     @Mock
     private BillingMeterScope billingMeterScope;
@@ -98,7 +95,7 @@ class BillMonthlyServiceTest {
                 missing.add(d);
             }
         }
-        when(billDailyMapper.selectList(any())).thenReturn(missing, wholeMonth("100", "10.00", "0"));
+        when(billDailyService.listActiveBetween(any(), any(), any())).thenReturn(missing, wholeMonth("100", "10.00", "0"));
         when(monthlyDemandService.formalMonthlyDemand(any(), any())).thenReturn(null);
 
         billMonthlyService.generate(1L, PAST_MONTH);
@@ -113,7 +110,7 @@ class BillMonthlyServiceTest {
     @Test
     @DisplayName("日账单齐全：不触发补跑")
     void should_notBackfill_when_dailiesComplete() {
-        when(billDailyMapper.selectList(any())).thenReturn(wholeMonth("100", "10.00", "0"));
+        when(billDailyService.listActiveBetween(any(), any(), any())).thenReturn(wholeMonth("100", "10.00", "0"));
         when(monthlyDemandService.formalMonthlyDemand(any(), any())).thenReturn(null);
 
         billMonthlyService.generate(1L, PAST_MONTH);
@@ -124,7 +121,7 @@ class BillMonthlyServiceTest {
     @Test
     @DisplayName("零电量日（无遥测）仍计入汇总不拒绝，金额按 0")
     void should_includeZeroDays_when_noTelemetry() {
-        when(billDailyMapper.selectList(any())).thenReturn(wholeMonth("0", "0.00", "0"));
+        when(billDailyService.listActiveBetween(any(), any(), any())).thenReturn(wholeMonth("0", "0.00", "0"));
         when(monthlyDemandService.formalMonthlyDemand(any(), any())).thenReturn(null);
 
         billMonthlyService.generate(1L, PAST_MONTH);
@@ -171,10 +168,9 @@ class BillMonthlyServiceTest {
     @DisplayName("F1：月需量=一次合格需量×月价；不 SUM 日单旧需量费")
     void should_chargeMonthlyDemandOnce_withoutSummingDailyDemand() {
         // 日单 demandFee 故意留 99：旧口径 SUM 会得 3069；新口径只认一次 100kW×38
-        when(billDailyMapper.selectList(any())).thenReturn(wholeMonth("100", "10.00", "99"));
+        when(billDailyService.listActiveBetween(any(), any(), any())).thenReturn(wholeMonth("100", "10.00", "99"));
         when(monthlyDemandService.formalMonthlyDemand(1L, YearMonth.of(2026, 10)))
                 .thenReturn(new MonthlyDemandService.FormalDemand(new BigDecimal("100"), new BigDecimal("38")));
-        when(demandCalculator.calculate(100.0, 38.0)).thenReturn(new BigDecimal("3800.00"));
 
         billMonthlyService.generate(1L, PAST_MONTH);
 
