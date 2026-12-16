@@ -12,9 +12,10 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 安全联锁阻断命令下发的回归。
+ * 配置值门禁阻断命令下发的回归。
  *
  * <p>联锁条件与设备能力上下文都存在领域模型里（domain_object），命令下发前由
  * CommandGuard 判定：不满足时拒绝下发且不写命令日志；条件满足后放行到既有下发链路。</p>
@@ -72,12 +73,31 @@ class ControlInterlockCommandIT extends AccessITBase {
         assertNotEquals(409, code(allowed), "联锁满足后不应再被联锁门禁拒绝");
     }
 
+    @Test
+    void configuredRuleWithoutFieldBlocksCommandWithRuleCode() {
+        createInterlock();
+        // Simulate a legacy row written before the API enforced required attributes.
+        assertEquals(1, jdbcTemplate.update("""
+                UPDATE domain_object SET attributes = attributes - 'field'
+                WHERE site_id = ? AND code = 'IL-GRID-SWITCH'
+                """, SITE_ID));
+        var blocked = post("/api/devices/" + DEVICE_ID + "/command",
+                Map.of("functionCode", "setChargePower", "params", "{\"power\":100}"), adminToken);
+        assertEquals(409, code(blocked));
+        assertTrue(blocked.getBody().toString().contains("IL-GRID-SWITCH"));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM device_command_log WHERE device_id = ?", Integer.class, DEVICE_ID));
+    }
+
     private void createInterlock() {
-        Map<String, Object> attributes = Map.of(
+        createInterlock(Map.of(
                 "field", "gridSwitch",
                 "operator", "equals",
                 "expected", "closed",
-                "action", "block");
+                "action", "block"));
+    }
+
+    private void createInterlock(Map<String, Object> attributes) {
         Map<String, Object> body = new java.util.LinkedHashMap<>();
         body.put("siteId", SITE_ID);
         body.put("domain", "control");

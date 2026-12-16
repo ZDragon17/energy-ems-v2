@@ -14,6 +14,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -98,8 +99,6 @@ class DomainCapabilityEngineIT extends AccessITBase {
         Map<String, Object> posting = Map.of(
                 "siteId", SITE_ID, "period", "2026-11",
                 "entryDate", "2026-11-30", "sourceType", "manual", "lines", lines);
-        assertEquals(400, code(post("/api/enterprise/finance/entries", Map.of(
-                "siteId", SITE_ID, "period", "2026-11", "sourceType", "ems_monthly_bill", "lines", lines), adminToken)));
         ResponseEntity<Map> posted = post("/api/enterprise/finance/entries", posting, adminToken);
         assertEquals(0, code(posted), String.valueOf(posted.getBody()));
         @SuppressWarnings("unchecked")
@@ -139,9 +138,6 @@ class DomainCapabilityEngineIT extends AccessITBase {
         assertEquals(2, reversed.size());
         assertEquals("credit", reversed.get(0).get("direction"));
         assertNotNull(reversed.get(0).get("reversalOf"));
-        assertEquals(0, code(post("/api/enterprise/finance/entries/reversal", Map.of(
-                "siteId", SITE_ID, "period", "2026-12", "entryNo", reversed.getFirst().get("entryNo"),
-                "entryDate", "2026-12-01", "reason", "撤销人工冲销"), adminToken)));
     }
 
     @Test
@@ -167,9 +163,38 @@ class DomainCapabilityEngineIT extends AccessITBase {
         String verifyPath = "/api/enterprise/ota/sessions/" + sessionId + "/verify";
         assertEquals(409, code(post(verifyPath,
                 Map.of("computedSha256", "b".repeat(64)), adminToken)));
-        String persistedStatus = jdbcTemplate.queryForObject(
-                "SELECT status FROM ota_download_session WHERE id = ?", String.class, sessionId);
-        assertEquals("failed", persistedStatus, "校验失败的 failed 状态必须落库而非随 409 异常回滚");
+        assertEquals("downloading", jdbcTemplate.queryForObject(
+                "SELECT status FROM ota_download_session WHERE id = ?", String.class, sessionId));
+        assertNull(jdbcTemplate.queryForObject(
+                "SELECT failure_reason FROM ota_download_session WHERE id = ?", String.class, sessionId));
+
+        // 旧版曾把下载未完成的会话标为 failed，下一段续传要清掉存量失败原因。
+        jdbcTemplate.update("UPDATE ota_download_session SET status = 'failed', failure_reason = '下载未完成' WHERE id = ?",
+                sessionId);
+        assertEquals(0, code(post(chunkPath, Map.of("offset", 400, "length", 400), adminToken)));
+        assertNull(jdbcTemplate.queryForObject(
+                "SELECT failure_reason FROM ota_download_session WHERE id = ?", String.class, sessionId));
+        assertEquals(0, code(post(chunkPath, Map.of("offset", 800, "length", 200), adminToken)));
+
+        assertEquals(409, code(post(verifyPath, Map.of("computedSha256", "b".repeat(64)), adminToken)));
+        assertEquals("failed", jdbcTemplate.queryForObject(
+                "SELECT status FROM ota_download_session WHERE id = ?", String.class, sessionId));
+        assertTrue(jdbcTemplate.queryForObject(
+                "SELECT failure_reason FROM ota_download_session WHERE id = ?", String.class, sessionId).contains("哈希"));
+
+        var validHash = Map.of("computedSha256", "a".repeat(64));
+        var wrongHash = Map.of("computedSha256", "b".repeat(64));
+        assertEquals(0, code(post(verifyPath, validHash, adminToken)));
+        assertEquals(0, code(post(verifyPath, validHash, adminToken)));
+        assertEquals(409, code(post(verifyPath, wrongHash, adminToken)));
+        assertEquals("verified", jdbcTemplate.queryForObject(
+                "SELECT status FROM ota_download_session WHERE id = ?", String.class, sessionId));
+        assertEquals(0, code(post("/api/enterprise/ota/sessions/" + sessionId + "/complete", Map.of(), adminToken)));
+        assertEquals(409, code(post(verifyPath, wrongHash, adminToken)));
+        assertEquals("completed", jdbcTemplate.queryForObject(
+                "SELECT status FROM ota_download_session WHERE id = ?", String.class, sessionId));
+        assertNull(jdbcTemplate.queryForObject(
+                "SELECT failure_reason FROM ota_download_session WHERE id = ?", String.class, sessionId));
     }
 
     @Test

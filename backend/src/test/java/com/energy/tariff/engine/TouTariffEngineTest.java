@@ -112,4 +112,63 @@ class TouTariffEngineTest {
             assertEquals(0, BigDecimal.ZERO.compareTo(r.energyFee()));
         });
     }
+
+    /**
+     * 「时段到 24:00」的两种写法都必须盖住当日最后一刻：
+     * API 强制的 23:59:59 与 PG time 列 24:00 读回的 LocalTime.MAX。
+     */
+    private static List<TariffPeriod> fullDayPeriods(LocalTime flatEnd) {
+        return List.of(
+                new TariffPeriod("valley", LocalTime.of(0, 0), LocalTime.of(8, 0), new BigDecimal("0.30")),
+                new TariffPeriod("peak", LocalTime.of(8, 0), LocalTime.of(12, 0), new BigDecimal("1.05")),
+                new TariffPeriod("flat", LocalTime.of(12, 0), flatEnd, new BigDecimal("0.50"))
+        );
+    }
+
+    @Test
+    @DisplayName("跨午夜守恒：平段 12:00→23:59:59 收口时，23:59:59 的电量记平段（不再按 0 计）")
+    void should_billMidnightTail_when_flatEndsAt235959() {
+        List<IntervalEnergy> intervals = List.of(
+                new IntervalEnergy(LocalDateTime.of(2026, 10, 29, 23, 59, 59), 1.0)
+        );
+
+        TouBillResult r = engine.calculate(fullDayPeriods(LocalTime.of(23, 59, 59)), intervals);
+
+        assertEquals(1.0, r.flatKwh(), 1e-9, "23:59:59 的尾段必须命中平段");
+        assertEquals(0, new BigDecimal("0.50").compareTo(r.energyFee()));
+        assertEquals(1.0, r.totalKwh(), 1e-9, "盖满 24h 的时段表不应有电量被按 0 计");
+    }
+
+    @Test
+    @DisplayName("跨午夜守恒：平段 12:00→LocalTime.MAX（PG 24:00 读回）收口时电量全部计费")
+    void should_billMidnightTail_when_flatEndsAtLocalTimeMax() {
+        List<IntervalEnergy> intervals = List.of(
+                new IntervalEnergy(LocalDateTime.of(2026, 10, 29, 23, 59, 59), 1.0),
+                new IntervalEnergy(LocalDateTime.of(2026, 10, 29, 23, 59, 59, 999_999_999), 1.0)
+        );
+
+        TouBillResult r = engine.calculate(fullDayPeriods(LocalTime.MAX), intervals);
+
+        assertEquals(2.0, r.flatKwh(), 1e-9);
+        assertEquals(2.0, r.totalKwh(), 1e-9, "总量守恒：不得有电量被漏计");
+        assertEquals(0, new BigDecimal("1.00").compareTo(r.energyFee()));
+    }
+
+    @Test
+    @DisplayName("时段表真缺一段时仍按 0 计并留痕（不因午夜收口改动掩盖覆盖缺口）")
+    void should_keepGapUnbilled_when_periodsDoNotCoverWholeDay() {
+        List<TariffPeriod> gapPeriods = List.of(
+                new TariffPeriod("peak", LocalTime.of(8, 0), LocalTime.of(12, 0), new BigDecimal("1.05"))
+        );
+        List<IntervalEnergy> intervals = List.of(
+                new IntervalEnergy(LocalDateTime.of(2026, 10, 29, 10, 0), 5.0),
+                new IntervalEnergy(LocalDateTime.of(2026, 10, 29, 20, 0), 3.0)
+        );
+
+        TouBillResult r = engine.calculate(gapPeriods, intervals);
+
+        assertEquals(5.0, r.peakKwh(), 1e-9);
+        assertEquals(5.0, r.totalKwh(), 1e-9, "缺口电量按 0 计、不进峰平谷合计");
+        assertEquals(0, new BigDecimal("5.25").compareTo(r.energyFee()), "缺口部分不产生电费");
+    }
 }

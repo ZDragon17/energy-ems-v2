@@ -154,7 +154,13 @@ public class DispatchOptimizer {
         return prices;
     }
 
-    /** 与计费引擎 TariffPeriod.contains 同语义的时段命中判断 */
+    /**
+     * 按整点取样的时段命中判断，仅用于调度寻优。
+     *
+     * <p>与结算引擎 {@link com.energy.tariff.engine.TariffPeriod#contains(java.time.LocalTime)}
+     * 不同：这里只判断整点时刻，且「到午夜」（含 23:59:59 与 24:00 写法）按跨日区间的右开语义处理；
+     * 结算侧对午夜收口另作含端点处理。两者用途不同，勿共用判断结果。</p>
+     */
     private static boolean contains(TariffTouPeriod p, java.time.LocalTime t) {
         java.time.LocalTime start = p.getStartTime();
         java.time.LocalTime end = p.getEndTime();

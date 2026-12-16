@@ -11,6 +11,9 @@
 ALTER TABLE gl_accounting_period
     ADD COLUMN IF NOT EXISTS next_entry_seq BIGINT NOT NULL DEFAULT 0;
 
+-- 在回填取快照前锁住分录写入，并持锁到唯一索引建成。
+LOCK TABLE gl_entry IN SHARE ROW EXCLUSIVE MODE;
+
 WITH max_seq AS (
     SELECT tenant_id,
            site_id,
@@ -28,6 +31,29 @@ UPDATE gl_accounting_period p
    AND p.site_id = max_seq.site_id
    AND p.period = max_seq.period
    AND p.next_entry_seq < max_seq.max_seq;
+
+DO $$
+DECLARE
+    duplicate_key RECORD;
+BEGIN
+    SELECT tenant_id, site_id, reversal_of, line_no, COUNT(*) AS copies
+      INTO duplicate_key
+      FROM gl_entry
+     WHERE reversal_of IS NOT NULL
+     GROUP BY tenant_id, site_id, reversal_of, line_no
+    HAVING COUNT(*) > 1
+     ORDER BY tenant_id, site_id, reversal_of, line_no
+     LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION USING
+            ERRCODE = '23514',
+            MESSAGE = format('V100 preflight: duplicate ledger reversals (tenant_id=%s, site_id=%s, reversal_of=%s, line_no=%s, copies=%s)',
+                duplicate_key.tenant_id, duplicate_key.site_id, duplicate_key.reversal_of,
+                duplicate_key.line_no, duplicate_key.copies),
+            HINT = 'Reconcile the duplicate reversal vouchers with Finance before retrying V100. No rows were removed.';
+    END IF;
+END;
+$$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_gl_entry_reversal_once
     ON gl_entry (tenant_id, site_id, reversal_of, line_no)

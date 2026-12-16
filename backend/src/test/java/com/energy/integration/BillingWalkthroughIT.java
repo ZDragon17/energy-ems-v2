@@ -1,6 +1,7 @@
 package com.energy.integration;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.energy.billing.config.BillingDemandProperties;
 import com.energy.billing.config.BillingMeteringProperties;
 import com.energy.common.context.TenantContext;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -46,6 +47,9 @@ class BillingWalkthroughIT extends AbstractIT {
     @Autowired
     private BillingMeteringProperties metering;
 
+    @Autowired
+    private BillingDemandProperties demand;
+
     @BeforeEach
     void setUp() {
         TenantContext.clear();
@@ -88,6 +92,7 @@ class BillingWalkthroughIT extends AbstractIT {
                 jdbcTemplate.update("DELETE FROM tariff_scheme WHERE id = ?", id);
             }
             metering.getMetersBySite().remove(siteId.toString());
+            demand.getMetersBySite().remove(siteId.toString());
             jdbcTemplate.update("DELETE FROM device_telemetry WHERE device_sn IN (?, ?)", sn, sn + "-SUB");
             jdbcTemplate.update("DELETE FROM device_instance WHERE site_id = ?", siteId);
             jdbcTemplate.update("DELETE FROM sys_operation_log WHERE user_id = ?", adminId);
@@ -286,6 +291,30 @@ class BillingWalkthroughIT extends AbstractIT {
                 "SELECT period_end FROM billing_period WHERE id = ?", LocalDate.class, periodId));
         data(generateDaily(nextMonth.minusDays(1), 2), 409);
         data(generateDaily(nextMonth, 1), 200);
+    }
+
+    @Test
+    void twoPartTariffAddsDemandChargeToTheMonthlyEnergyCharge() {
+        touSchemeA(LocalDate.of(2026, 1, 1));
+        LocalDateTime from = LocalDate.of(2026, 5, 1).atStartOfDay();
+        LocalDateTime end = from.plusMonths(1);
+        demand.getMetersBySite().put(siteId.toString(), List.of(sn));
+        seedReadings(from, end, Set.of());
+        List<Object[]> readings = new ArrayList<>();
+        for (LocalDateTime time = from.plusMinutes(5); time.isBefore(end); time = time.plusMinutes(5)) {
+            if (time.getMinute() != 0) {
+                readings.add(new Object[]{Timestamp.valueOf(time), sn, "activePower", new BigDecimal("42.5")});
+            }
+        }
+        jdbcTemplate.batchUpdate("INSERT INTO device_telemetry(time, device_sn, metric, value) VALUES (?, ?, ?, ?)", readings);
+
+        data(generateMonthly("2026-05"), 200);
+
+        Map<String, Object> bill = jdbcTemplate.queryForMap(
+                "SELECT energy_fee, demand_fee, total_fee FROM bill_monthly WHERE site_id = ? AND bill_month = '2026-05'", siteId);
+        assertMoney("3596.00", bill.get("energy_fee"));
+        assertMoney("1615.00", bill.get("demand_fee"));
+        assertMoney("5211.00", bill.get("total_fee"));
     }
 
     @Test

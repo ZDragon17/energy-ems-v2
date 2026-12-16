@@ -227,8 +227,8 @@ export function createGlAccount(data: { code: string; name: string; accountType:
   return request.post<unknown, unknown>('/enterprise/finance/accounts', data)
 }
 
-export function listGlAccounts() {
-  return request.get<unknown, unknown[]>('/enterprise/finance/accounts')
+export function listGlAccounts(params?: { siteId?: number; page?: number; size?: number }) {
+  return request.get<unknown, unknown[]>('/enterprise/finance/accounts', { params })
 }
 
 export function openGlPeriod(siteId: number, period: string) {

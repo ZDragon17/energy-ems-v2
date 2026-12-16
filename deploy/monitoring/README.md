@@ -5,7 +5,7 @@
 | 文件 | 作用 |
 |---|---|
 | `prometheus.yml` | 抓取配置：抓 `energy-admin:8082/actuator/prometheus`，加载告警规则 |
-| `alerts.yml` | 最小告警集（8 条）：遥测丢弃/水位/Redis 降级/总线死信/计费失败/策略跳过/实例不可达/MQTT 断连 |
+| `alerts.yml` | 最小告警集（9 条）：遥测丢弃/冲刷失败/水位/Redis 降级/总线死信/计费失败/策略跳过/实例不可达/MQTT 断连 |
 | `rules-test.yml` | `promtool test rules` 用例：每条规则各覆盖「触发 + 不触发」，并含「全 0 无流量零误报」用例 |
 | `grafana-dashboard.json` | Grafana 面板（导入即可用）：遥测/计费/策略/告警/运行态 |
 

@@ -15,12 +15,12 @@
 
 | 参数 | 值 | 来源 | 含义 |
 |---|---|---|---|
-| `buffer-capacity` | 20000 | `application.yml` | 有界队列容量；满时拒绝新帧并记 `telemetry_drop_log`（已入队帧不淘汰），HTTP 回 507 触发重发 |
+| `buffer-capacity` | 20000 | `application.yml` | 满时保留已入队帧。HTTP 返回 507 并记 `telemetry_drop_log`。MQTT 直连保留当前帧重试，Kafka 在成功处理后提交位移 |
 | `flush-batch` | 500 | `application.yml` | 单批 INSERT 行数 |
 | `flush-interval-ms` | 500 | `application.yml` | 冲刷周期（`fixedDelay`，与共享调度池隔离） |
 | `flush-max-batches` | 8 | `TelemetryBuffer` 默认值（建议显式化到 yml） | 单轮最多抽干批数，队列清空即止 |
 
-**缓冲窗口**：20000 帧 / 8000 帧每 s ≈ **2.5 s**。即摄入速率超过 8000 帧/s 时，约 2.5 秒后开始丢帧。
+**缓冲填满时间**取决于净积压速率。数据库完全停止写入且持续摄入 1000 帧/s 时，空队列约 20 秒填满。`EmsTelemetryFlushFailed` 在冲刷失败后触发告警，告警检测时延取决于抓取及规则求值周期。
 
 **丢帧不是静默的**：`telemetry_drop_log` 按站点按日记数；当月有丢弃则 `lockMonth` 拒 409。所以"超容量"会先表现为封账被拦，而不是悄悄算错钱——这是刻意设计。
 

@@ -43,7 +43,7 @@ import java.util.concurrent.TimeUnit;
  * <p>为什么：高频遥测逐条同步写库（1 SELECT + 1 UPDATE + 1 INSERT/帧）会把
  * MQTT/HTTP 入站线程拖死；改为有界队列 + 批量 INSERT 后，单帧成本摊薄为
  * 一次 batchUpdate。队列满时拒绝新帧（不淘汰已确认入队的帧）并计数、记 telemetry_drop_log，
- * 由调用方对上游回 507 触发重发。</p>
+ * HTTP 调用方回 507；代理入口保留帧并重试入队。</p>
  *
  * <p>SN 缓存：设备注册信息极少变化，5 分钟 TTL 消除每帧 selectOne；
  * 未知 SN 短负缓存 30 秒，防止未注册设备刷库。</p>
@@ -78,6 +78,10 @@ public class TelemetryBuffer {
     @Value("${energy.telemetry.flush-max-batches:8}")
     private int flushMaxBatches;
 
+    /** 失败批次最多连续尝试轮数（含首轮）：仍失败则按丢弃记账并放行后续帧，避免永久失败批次堵死整条摄入链路 */
+    @Value("${energy.telemetry.retry-attempts:3}")
+    private int retryAttempts;
+
     /** 设备注册缓存 TTL（毫秒） */
     private static final long DEVICE_CACHE_TTL_MS = 5 * 60 * 1000L;
     /** 未知 SN 负缓存 TTL（毫秒） */
@@ -90,6 +94,7 @@ public class TelemetryBuffer {
     private BlockingQueue<TelemetryReportRequest> queue;
     // 失败批次留在队列外，下一轮优先重试。仅在 flush 的监视器内读写。
     private List<TelemetryReportRequest> retryBatch;
+    private int retryFailures;
 
     /** SN → 设备缓存（value 为 null 表示负缓存命中） */
     private final Map<String, CachedDevice> deviceCache = new ConcurrentHashMap<>();
@@ -174,24 +179,44 @@ public class TelemetryBuffer {
      * @return 入队结果
      */
     public OfferResult offerWithStatus(TelemetryReportRequest req) {
-        CachedDevice device = resolveDevice(req.getSn());
-        if (device.id() == null) {
+        return offerWithStatus(req, true);
+    }
+
+    /** 持有原帧等待重投的入口只感知队列满，避免把待重试的帧记成丢失。 */
+    OfferResult offerWithStatus(TelemetryReportRequest req, boolean recordRejection) {
+        if (resolveDevice(req.getSn()).id() == null) {
             return OfferResult.UNKNOWN_DEVICE;
         }
         if (queue.offer(req)) {
             return OfferResult.ACCEPTED;
         }
+        if (!recordRejection) {
+            return OfferResult.DROPPED_QUEUE_FULL;
+        }
         // 队列满：拒绝本帧并如实上报（507）。不淘汰队首——队首帧对应的响应已经确认成功，
         // 上游不会重发，淘汰即静默丢帧。
         metrics.telemetryDropped();
-        if (device.siteId() != null) {
-            LocalDate frameDate = parseFrameTime(req.getTs(), LocalDateTime.now()).toLocalDate();
-            pendingDrops.merge(new DropKey(device.siteId(), frameDate), 1L, Long::sum);
-        }
+        recordDrop(req);
         if (droppedCount.incrementAndGet() % 100 == 1) {
             log.warn("telemetry buffer full, rejected frames total={}", droppedCount.get());
         }
         return OfferResult.DROPPED_QUEUE_FULL;
+    }
+
+    /**
+     * 登记一帧丢弃：按「站点 + 帧自身所属日期」聚合，flush 时批量落 telemetry_drop_log。
+     *
+     * <p>按帧时间而非冲刷当日入账：队列满与重试耗尽可能发生在帧所属小时的下一日，
+     * 记到冲刷当日会让封账守卫对「丢帧发生的账期日」漏判。帧时间无法解析或设备未归属站点时
+     * 退回冲刷当日 / 放弃归属，计数仍由 {@link #droppedCount} 如实累加。</p>
+     */
+    private void recordDrop(TelemetryReportRequest req) {
+        CachedDevice device = resolveDevice(req.getSn());
+        if (device.siteId() == null) {
+            return;
+        }
+        LocalDate frameDate = parseFrameTime(req.getTs(), LocalDateTime.now()).toLocalDate();
+        pendingDrops.merge(new DropKey(device.siteId(), frameDate), 1L, Long::sum);
     }
 
     /** 累计丢弃帧数（供封账完整性与运行诊断读取；计数为只增）。 */
@@ -245,16 +270,57 @@ public class TelemetryBuffer {
             long started = System.nanoTime();
             try {
                 persistBatch(batch);
+                retryBatch = null;
+                retryFailures = 0;
             } catch (Exception e) {
-                retryBatch = batch;
-                log.error("telemetry batch persist failed, will retry {} frames", batch.size(), e);
-                break;
+                metrics.telemetryFlushFailed();
+                log.error("telemetry batch persist failed, attempt {}/{} for {} frames",
+                        retryFailures + 1, Math.max(1, retryAttempts), batch.size(), e);
+                if (retryBatch == null) {
+                    // 首次失败：整批留队外优先重试，不回灌队尾——保序优先于吞吐。
+                    retryBatch = batch;
+                    retryFailures = 1;
+                    return;
+                }
+                // 已有失败批次在重试：本轮拉到的是新帧。把新帧回灌队尾后立刻让位，
+                // 让重试批次继续轮转，而不是无限期占死队首停掉后续帧和丢弃日志。
+                if (batch != retryBatch) {
+                    for (TelemetryReportRequest req : batch) {
+                        if (!queue.offer(req)) {
+                            metrics.telemetryDropped();
+                            recordDrop(req);
+                            droppedCount.incrementAndGet();
+                        }
+                    }
+                }
+                retryFailures++;
+                if (retryFailures >= Math.max(1, retryAttempts)) {
+                    // 连续多轮重试仍失败：按丢弃记账（计数 + telemetry_drop_log），
+                    // 运维已有 flush.failed 指标与 ERROR 日志可告警；放行后续帧。
+                    dropRetryBatch(retryBatch);
+                    retryBatch = null;
+                    retryFailures = 0;
+                }
+                return;
             }
             retryBatch = null;
             metrics.telemetryFlushed(batch.size(), System.nanoTime() - started);
             notifyRealtimeTick(batch.size());
         }
         persistDrops();
+    }
+
+    private void dropRetryBatch(List<TelemetryReportRequest> batch) {
+        if (batch == null) {
+            return;
+        }
+        for (TelemetryReportRequest req : batch) {
+            metrics.telemetryDropped();
+            recordDrop(req);
+            droppedCount.incrementAndGet();
+        }
+        log.error("telemetry retry batch exhausted after {} attempts, dropped {} frames and recorded drop log",
+                retryAttempts, batch.size());
     }
 
     /**
@@ -265,6 +331,7 @@ public class TelemetryBuffer {
         try {
             flush();
         } catch (Exception e) {
+            metrics.telemetryFlushFailed();
             log.error("telemetry flush round aborted, will retry next round", e);
         }
     }
@@ -440,9 +507,9 @@ public class TelemetryBuffer {
                 flushScheduler.shutdownNow();
             }
         }
-        // 调度器已停，停机窗口内继续冲刷队列和待重试批次。
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-        while (hasPendingWrites() && System.nanoTime() < deadline) {
+        // 调度器已停，停机窗口内继续冲刷队列、待重试批次和尚未落库的丢弃日志。
+        long deadline = System.currentTimeMillis() + 2000L;
+        while (hasPendingWrites() && System.currentTimeMillis() < deadline) {
             flushQuietly();
         }
     }

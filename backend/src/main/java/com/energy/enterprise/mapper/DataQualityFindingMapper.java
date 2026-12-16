@@ -10,6 +10,9 @@ import java.time.LocalDateTime;
 /** 数据质量发现项 Mapper。 */
 public interface DataQualityFindingMapper extends BaseMapper<DataQualityFinding> {
 
+    @Select("SELECT * FROM data_quality_finding WHERE id = #{id} AND tenant_id = #{tenantId} FOR UPDATE")
+    DataQualityFinding lockById(@Param("id") Long id, @Param("tenantId") Long tenantId);
+
     @Select("SELECT * FROM data_quality_finding WHERE tenant_id = #{tenantId} "
             + "AND site_id = #{siteId} AND metric = #{metric} AND kind = #{kind} "
             + "AND window_start = #{windowStart} AND window_end = #{windowEnd} FOR UPDATE")

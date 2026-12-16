@@ -3,6 +3,7 @@ package com.energy.system.service;
 import com.energy.system.entity.TenantModule;
 import com.energy.system.mapper.TenantModuleMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,7 @@ class LicenseServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new LicenseService(mapper, new ObjectMapper(),
+        service = new LicenseService(mapper, new ObjectMapper().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS),
                 org.mockito.Mockito.mock(com.energy.common.support.ClusterSignals.class),
                 "test-secret-0123456789-abcdef-0123456789");  // ≥32 字符（P2-7 fail-fast 下限）
         lenientWhen(mapper);
@@ -71,17 +72,22 @@ class LicenseServiceTest {
     @Test
     @DisplayName("篡改签名被拒")
     void tamperedSignatureRejected() {
-        String code = service.generate(7L, List.of("storage"), LocalDate.now().plusYears(1));
-        // 末位改成「解码后必定不同」的字符：签名取 HMAC 前 16 字节 = 128 位，base64url
-        // 无填充后为 22 字符（21×6 + 2），末位只有高 2 位是有效位，低 4 位解码时被丢弃。
-        // 若只把末位换成任意不同字母，约 1/4 概率解码后仍是同一字节序列 → 验签照过、
-        // 断言随机失败。这里翻转末位的高 2 位（有效位），保证解码结果必然改变。
-        char last = code.charAt(code.length() - 1);
-        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-        int flipped = alphabet.indexOf(last) ^ 0b110000;
-        String tampered = code.substring(0, code.length() - 1) + alphabet.charAt(flipped);
+        String code = service.codeFor(7L, List.of("storage"), LocalDate.of(2099, 1, 1));
+        int signatureStart = code.lastIndexOf('.') + 1;
+        char first = code.charAt(signatureStart);
+        String tampered = code.substring(0, signatureStart) + (first == 'A' ? 'B' : 'A')
+                + code.substring(signatureStart + 1);
         assertThrows(com.energy.common.exception.BusinessException.class,
                 () -> service.activate(7L, tampered));
+    }
+
+    @Test
+    @DisplayName("拒绝带填充的非规范签名文本")
+    void paddedSignatureRejected() {
+        String code = service.codeFor(7L, List.of("storage"), LocalDate.of(2099, 1, 1));
+        var error = assertThrows(com.energy.common.exception.BusinessException.class,
+                () -> service.activate(7L, code + "=="));
+        assertTrue(error.getMessage().contains("签名校验失败"));
     }
 
     @Test

@@ -84,21 +84,34 @@ public class OtaDownloadService {
         entity.setTransferredBytes(updated.transferredBytes());
         entity.setResumeOffset(updated.resumeOffset());
         entity.setStatus(updated.status());
+        entity.setFailureReason(null);
         entity.setUpdateTime(LocalDateTime.now());
         sessionMapper.updateById(entity);
         return entity;
     }
 
-    /** 校验下载完整性；校验失败时保留 failed 终态后再抛 409。 */
+    /** 校验下载完整性；完整下载首次校验失败时记录失败，不改写已校验或已结束状态。 */
     @Transactional(noRollbackFor = BusinessException.class)
     public OtaDownloadSession verify(DomainCapabilityRequests.OtaVerify request) {
         if (request == null) {
             throw new BusinessException("校验请求不能为空");
         }
         OtaDownloadSession entity = lockSession(request.getSessionId());
-        OtaDownloadEngine.VerifyResult result =
-                OtaDownloadEngine.verify(toEngineSession(entity), request.getComputedSha256());
+        if ("completed".equals(entity.getStatus()) || "rolled_back".equals(entity.getStatus())) {
+            throw new BusinessException(409, "会话已结束，不能重新校验");
+        }
+        OtaDownloadEngine.DownloadSession session = toEngineSession(entity);
+        OtaDownloadEngine.VerifyResult result = OtaDownloadEngine.verify(session, request.getComputedSha256());
+        if ("verified".equals(entity.getStatus())) {
+            if (!result.verified()) {
+                throw new BusinessException(409, result.reason());
+            }
+            return entity;
+        }
         if (!result.verified()) {
+            if (session.transferredBytes() != session.totalSize()) {
+                throw new BusinessException(409, result.reason());
+            }
             entity.setStatus("failed");
             entity.setFailureReason(result.reason());
             entity.setUpdateTime(LocalDateTime.now());

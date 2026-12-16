@@ -17,6 +17,7 @@ import org.springframework.integration.mqtt.core.MqttPahoClientFactory;
 import org.springframework.integration.mqtt.inbound.MqttPahoMessageDrivenChannelAdapter;
 import org.springframework.integration.mqtt.outbound.MqttPahoMessageHandler;
 import org.springframework.integration.mqtt.support.DefaultPahoMessageConverter;
+import org.springframework.integration.mqtt.support.MqttUtils;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.core.task.TaskExecutor;
@@ -129,7 +130,7 @@ public class MqttConfig {
      * <p>压测实证：DirectChannel 同步串行时，MQTT 入站（解码 + Kafka 发布均同步阻塞）
      * 吞吐约 95 msg/s/实例，双实例合计 ~190 msg/s，成为写入路径瓶颈；
      * 改异步线程池后，接收与处理解耦、处理并行，吞吐由 Kafka/时序库承接（余量远大于此）。
-     * 遥测为 QoS0 语义、帧间无强序要求，乱序可容忍。线程数按单实例 CPU 核数配置（2 核建议 4）。</p>
+     * 支持 QoS 1 手动确认，帧间无强序要求。线程数按单实例 CPU 核数配置（2 核建议 4）。</p>
      *
      * @return ExecutorChannel
      */
@@ -146,11 +147,8 @@ public class MqttConfig {
         executor.setMaxPoolSize(consumers * 2);
         executor.setQueueCapacity(20000);
         executor.setThreadNamePrefix("mqtt-in-");
-        // 队列满默认 AbortPolicy 会把 TaskRejectedException 抛回 Paho messageArrived
-        // 触发连接重启（cleanSession=true 订阅短暂中断）且无丢弃计数——改为丢弃+计数：
-        // 遥测是 QoS0 可容忍语义，可观测地丢优于连接反复重建
-        executor.setRejectedExecutionHandler((r, ex) ->
-                log.warn("mqtt inbound executor saturated, message handler dropped"));
+        // 饱和时由接收线程处理，反压到 MQTT 接收端。手动 ACK 在处理完该报文后才发送。
+        executor.setRejectedExecutionHandler(new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
         executor.initialize();
         return executor;
     }
@@ -174,8 +172,16 @@ public class MqttConfig {
     @Bean
     public MessageProducer mqttInbound(MqttPahoClientFactory factory) {
         String topic = subscriptionTopic();
-        MqttPahoMessageDrivenChannelAdapter adapter =
-                new MqttPahoMessageDrivenChannelAdapter(clientId + clientIdSuffix + "-sub", factory, topic);
+        MqttConnectOptions sharedOptions = factory.getConnectionOptions();
+        MqttConnectOptions telemetryOptions = MqttUtils.cloneConnectOptions(sharedOptions);
+        // Spring Integration's clone helper intentionally omits serverURIs.
+        telemetryOptions.setServerURIs(sharedOptions.getServerURIs().clone());
+        telemetryOptions.setCleanSession(false);
+        DefaultMqttPahoClientFactory telemetryFactory = new DefaultMqttPahoClientFactory();
+        telemetryFactory.setConnectionOptions(telemetryOptions);
+        MqttPahoMessageDrivenChannelAdapter adapter = new MqttPahoMessageDrivenChannelAdapter(
+                clientId + clientIdSuffix + "-sub", telemetryFactory, topic);
+        adapter.setManualAcks(true);
         adapter.setCompletionTimeout(5000);
         // payload 保留 byte[]：JSON 遥测与 Modbus RTU 等二进制帧都必须原样交给协议编解码器，
         // 默认 String 转换会把含 ≥0x80 字节的二进制帧按 UTF-8 有损解码为 U+FFFD，导致 CRC 校验失败

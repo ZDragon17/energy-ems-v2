@@ -139,6 +139,7 @@ public class DataQualityService {
     }
 
     /** 处置发现项（handled / ignored）。 */
+    @Transactional
     public DataQualityFinding resolve(Long id, String status, String resolution) {
         if (id == null) {
             throw new BusinessException("必须指定发现项");
@@ -148,6 +149,10 @@ public class DataQualityService {
             throw new BusinessException(404, "发现项不存在");
         }
         support.requireSiteOwned(entity.getSiteId());
+        entity = findingMapper.lockById(id, entity.getTenantId());
+        if (entity == null) {
+            throw new BusinessException(404, "发现项不存在");
+        }
         String next = status == null ? "handled" : status;
         if (!"handled".equals(next) && !"ignored".equals(next)) {
             throw new BusinessException("处置状态必须是 handled 或 ignored");

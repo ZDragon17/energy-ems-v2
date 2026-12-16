@@ -20,6 +20,7 @@ import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -141,18 +142,29 @@ public class DashboardTelemetrySupport {
     }
 
     double[] hourlyAvg(String metric, List<String> sns, LocalDateTime start, LocalDateTime end) {
-        return hourlyAgg(metric, sns, start, end, true);
-    }
-
-    double[] hourlySum(String metric, List<String> sns, LocalDateTime start, LocalDateTime end) {
-        return hourlyAgg(metric, sns, start, end, false);
-    }
-
-    private double[] hourlyAgg(String metric, List<String> sns, LocalDateTime start, LocalDateTime end, boolean average) {
         double[] out = new double[24];
         if (sns.isEmpty()) {
             return out;
         }
+        for (Map<String, Object> row : hourlyAgg(metric, sns, start, end, "AVG")) {
+            out[((Number) row.get("b")).intValue()] += ((Number) row.get("v")).doubleValue();
+        }
+        return out;
+    }
+
+    double[] hourlySum(String metric, List<String> sns, LocalDateTime start, LocalDateTime end) {
+        double[] out = new double[24];
+        if (sns.isEmpty()) {
+            return out;
+        }
+        for (Map<String, Object> row : hourlyAgg(metric, sns, start, end, "SUM")) {
+            out[((Number) row.get("b")).intValue()] += ((Number) row.get("v")).doubleValue();
+        }
+        return out;
+    }
+
+    private List<Map<String, Object>> hourlyAgg(String metric, List<String> sns,
+                                                LocalDateTime start, LocalDateTime end, String fn) {
         String placeholders = placeholders(sns.size());
         List<Object> params = new ArrayList<>();
         params.add(start);
@@ -160,26 +172,34 @@ public class DashboardTelemetrySupport {
         params.add(metric);
         params.add(start);
         params.add(end);
-        for (Map<String, Object> row : jdbcTemplate.queryForList(
+        List<Map<String, Object>> rows = new ArrayList<>(jdbcTemplate.queryForList(
                 "SELECT (extract(epoch from bucket - ?) / 3600)::int AS b, COALESCE("
-                        + (average ? "avg_value" : "sum_value") + ", 0) AS v "
+                        + ("AVG".equals(fn) ? "avg_value" : "sum_value") + ", 0) AS v "
                         + "FROM hourly_telemetry_agg WHERE device_sn IN (" + placeholders + ") "
                         + "AND metric = ? AND bucket >= ? AND bucket < ?",
-                params.toArray())) {
-            out[((Number) row.get("b")).intValue()] += ((Number) row.get("v")).doubleValue();
-        }
+                params.toArray()));
 
         LocalDateTime staleBoundary = LocalDateTime.now().truncatedTo(ChronoUnit.HOURS).minusHours(1);
         if (end.isAfter(staleBoundary)) {
-            for (Map<String, Object> row : recentFromRaw(metric, sns, start, end, staleBoundary, average)) {
-                out[((Number) row.get("b")).intValue()] = ((Number) row.get("v")).doubleValue();
+            Map<Integer, Double> fresh = new LinkedHashMap<>();
+            for (Map<String, Object> row : rows) {
+                int b = ((Number) row.get("b")).intValue();
+                double v = ((Number) row.get("v")).doubleValue();
+                fresh.merge(b, v, Double::sum);
             }
+            for (Map<String, Object> row : recentFromRaw(metric, sns, start, end, staleBoundary, fn)) {
+                fresh.put(((Number) row.get("b")).intValue(), ((Number) row.get("v")).doubleValue());
+            }
+            return fresh.entrySet().stream()
+                    .map(e -> Map.<String, Object>of("b", e.getKey(), "v", e.getValue()))
+                    .collect(Collectors.toList());
         }
-        return out;
+        return rows;
     }
 
-    private List<Map<String, Object>> recentFromRaw(String metric, List<String> sns, LocalDateTime start,
-                                                    LocalDateTime end, LocalDateTime staleBoundary, boolean average) {
+    private List<Map<String, Object>> recentFromRaw(String metric, List<String> sns,
+                                                    LocalDateTime start, LocalDateTime end,
+                                                    LocalDateTime staleBoundary, String fn) {
         LocalDateTime from = start.isAfter(staleBoundary) ? start : staleBoundary;
         String placeholders = placeholders(sns.size());
         List<Object> params = new ArrayList<>();
@@ -189,11 +209,10 @@ public class DashboardTelemetrySupport {
         params.add(from);
         params.add(end);
         return jdbcTemplate.queryForList(
-                "SELECT b, COALESCE(SUM(v), 0) AS v FROM ("
-                        + "SELECT (extract(epoch from date_trunc('hour', time) - ?) / 3600)::int AS b, "
-                        + (average ? "avg(value)" : "sum(value)") + " AS v "
+                "SELECT (extract(epoch from date_trunc('hour', time) - ?) / 3600)::int AS b, COALESCE("
+                        + ("AVG".equals(fn) ? "avg(value)" : "sum(value)") + ", 0) AS v "
                         + "FROM device_telemetry WHERE device_sn IN (" + placeholders + ") "
-                        + "AND metric = ? AND time >= ? AND time < ? GROUP BY 1, device_sn) meters GROUP BY b",
+                        + "AND metric = ? AND time >= ? AND time < ? GROUP BY 1",
                 params.toArray());
     }
 

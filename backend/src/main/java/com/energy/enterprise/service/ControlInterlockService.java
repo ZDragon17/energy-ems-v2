@@ -47,8 +47,9 @@ public class ControlInterlockService implements CommandGuard {
             String field = str(attributes.get("field"));
             String operator = str(attributes.get("operator"));
             String expected = str(attributes.get("expected"));
-            if (field == null || operator == null || expected == null) {
-                continue;
+            if (field == null || field.isBlank() || operator == null || operator.isBlank()
+                    || expected == null || expected.isBlank()) {
+                throw new BusinessException(409, "下发门禁规则缺少属性、比较符或期望值: " + object.getCode());
             }
             boolean blocking = !"allow".equals(str(attributes.get("action")));
             conditions.add(new InterlockEngine.Condition(object.getCode(), field, operator,
@@ -79,7 +80,7 @@ public class ControlInterlockService implements CommandGuard {
         return context;
     }
 
-    /** 判定联锁（不抛异常）。 */
+    /** 判定配置值是否满足下发门禁。 */
     public InterlockEngine.InterlockResult check(Long siteId, Map<String, Object> context) {
         support.requireSiteOwned(siteId);
         return InterlockEngine.evaluate(loadConditions(siteId), context);
@@ -89,7 +90,7 @@ public class ControlInterlockService implements CommandGuard {
     public void requireAllowed(Long siteId, Map<String, Object> context) {
         InterlockEngine.InterlockResult result = check(siteId, context);
         if (!result.allowed()) {
-            throw new BusinessException(409, "安全联锁不满足，禁止下发: "
+            throw new BusinessException(409, "下发门禁不满足，禁止下发: "
                     + String.join(", ", result.blockedBy()));
         }
     }
@@ -107,7 +108,7 @@ public class ControlInterlockService implements CommandGuard {
         InterlockEngine.InterlockResult result =
                 InterlockEngine.evaluate(loadConditions(siteId), merged);
         if (!result.allowed()) {
-            throw new BusinessException(409, "安全联锁不满足，禁止下发: "
+            throw new BusinessException(409, "下发门禁不满足，禁止下发: "
                     + String.join(", ", result.blockedBy()));
         }
     }
@@ -125,10 +126,7 @@ public class ControlInterlockService implements CommandGuard {
     }
 
     private Map<String, Object> attributes(Map<String, Object> source) {
-        if (source == null || source.isEmpty()) {
-            return Map.of();
-        }
-        return new HashMap<>(source);
+        return source == null ? new HashMap<>() : new HashMap<>(source);
     }
 
     private static String str(Object value) {

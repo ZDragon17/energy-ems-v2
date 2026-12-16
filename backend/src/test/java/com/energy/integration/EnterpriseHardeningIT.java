@@ -217,6 +217,119 @@ class EnterpriseHardeningIT extends AccessITBase {
     }
 
     @Test
+    void ledgerAccountListingPaginatesInsideTheSelectedTenant() {
+        jdbcTemplate.update("""
+                INSERT INTO gl_account(tenant_id, code, name, account_type, enabled) VALUES
+                    (1, 'TH-A', '租户 A 科目', 'asset', TRUE),
+                    (?, 'TH-B1', '租户 B 科目一', 'asset', TRUE),
+                    (?, 'TH-B2', '租户 B 科目二', 'asset', TRUE),
+                    (?, 'TH-B0', '停用科目', 'asset', FALSE)
+                """, TENANT_B, TENANT_B, TENANT_B);
+        String accounts = "/api/enterprise/finance/accounts?siteId=" + SITE_B + "&size=1";
+        for (int page = 1; page <= 3; page++) {
+            var response = get(accounts + "&page=" + page, superAdminToken);
+            assertEquals(0, code(response));
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> rows = (List<Map<String, Object>>) response.getBody().get("data");
+            assertEquals(page == 3 ? List.of() : List.of("TH-B" + page), rows.stream().map(row -> row.get("code")).toList());
+            assertTrue(rows.stream().allMatch(row -> ((Number) row.get("tenantId")).longValue() == TENANT_B));
+        }
+        assertEquals(403, code(get(accounts, tenantBToken)));
+    }
+
+    @Test
+    void resolvingFindingPreservesChangesCommittedWhileWaitingForTheRow() throws Exception {
+        var response = post("/api/enterprise/data-quality/findings", Map.of(
+                "siteId", SITE_B, "metric", "soc", "kind", "anomaly", "history", List.of(10, 11, 9, 10, 100)),
+                superAdminToken);
+        assertEquals(0, code(response));
+        long id = ((Number) ((Map<?, ?>) response.getBody().get("data")).get("id")).longValue();
+        try (var pool = Executors.newSingleThreadExecutor();
+                var writer = jdbcTemplate.getDataSource().getConnection()) {
+            writer.setAutoCommit(false);
+            try {
+                try (var update = writer.prepareStatement("UPDATE data_quality_finding SET observed_value = 73 WHERE id = ?")) {
+                    update.setLong(1, id);
+                    assertEquals(1, update.executeUpdate());
+                }
+                var resolving = pool.submit(() -> put("/api/enterprise/data-quality/findings/" + id
+                        + "/resolve?status=handled&resolution=reviewed", Map.of(), superAdminToken));
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(() ->
+                        jdbcTemplate.queryForObject("""
+                                SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'
+                                  AND query ILIKE '%data_quality_finding%' AND pid <> pg_backend_pid()
+                                """, Integer.class) > 0);
+                writer.commit();
+                assertEquals(0, code(resolving.get(5, TimeUnit.SECONDS)));
+            } finally {
+                writer.rollback();
+            }
+        }
+        assertEquals(0, new BigDecimal("73").compareTo(jdbcTemplate.queryForObject(
+                "SELECT observed_value FROM data_quality_finding WHERE id = ?", BigDecimal.class, id)));
+        assertEquals("handled", jdbcTemplate.queryForObject(
+                "SELECT status FROM data_quality_finding WHERE id = ?", String.class, id));
+    }
+
+    /**
+     * V100 回填后的应用层续号：旧版按行数取号会留下空号（多行凭证），回填把
+     * {@code next_entry_seq} 抬到存量最大号；此后经 API 连续过账必须从最大号之后单调续号，
+     * 既不与存量撞号、彼此也不重复。
+     *
+     * <p>存量与回填结果直接落库模拟，不重放 V100 文件：main 版 V100 含
+     * {@code LOCK TABLE gl_entry} 与重复冲销预检，面向升级时点，不适合在共享测试库上重跑
+     * （升级路径本身由 {@code FinanceLedgerV100BackfillIT} 用独立嵌入式库验证）。</p>
+     */
+    @Test
+    @DisplayName("V100 回填后连续过账：凭证号从存量最大号之后单调续号且互不重复")
+    void postingContinuesAfterV100BackfillWithoutCollidingWithLegacyVouchers() {
+        String period = "2026-08";
+        String account = "TH-V100";
+        assertEquals(0, code(post("/api/enterprise/finance/accounts",
+                Map.of("siteId", SITE_A, "code", account, "name", "回填科目", "accountType", "asset"),
+                superAdminToken)));
+        assertEquals(0, code(post("/api/enterprise/finance/periods?siteId=" + SITE_A + "&period=" + period,
+                Map.of(), superAdminToken)));
+        // 旧版按行数取号：3 张双行凭证 → 号 1/2/3，各自再按行数推进，留下 000001/000003/000005
+        String legacyAlgo = "pre-V100-count-rows";
+        for (String entryNo : List.of("GL-2026-08-000001", "GL-2026-08-000003", "GL-2026-08-000005")) {
+            for (String direction : List.of("debit", "credit")) {
+                jdbcTemplate.update("INSERT INTO gl_entry(tenant_id, site_id, period, entry_no, line_no, entry_date, "
+                                + "source_type, account_code, direction, amount, tax_amount, currency, fx_rate, base_amount, "
+                                + "status, algorithm_version) VALUES (1, ?, ?, ?, ?, DATE '2026-08-10', 'manual', ?, ?, 100, 0, "
+                                + "'CNY', 1, 100, 'posted', ?)",
+                        SITE_A, period, entryNo, "debit".equals(direction) ? 1 : 2, account, direction, legacyAlgo);
+            }
+        }
+        // V100 回填结果：取凭证号最大数字后缀（只抬升）
+        jdbcTemplate.update("UPDATE gl_accounting_period SET next_entry_seq = 5 WHERE site_id = ? AND period = ?",
+                SITE_A, period);
+
+        List<Map<String, Object>> lines = List.of(
+                Map.of("accountCode", account, "direction", "debit", "amount", 100),
+                Map.of("accountCode", account, "direction", "credit", "amount", 100));
+        Map<String, Object> posting = Map.of(
+                "siteId", SITE_A, "period", period, "entryDate", "2026-08-20",
+                "sourceType", "manual", "lines", lines);
+        for (int i = 1; i <= 5; i++) {
+            ResponseEntity<Map> resp = post("/api/enterprise/finance/entries", posting, superAdminToken);
+            assertEquals(0, code(resp), "第 " + i + " 笔过账应成功: " + resp.getBody());
+        }
+
+        assertEquals(10L, jdbcTemplate.queryForObject(
+                "SELECT next_entry_seq FROM gl_accounting_period WHERE site_id = ? AND period = ?",
+                Long.class, SITE_A, period));
+        assertEquals(List.of("GL-2026-08-000006", "GL-2026-08-000007", "GL-2026-08-000008",
+                        "GL-2026-08-000009", "GL-2026-08-000010"),
+                jdbcTemplate.queryForList("SELECT DISTINCT entry_no FROM gl_entry WHERE site_id = ? AND period = ? "
+                        + "AND algorithm_version <> ? ORDER BY entry_no", String.class, SITE_A, period, legacyAlgo));
+        assertEquals(3L, jdbcTemplate.queryForObject(
+                "SELECT count(DISTINCT entry_no) FROM gl_entry WHERE site_id = ? AND period = ? "
+                        + "AND algorithm_version = ?", Long.class, SITE_A, period, legacyAlgo),
+                "存量凭证不得被过账改写");
+    }
+
+    @Test
     @DisplayName("市场清算：多次覆盖清算必须保留被覆盖的旧快照且逐次留痕")
     void marketClearingPreservesOldSnapshotsAcrossMultipleOverwrites() throws Exception {
         Map<String, Object> request = new java.util.LinkedHashMap<>();

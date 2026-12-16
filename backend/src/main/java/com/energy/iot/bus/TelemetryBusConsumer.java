@@ -1,19 +1,17 @@
 package com.energy.iot.bus;
 
+import com.energy.common.exception.BusinessException;
 import com.energy.common.observability.BusinessMetrics;
 import com.energy.device.decoder.TelemetryFrame;
 import com.energy.device.dto.TelemetryReportRequest;
 import com.energy.device.service.TelemetryService;
-import com.energy.iot.protocol.DeviceContext;
-import com.energy.iot.protocol.ProtocolCodec;
-import com.energy.iot.protocol.ProtocolRegistry;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -37,12 +35,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>消费端与 HTTP/MQTT 接入共用同一 report 管道（TelemetryBuffer 批量落库、
  * 在线状态刷新、告警链），保证「直连」与「总线」两条路径业务语义完全一致。</p>
  *
- * <p>失败语义（走查 K-2）：消费位移由容器自动提交，失败消息不会被 broker 重投；
- * 因此解析失败整条跳过、单帧落库失败只跳过该帧并继续后续帧。异常统一记 error
- * （含 Kafka key、payload 摘要与长度）并写入有界内存死信缓冲（最近
- * {@value #DEAD_LETTER_CAPACITY} 条，同时计 {@code energy.telemetry.bus.deadletter}），
- * 供排查与告警。不引入 {@code *.DLT} topic：需同步新增 topic / compose 配置与
- * 消费端错误处理器，超出本次最小修复范围。</p>
+ * <p>缓冲满时保留 Kafka 位移并重投；格式或内容错误进入有界死信缓冲。
+ * 一条记录含多帧时，同一消费者线程从最近被拒帧继续；重启后的完整重放使用稳定时间戳。</p>
  */
 @Slf4j
 @Component
@@ -51,7 +45,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class TelemetryBusConsumer {
 
     private final TelemetryService telemetryService;
-    private final ProtocolRegistry protocolRegistry;
+    private final ThreadLocal<PendingRecord> pending = new ThreadLocal<>();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** 内存死信缓冲上限：只保留最近 N 条（payload 仅存摘要，不驻留原始报文） */
@@ -63,32 +57,61 @@ public class TelemetryBusConsumer {
     private final AtomicLong deadLetterTotal = new AtomicLong();
 
     @KafkaListener(topics = "${energy.bus.topic-telemetry:energy.telemetry.raw}",
-            groupId = "${energy.bus.group:energy-admin}")
-    public void onTelemetry(String payload, @Header(org.springframework.kafka.support.KafkaHeaders.RECEIVED_KEY) String key) {
+            groupId = "${energy.bus.group:energy-admin}",
+            containerFactory = "telemetryListenerContainerFactory",
+            properties = {"enable.auto.commit=false", "max.poll.records=1"})
+    public void onTelemetry(ConsumerRecord<String, String> record) {
+        String payload = record.value();
+        String key = record.key();
+        PendingRecord retry = pending.get();
+        pending.remove();
         if (payload == null || payload.isBlank()) {
             return;
         }
         List<TelemetryFrame> frames;
-        try {
-            frames = decode(payload, key == null ? "" : key);
-        } catch (Exception e) {
-            recordDeadLetter(key, payload, "decode-failed", e);
-            return;
-        }
-        for (TelemetryFrame frame : frames) {
+        int start = 0;
+        if (retry != null && retry.record() == record) {
+            frames = retry.frames();
+            start = retry.nextFrame();
+        } else {
             try {
-                telemetryService.report(toRequest(frame));
+                frames = decode(payload, record.timestamp());
             } catch (Exception e) {
-                // 单帧脏数据（未注册 SN / 非法指标）只跳过该帧，后续帧继续，避免整条消息丢弃
+                recordDeadLetter(key, payload, "decode-failed", e);
+                return;
+            }
+        }
+        for (int i = start; i < frames.size(); i++) {
+            TelemetryFrame frame = frames.get(i);
+            try {
+                telemetryService.reportFromBroker(toRequest(frame), "kafka");
+            } catch (Exception e) {
+                if (e instanceof BusinessException overload && overload.getCode() == 507) {
+                    pending.set(new PendingRecord(record, frames, i));
+                    if (retry == null || retry.record() != record) {
+                        log.warn("Kafka telemetry admission delayed by full buffer, topic={}, partition={}, offset={}",
+                                record.topic(), record.partition(), record.offset());
+                    }
+                    throw new BufferFullException(overload);
+                }
                 recordDeadLetter(key, payload,
                         "report-failed sn=" + frame.sn() + " metric=" + frame.metric(), e);
             }
         }
     }
 
+    static final class BufferFullException extends RuntimeException {
+        BufferFullException(BusinessException cause) {
+            super(cause);
+        }
+    }
+
+    private record PendingRecord(ConsumerRecord<String, String> record, List<TelemetryFrame> frames, int nextFrame) {
+    }
+
     /** 单帧或数组统一解析；复用 MQTT JSON 语义（缺 sn/metric/value 的帧跳过） */
-    private List<TelemetryFrame> decode(String payload, String keySn) throws Exception {
-        String head = payload.substring(0, 1).trim();
+    private List<TelemetryFrame> decode(String payload, long recordTimestamp) throws Exception {
+        String head = payload.stripLeading().substring(0, 1);
         List<Map<String, Object>> nodes;
         if ("[".equals(head)) {
             nodes = objectMapper.readValue(payload, new TypeReference<List<Map<String, Object>>>() {
@@ -109,23 +132,18 @@ public class TelemetryBusConsumer {
                 continue;
             }
             frames.add(new TelemetryFrame(sn, metric, new BigDecimal(String.valueOf(rawValue)),
-                    parseTs(node.get("ts"))));
+                    parseTs(node.get("ts"), recordTimestamp)));
         }
         return frames;
     }
 
-    private LocalDateTime parseTs(Object raw) {
-        if (raw == null) {
-            return LocalDateTime.now();
+    private LocalDateTime parseTs(Object raw, long recordTimestamp) {
+        Instant instant = Instant.ofEpochMilli(recordTimestamp);
+        if (raw instanceof Number number) {
+            long epoch = number.longValue();
+            instant = epoch > 100_000_000_000L ? Instant.ofEpochMilli(epoch) : Instant.ofEpochSecond(epoch);
         }
-        try {
-            long epoch = ((Number) raw).longValue();
-            Instant instant = epoch > 100_000_000_000L
-                    ? Instant.ofEpochMilli(epoch) : Instant.ofEpochSecond(epoch);
-            return LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
-        } catch (Exception e) {
-            return LocalDateTime.now();
-        }
+        return LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
     }
 
     private TelemetryReportRequest toRequest(TelemetryFrame frame) {

@@ -9,7 +9,7 @@
 ## ✨ 系统亮点
 
 - **单体内聚、领域分包**——22 个业务域（system/site/device/tariff/billing/revenue/alert/evcs/ocpp/vpp/ai/enterprise…）按领域而非技术分包，模块间只经 Service 接口调用；部署一个 jar，运维成本 ≈ 0
-- **真实计费闭环**——账单由遥测逐时增量 × DB 费率方案真实聚合（非 mock），费率快照建版 + 账期状态机 + 幂等补算 + billVersion 版本链，任何一笔金额可溯源到**已落库的**原始遥测（摄入层为有界缓冲：队列满时拒绝新帧并返回 507 触发重发，已接收的帧不淘汰，被拒帧按站点计日留存；存在丢弃的账期拒绝封账，见 `telemetry_drop_log`）
+- **真实计费闭环**——账单由遥测逐时增量 × DB 费率方案真实聚合（非 mock），费率快照建版 + 账期状态机 + 幂等补算 + billVersion 版本链，任何一笔金额可溯源到**已落库的**原始遥测（摄入层为有界缓冲：队列满时已接收帧保留，HTTP 返回 507 由发送方重试，MQTT 直连保留当前帧重试，Kafka 等入队后提交位移。HTTP 队列拒收仍按站点计日留存；存在丢弃的账期拒绝封账，见 `telemetry_drop_log`）
 - **多协议设备接入**——MQTT（EMQX HTTP 认证回调 + 主题级 ACL）/ Modbus RTU / IEC-104 三种协议 SPI 插拔，设备 API-Key 签发/轮换/吊销全生命周期管理
 - **多租户 + 站点级数据隔离**——可见站点集合登录时写入会话，服务层 `assertSiteVisible()` 逐请求强制收口；越权访问一律 403/404，权限矩阵有集成测试固化
 - **三级告警责任链**——阈值 → 去重 → 通知手写责任链（60 秒规则缓存热路径零查库），值回落自动恢复、静默期 Redis TTL、webhook 渠道推送（企微/钉钉/飞书，SSRF 守卫）
@@ -59,23 +59,23 @@
 ```
 backend/src/main/java/com/energy/
 ├── system/      # 用户/角色/菜单/租户/白标/操作日志/模块授权(license)
-├── site/        # 站点档案/用户-站点绑定（数据隔离锚点）
-├── device/      # 产品物模型/设备台账/生命周期/命令(ACK 闭环)/遥测缓冲
+├── site/        # 站点档案/用户-站点绑定（数据隔离锚点）/站点详情（枢纽页取数）
+├── device/      # 产品物模型/设备台账/生命周期/命令(ACK 闭环)/遥测缓冲/设备遥测历史查询
 ├── iot/         # 协议 SPI（mqtt/modbus/iec104）/EMQX 认证回调/设备 API-Key/Kafka 总线
 ├── tariff/      # 费率方案/分时时段/阶梯/快照建版（纯 POJO 引擎可独立单测）
 ├── billing/     # 日/月账单/账期锁定/手动抄表/幂等任务引擎/Excel 导出
 ├── revenue/     # 峰谷套利/需量节省/充电收入/投资回收期
-├── alert/       # 责任链(阈值→去重→通知)/静默/通知渠道(webhook)/确认恢复
+├── alert/       # 责任链(阈值→去重→通知)/静默/通知渠道(webhook)/确认恢复/落库后发事件(规则可设自动建工单)
 ├── evcs/        # 充电桩定价/会话状态机(charging→finished)/枪收益
 ├── ocpp/        # OCPP 2.0.1 CSMS WebSocket 协议栈/Schema 校验/防双计费桥接
 ├── vpp/         # 虚拟电厂签约/调度/结算/更正版本链
 ├── ai/          # 负荷/光伏预测/回测准确率/调度建议/LLM 运营诊断/策略引擎(灰度+离线评估)
-├── enterprise/  # 企业能源领域模型(V96)/八项领域能力引擎(V97–V100：清算/总账/联锁/OTA/质检/平衡/AI/同步)
+├── enterprise/  # 企业能源领域模型(V96)/八项领域能力引擎(V97–V100：清算/总账/下发门禁/OTA/质检/平衡/AI/同步)/业务过账(BusinessLedgerService)
 ├── carbon/      # 碳排因子/月度核算
 ├── dashboard/   # 大屏聚合/站点就绪度检查/看板配置
 ├── oneline/     # 一次图设计器(拓扑校验)/运行态
 ├── report/      # 自定义报表模板(行指标/聚合)/Excel 导出
-├── workorder/   # 工单状态机(open→processing→resolved→closed)/告警转单
+├── workorder/   # 工单状态机(open→processing→resolved→closed)/告警转单/监听告警落库事件自动建单
 ├── compute/     # 虚拟计算点位（{引用} 公式语法，保存时预解析）
 ├── demand/      # 需量序列/月度汇总
 ├── platform/    # 平台运营概览/积木授权
@@ -83,6 +83,7 @@ backend/src/main/java/com/energy/
 ```
 
 **前端** `frontend/`：44 个页面 · 50 条路由——平台运营/租户管理/站点设备/费率账单/收益碳排/告警工单/大屏设计器/一次图/充电/VPP/AI/接入向导。
+侧栏由后端 `sys_menu` 树单一事实源渲染（场景切换器 `/scene` 已下线，菜单按用户任务分组，见 `V102`）；新增站点详情 `/sites/:id`（档案/运行曲线/设备/告警/账单）与账单与月结 `/billing/monthly`，设计与验收证据见 [docs/reviews/UX-OVERHAUL.md](docs/reviews/UX-OVERHAUL.md)。
 **移动端** `mobile/`：uni-app H5/小程序——首页概览/设备查询与策略下发/收益报表（多站点切换）/告警/个人中心。
 
 ## 🗂️ 目录结构
@@ -95,9 +96,9 @@ energy-ems-v2/
 │   │   ├── application.yml         # 公共配置（MQTT 默认关、监控默认只露 health）
 │   │   ├── application-dev.yml     # dev：模拟器开、API 文档开
 │   │   ├── application-prod.yml    # prod：模拟器关、文档禁、V73 生产基线守卫
-│   │   ├── db/migration/           # Flyway 至 V100（V73 生产基线 / V79–V88 闭环与幂等 / V91–V94 OCPP / V95 影子映射 / V96–V100 企业领域模型与并发加固）
+│   │   ├── db/migration/           # Flyway 至 V103（V73 生产基线 / V79–V88 闭环与幂等 / V91–V94 OCPP / V95 影子映射 / V96–V100 企业领域模型与并发加固 / V101–V103 站点枢纽、菜单重组与业务链闭环）
 │   │   └── mapper/                 # 自定义 SQL 的 XML（19 个 Mapper / 49 条语句；BaseMapper 通用方法仍由 MP 注入）
-│   └── src/test/                   # 105 UT 套件/629 例 + 95 IT 套件/404 例（Zonky 内嵌 PG；本机无外部 broker 时 2 条 broker 用例跳过，CI 零跳过）
+│   └── src/test/                   # 666 UT 例 + 418 IT 例，3 例跳过（KafkaTelemetryBrokerIT 2 例 + SimulatorCommandBrokerIT 1 例；合并验证 `mvn -B clean verify` 实跑）
 ├── frontend/                   # Vue3 管理后台（44 页面，vitest + Playwright e2e）
 ├── mobile/                     # uni-app 移动端（H5 + 小程序）
 ├── deploy/
@@ -170,7 +171,7 @@ npm install
 npm run dev:h5                              # http://localhost:5174
 ```
 
-**首次启动** Flyway 自动执行至 V100：
+**首次启动** Flyway 自动执行至 V103：
 - dev/演示库写入超管 `admin / admin123`（BCrypt，登录后请改）+ 4 个产品物模型 + 深圳分时电价方案 + **V4 演示数据池**（3 站点/12 设备/近 7 天遥测曲线/账单/告警/VPP 全套）
 - **prod 库自动守卫**（V73）：停用默认凭据超管、精确清除演示数据——首管管理员走 `deploy/sql/bootstrap-admin.sql.example` 受控流程
 
@@ -194,10 +195,10 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 | 域 | 能力 |
 |---|---|
 | **设备接入** | 物模型模板（PCS/逆变器/电表/充电桩）、设备台账、生命周期（安装→维护→报废终态）、API-Key 签发/轮换/吊销、命令下发 + ACK 结果查询、在线离线心跳判定 |
-| **遥测采集** | MQTT/Modbus RTU/IEC-104/HTTP 四通道、有界队列批量落库（QoS0 边界如实声明）、实时状态 Redis 缓存（断路器降级）、Kafka 总线（可选，死信计数） |
-| **计费账单** | 分时电价/阶梯/需量三类费率、费率快照建版（已快照禁改价）、日账单遥测逐时聚合、账期锁定、月汇总完整性守卫（缺日/重复/零电量拒绝）、billVersion 补算版本链、Excel 导出 |
+| **遥测采集** | MQTT/Modbus RTU/IEC-104/HTTP 四通道、有界队列批量落库（MQTT QoS 1 支持手动确认）、实时状态 Redis 缓存（断路器降级）、Kafka 总线（可选，死信计数）、设备遥测历史查询（`GET /api/devices/{id}/telemetry`，Web 设备详情与移动端曲线取数） |
+| **计费账单** | 分时电价/阶梯/需量三类费率、费率快照建版（已快照禁改价）、日账单遥测逐时聚合、账期锁定、月汇总完整性守卫（缺日/重复/零电量拒绝）、billVersion 补算版本链、Excel 导出、账务过账（月账单确认/收款登记/充电结算/VPP 结算与更正自动写总账凭证，与业务写入同事务） |
 | **收益分析** | 峰谷套利（充放电曲线）、需量节省（15 分钟窗口）、充电收入、投资回收期、收益构成占比 |
-| **告警运维** | 三级（urgent/important/info）规则、责任链评估、值回落自动恢复、确认/恢复/静默、webhook 渠道（minLevel 过滤 + 测试发送）、工单状态机 + 告警一键转单 |
+| **告警运维** | 三级（urgent/important/info）规则、责任链评估、值回落自动恢复、确认/恢复/静默、webhook 渠道（minLevel 过滤 + 测试发送）、工单状态机 + 告警一键/批量转单、规则级「自动建工单」开关（告警落库后经事件建单，alert 模块不直接依赖 workorder） |
 | **充电业务** | 桩定价（电费+服务费）、充电会话状态机（遥测驱动开/结算）、桩监控实时订阅、充电收益日/月 |
 | **虚拟电厂** | 签约（容量/电量单价）、调度登记（可调容量守卫）、周期结算（409 当月未完守卫）、更正链（指纹预览 → 幂等提交 → 版本链）、解约（未来预约拒绝） |
 | **AI 能力** | 次日负荷/光伏预测（basis 口径声明）、回测 MAPE 准确率、TOU 充放电建议、LLM 运营诊断（admin 限定）、储能策略灰度发布 + 离线评估指纹去重 |
@@ -209,14 +210,15 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 | 路由 | 页面 | 路由 | 页面 |
 |---|---|---|---|
 | `/platform` | 平台运营概览 | `/asset/devices` | 设备台账 |
-| `/asset/sites` | 站点管理 | `/asset/wizard` | 接入向导 |
-| `/asset/tariff` | 费率方案 | `/revenue/report`（账单管理 tab） | 日/月账单 |
-| `/revenue/report` | 收益报表 | `/carbon` | 碳排管理 |
-| `/alert/center` | 告警中心 | `/alert/rules` | 告警规则 |
-| `/workorders` | 工单 | `/strategy/energy-storage` | 储能策略 |
-| `/energy/analysis` | 能耗分析 | `/evcs/dashboard` | 充电概览 |
-| `/vpp/signing` | VPP 签约/结算 | `/oneline-view` | 一次图运行态 |
-| `/bigscreen/designer` | 大屏设计器 | `/admin/licenses` | 模块授权 |
+| `/asset/sites` | 站点管理 | `/sites/:id` | 站点详情（档案/运行曲线/设备/告警/账单） |
+| `/asset/wizard` | 接入向导 | `/billing/monthly` | 账单与月结（原收益报表的账单管理页签，已独立成页并按站点限定范围） |
+| `/asset/tariff` | 费率方案 | `/revenue/report` | 收益报表 |
+| `/carbon` | 碳排管理 | `/alert/center` | 告警中心 |
+| `/alert/rules` | 告警规则 | `/workorders` | 工单 |
+| `/strategy/energy-storage` | 储能策略 | `/energy/analysis` | 能耗分析 |
+| `/evcs/dashboard` | 充电概览 | `/vpp/signing` | VPP 签约/结算 |
+| `/oneline-view` | 一次图运行态 | `/bigscreen/designer` | 大屏设计器 |
+| `/admin/licenses` | 模块授权 | | |
 
 > 小白学习：双击打开 **[docs/archive/handbook.html](docs/archive/handbook.html)**（无需联网，三标签：快速上手 / 架构图解 / 架构地图）。
 
@@ -230,8 +232,8 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 
 ## 📊 可观测性
 
-- **指标**：20 项业务指标（遥测收/弃/水位、计费任务结果、策略评估、告警触发、MQTT/SSE 连接），`/actuator/prometheus` 抓取
-- **告警**：`deploy/monitoring/alerts.yml` 8 条规则（丢弃/水位/Redis 降级/死信/计费失败/策略停摆/实例不可达/MQTT 断连），promtool check + test 双校验在 CI 门禁
+- **指标**：`/actuator/prometheus` 暴露遥测接收、拒收、冲刷失败与队列水位，以及计费任务、策略评估、告警和 MQTT/SSE 连接指标。
+- **告警**：`deploy/monitoring/alerts.yml` 9 条规则（丢弃/冲刷失败/水位/Redis 降级/死信/计费失败/策略停摆/实例不可达/MQTT 断连），promtool check + test 双校验在 CI 门禁
 - **面板**：`deploy/monitoring/grafana-dashboard.json` 一键导入
 - **API 文档**：dev 环境 `http://localhost:8081/doc.html`（prod 禁用）
 
@@ -239,8 +241,8 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 
 | 层 | 规模 | 入口 |
 |---|---|---|
-| 后端 UT | 629 用例 / 105 套件（`mvn clean verify` 实跑） | `mvn test` |
-| 后端 IT | 404 用例 / 95 套件（Zonky 内嵌 PG；无外部 broker 时 2 条 broker 用例跳过，CI 启用外部 broker 零跳过） | `mvn verify`（failsafe） |
+| 后端 UT | 666 用例（合并验证 `mvn -B clean verify` 实跑，含严格无环检查） | `mvn test` |
+| 后端 IT | 418 用例，3 例跳过（KafkaTelemetryBrokerIT 2 例 + SimulatorCommandBrokerIT 1 例；Zonky 内嵌 PG、独立 Redis） | `mvn verify`（failsafe） |
 | 前端单测 | 65 用例 / 7 spec 文件（实跑） | `npm test` |
 | 前端 e2e | 48 场景 / 7 spec 文件（实跑；含页面健康巡检与 `/admin/ocpp` 菜单可达） | `npx playwright test` |
 | CI | 后端 clean verify、Web 单测与构建、独立 PostgreSQL/Redis 上的 Chromium 回归、移动端类型检查及 H5/微信小程序构建、promtool 规则校验 | `.github/workflows/ci.yml` |
@@ -268,6 +270,7 @@ npx playwright test     # Chromium 端到端测试（需 .env 中 E2E_ADMIN_PASS
 | [docs/architecture/MAPPER-XML-MIGRATION-DESIGN.md](docs/architecture/MAPPER-XML-MIGRATION-DESIGN.md) | 自定义 SQL 的 Mapper XML 迁移约定（19 XML / 49 条语句；含 `UPDATE…RETURNING` 的 `affectData` 处理） |
 | [docs/reviews/PROJECT-COMPLETENESS-AUDIT.md](docs/reviews/PROJECT-COMPLETENESS-AUDIT.md) | 项目完整性审计（历史快照） |
 | [docs/reviews/PROJECT-STRUCTURE-AUDIT.md](docs/reviews/PROJECT-STRUCTURE-AUDIT.md) | 项目结构审计（历史快照） |
+| [docs/reviews/UX-OVERHAUL.md](docs/reviews/UX-OVERHAUL.md) | 界面与流程全量重构：导航单一事实源、站点枢纽、遥测查询、告警自动建单、账务过账；含验收证据与分层口径 |
 | [TECH-DEBT.md](TECH-DEBT.md) | 技术债账本（每项含推迟理由/决策时点/证据） |
 | [k8s/README.md](k8s/README.md) | Kubernetes 部署说明 |
 

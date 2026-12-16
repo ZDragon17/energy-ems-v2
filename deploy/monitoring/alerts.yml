@@ -24,6 +24,15 @@ groups:
           summary: "遥测帧丢弃（计费原始数据丢失）"
           description: "近 5 分钟丢弃 {{ $value }} 帧；检查 energy.telemetry.buffer.usage 水位与入库写入延迟。"
 
+      - alert: EmsTelemetryFlushFailed
+        expr: increase(energy_telemetry_flush_failed_total[2m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "遥测批量写入失败"
+          description: "过去 2 分钟遥测冲刷出现失败。检查数据库连通性、写入错误和缓冲水位。"
+
       - alert: EmsTelemetryBufferWatermarkHigh
         # 缓冲水位持续升高 = 落库跟不上上报（队列将满，丢帧前兆）
         expr: energy_telemetry_buffer_usage > 15000
