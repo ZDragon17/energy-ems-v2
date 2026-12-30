@@ -20,7 +20,7 @@ jobs:
   sast:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 安装 Semgrep
         run: pip install semgrep==1.99.0
@@ -57,7 +57,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 生成 CycloneDX SBOM（后端 Maven）
         working-directory: backend
@@ -106,7 +106,7 @@ jobs:
   license-audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 后端依赖许可证扫描
         working-directory: backend
