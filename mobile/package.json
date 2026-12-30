@@ -26,7 +26,7 @@
     "@dcloudio/uni-stacktracey": "3.0.0-4020920240930001",
     "@dcloudio/vite-plugin-uni": "3.0.0-4020920240930001",
     "@vitejs/plugin-vue": "^5.0.4",
-    "sass": "^1.107.1",
+    "sass": "^2.3.0",
     "typescript": "^5.4.5",
     "vite": "5.2.8",
     "vue-tsc": "^2.0.13"
