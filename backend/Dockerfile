@@ -1,5 +1,5 @@
 # CI 在验证通过后，将同一个 energy-admin.jar 打入镜像并推送 GHCR。
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY target/energy-admin.jar /app/app.jar
 RUN mkdir -p /app/logs
