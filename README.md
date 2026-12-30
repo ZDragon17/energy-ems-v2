@@ -2,7 +2,7 @@
 
 一站式**储能/光储充电站运营管理平台**：设备接入 → 遥测采集 → 计费账单 → 收益分析 → 告警运维 → 虚拟电厂，全链路真实数据闭环，内置演示数据池开箱即跑。
 
-> **技术栈**：Java 21 · Spring Boot 4.1 · MyBatis-Plus · Sa-Token · PostgreSQL/TimescaleDB · Redis · EMQX (MQTT) · Kafka · Vue 3 · Vite · TypeScript · Element Plus · ECharts · uni-app
+> **技术栈**：Java 21 · Spring Boot 4.1 · MyBatis-Plus · Sa-Token · PostgreSQL/TimescaleDB · Redis · EMQX (MQTT) · Kafka (可选) · Vue 3 · Vite · TypeScript · Element Plus · ECharts · uni-app
 
 ---
 
@@ -293,3 +293,10 @@ A：dev 默认 8081/5173/5174/5432/6379，compose 用 8082/80/18083。全部可�
 
 **Q：Windows 能跑吗？**
 A：能。JDK 21 + Maven + 本机 PG/Redis（或 WSL/Docker 起 PG/Redis）即可；后端 jar 与前端 dev server 均在 Windows 实测。
+
+## 📄 开源协议与商业授权
+
+本项目采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 协议开源。
+
+- 允许个人学习、技术评审以及遵守 AGPL-3.0 协议的开源衍生与部署（如修改源码后对外提供网络服务，需按协议向用户开放对应修改源码）。
+- 如需用于**闭源商业部署、企业级二次定制交付或能源物联网现场排障与架构咨询**，请通过 GitHub 主页联系作者获取商业授权。

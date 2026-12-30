@@ -224,9 +224,9 @@ scene_release             发布记录（版本、审批人、差异报告、回
 
 1. **demo 的数据全部是前端仿真**（`stepProject()` 用 `Math.random()` 生成曲线、故障、告警、工单），
    不能作为底座实现正确性的证据；本文只把它当作**产品形态与配置口径的需求说明书**。
-2. **demo 假设设备来源是 JetLinks**（登录页脚"JetLinks 仅作设备来源"）。底座**不依赖 JetLinks**，
+2. **demo 假设设备来源是第三方 IoT 平台**（登录页脚标注仅作设备来源）。底座**不依赖外部第三方平台**，
    对应能力是 `device` + `iot` 域（协议 SPI：MQTT / Modbus RTU / IEC-104 / OCPP，EMQX 认证回调，
-   设备 API-Key 签发轮换）。demo 的 `JL-` 设备编码前缀应替换为 `device_instance.sn`。
+   设备 API-Key 签发轮换）。demo 的 `EXT-` 设备编码前缀应替换为 `device_instance.sn`。
 3. **场景包不是安全边界**。底座的租户/站点隔离由 `TenantContext.assertSiteVisible()` 与
    `ModuleAccessRules` 强制收口，任何场景包配置都不得绕过这两层；场景包只决定
    "看什么指标、叫什么名字、触发什么动作"。
